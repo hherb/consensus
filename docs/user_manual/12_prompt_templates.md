@@ -4,7 +4,7 @@ Prompt templates control the instructions given to AI participants and moderator
 
 ## Understanding Prompt Templates
 
-Navigate to the **Prompts** tab to see and manage templates. Each template has:
+Navigate to the **Prompts** tab to see and manage templates. Each entry shows its name (the seeded templates carry a **DEFAULT** badge) and its role / target / task, with **Edit** and **Delete** buttons. Each template has:
 
 | Field | Description |
 |-------|-------------|
@@ -12,7 +12,7 @@ Navigate to the **Prompts** tab to see and manage templates. Each template has:
 | **Role** | Who uses it: **Moderator** or **Participant** |
 | **Target** | What type of entity: **AI** or **Human** (human prompts are used as guidance text shown in the UI) |
 | **Task** | When it's used (see below) |
-| **Content** | The actual prompt text, with template variables |
+| **Prompt Template** | The actual prompt text, with template variables |
 
 ## Task Types
 
@@ -25,8 +25,10 @@ Navigate to the **Prompts** tab to see and manage templates. Each template has:
 | **Conclude** | Instructions for the moderator when generating the final discussion synthesis |
 | **Open** | Instructions for the moderator's opening message |
 | **Guidance** | Contextual guidance shown to human participants (displayed in the UI, not sent to AI) |
-| **System (Devil's Advocate)** | The system message for a participant assigned the Devil's Advocate role — this is what makes that role behave differently |
-| **Turn (Devil's Advocate)** | Turn instructions for the Devil's Advocate, directing them to challenge assumptions and probe for weaknesses |
+| **System (Devil's Advocate)** (`system_devils_advocate`) | The system message for a participant assigned the Devil's Advocate role — this is what makes that role behave differently |
+| **Turn (Devil's Advocate)** (`turn_devils_advocate`) | Turn instructions for the Devil's Advocate, directing them to challenge assumptions and probe for weaknesses |
+
+The two Devil's Advocate tasks exist only as seeded templates: the **Task** dropdown in the edit dialog lists the first seven tasks only. Do not edit the Devil's Advocate templates through the dialog — the dropdown cannot show their task, so saving would store the template with an empty task and it would no longer be used.
 
 ## Template Variables
 
@@ -39,27 +41,31 @@ Prompt templates can include variables that are replaced with actual values at r
 | `{participants}` | A formatted list of all participants in the discussion |
 | `{speaker_name}` | The name of the current speaker |
 | `{turn_number}` | The current turn number |
-| `{next_speaker_name}` | The name of the participant due to speak next |
+| `{next_speaker_name}` | The name of the participant due to speak next (summary template) |
 | `{context}` | The conversation history (formatted according to context strategy) |
 
-Substitution is a simple text replacement. A variable that the calling code doesn't supply is **not** an error — it stays in the prompt as literal text and the model sees it verbatim. If a model starts referring to something like "{topic}", check for a typo in the variable name.
+Not every variable is available in every template: `{entity_name}`, `{topic}` and `{participants}` are filled in most templates, the others only where they apply. Substitution is a simple text replacement. A variable that the calling code doesn't supply is **not** an error — it stays in the prompt as literal text and the model sees it verbatim. If a model starts referring to something like "{topic}", check for a typo in the variable name.
 
 ## Customising Templates
 
 ### Editing Defaults
 
-Click any template in the list to edit it. Changes apply to all future discussions that use the default templates. Existing discussions are not affected.
+Click **Edit** on a template to change it. Templates are looked up each time they are used, so a change takes effect from the next AI call — including in discussions already under way.
 
 ### Per-Entity System Prompt Override
 
-For more targeted customisation, use the **System Prompt** field in an entity's profile (see [Chapter 3](03_profiles_and_entities.md)). This completely replaces the system prompt template for that specific entity, without changing the global templates.
+For more targeted customisation, use the **System Prompt** field in an entity's profile (see [Chapter 3](03_profiles_and_entities.md)). This completely replaces the participant system prompt template (including the Devil's Advocate one) for that specific entity, without changing the global templates.
 
 ### Creating New Templates
 
-Click **"+ Add Prompt"** to create a new template. You might want custom templates for:
+Click **"+ Add Prompt"** to create a new template. For each role / target / task combination Consensus uses **one** template, and it always prefers the seeded **DEFAULT** one. A template you add is therefore only used for a combination that has no default template (for example, after you delete the default). To change behaviour that a default template controls, edit the default instead — for example:
 - Domain-specific moderator behaviour (e.g., a medical discussion moderator that enforces evidence standards)
 - Alternative participant styles (e.g., a template that emphasises quantitative reasoning)
 - Specialised summary formats (e.g., structured summaries with explicit claims and evidence)
+
+### Templates and Discussion Methods
+
+The participant templates drive **Open Discussion**. The structured discussion methods (see [Chapter 5](05_discussion_methods.md)) give each phase its own system and turn instructions, and those take precedence over both the templates and an entity's own system prompt while the phase is active. A method phase may also supply its own summary instructions; where it does not, the **Summarize** template is used.
 
 ## Tips
 

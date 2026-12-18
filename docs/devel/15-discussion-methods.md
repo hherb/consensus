@@ -6,7 +6,8 @@
 
 ## Overview
 
-Consensus supports twelve analytical discussion methods, each imposing a
+Consensus supports eighteen discussion methods (seventeen analytical
+frameworks plus the Guided Triage meta-method), each imposing a
 different reasoning structure on the conversation. The method framework lives
 in `consensus/methods/` and integrates with the moderator and discussion flow
 without changing core engine call sites.
@@ -21,11 +22,13 @@ Method classes are thin assemblies that declare an ordered tuple of handlers.
 
 ```
 consensus/methods/
-    __init__.py          — method registry (get_method, list_methods)
+    __init__.py          — method registry (_METHODS, get_method, list_methods,
+                           serialize_method_state)
     base.py              — DiscussionMethod ABC (re-exports phase_types)
     phase_types.py       — Phase, ProcessedResponse, OutputToolSpec, LINEAR_NEXT
     phase_handler.py     — PhaseHandler ABC
-    parsing.py           — shared parsing utilities
+    parsing.py           — shared parsing and payload-validation utilities
+    panel_diversity.py   — same-model panel detection for Delphi / Belief Diffusion (#29)
     open_discussion.py   — OpenDiscussion (no handlers, wraps default behaviour)
     key_assumptions.py   — KeyAssumptionsCheck
     premortem.py         — PremortemAnalysis
@@ -38,17 +41,23 @@ consensus/methods/
     counterfactual.py    — CounterfactualStressTest
     recursive_decomposition.py — RecursiveDecomposition
     triage.py            — TriageMethod (Guided Triage meta-method)
+    self_distillation.py — RecursiveSelfDistillation (persuasiveness vs validity)
+    court_of_law.py      — CourtOfLaw (criminal or civil trial simulation)
     nominal_group.py     — NominalGroupTechnique (structured brainstorming, NGT)
     decision_matrix.py   — WeightedDecisionMatrix (multi-criteria decision analysis)
     double_crux.py       — DoubleCrux (disagreement resolution by crux-finding)
     tree_of_thoughts.py  — TreeOfThoughts (iterative parallel exploration)
     recommender.py       — MethodRecommender (LLM-based method classification)
-    phases/              — 67 PhaseHandler implementations + 13 helper modules
+    phases/              — 68 PhaseHandler implementations + 15 helper modules
         __init__.py
         _belief_helpers.py
         _delphi_helpers.py
         _voting_helpers.py
         _counterfactual_helpers.py
+        _decomposition_helpers.py
+        _distillation_helpers.py
+        _court_helpers.py
+        _generation_giveup.py
         surface_assumptions.py, challenge_assumptions.py, assess_assumptions.py
         frame_premortem.py, premortem_imagine.py, consolidate_premortem.py
         state_positions.py, define_criteria.py, present_evidence.py, adjudicate.py
@@ -61,14 +70,19 @@ consensus/methods/
         counterfactual_stress.py, counterfactual_synthesize.py
         decompose.py, analyze_subquestions.py, integrate_subquestions.py, recompose.py
         triage_intake.py, triage_recommend.py, triage_confirm.py
+        deliberate_distillation.py, distill_skeleton.py
+        blind_evaluate.py, synthesize_distillation.py
+        arraignment.py, opening_statements.py, prosecution_case.py
+        defense_case.py, closing_arguments.py
         _ngt_helpers.py
         generate_ideas.py, cluster_ideas.py, clarify_ideas.py
         allocate_points.py, rank_ideas.py
         _mcda_helpers.py, _mcda_analysis.py
         enumerate_options.py, weight_criteria.py, score_options.py
         analyse_sensitivity.py, decide.py
-        _crux_helpers.py
-        hunt_cruxes.py, identify_crux.py, test_crux.py, resolve_crux.py
+        _crux_helpers.py, _crux_artifact.py
+        hunt_cruxes.py, identify_crux.py, poll_belief.py
+        test_crux.py, resolve_crux.py
         _tot_helpers.py, _tot_analysis.py
         propose_thoughts.py, score_thoughts.py, prune_thoughts.py
         expand_thoughts.py, synthesise_thoughts.py
@@ -100,6 +114,8 @@ class DiscussionMethod(ABC):
 | `get_system_prompt(entity, discussion)` | `moderator/turn.py` | System prompt for the current phase |
 | `get_turn_prompt(entity, discussion)` | `moderator/turn.py` | Turn instruction for the current phase |
 | `get_output_tool(entity, discussion)` | `moderator/turn.py`, `app_discussion_flow/submissions.py`, `structured_input.py` | Forced output tool for a structured phase (issue #23) |
+| `validate_output(payload, entity, discussion)` | `structured_output.py`, `app_discussion_flow/submissions.py` | Check a structured payload; an error string triggers a bounded retry |
+| `process_structured_response(payload, entity, discussion)` | `app_discussion_flow/turns.py` + `submissions.py` | Record a validated structured payload in `method_state` |
 | `get_summary_prompt(discussion, speaker, next_speaker)` | `moderator/synthesis.py` | Summary prompt override |
 | `get_conclusion_prompt(discussion)` | `moderator/synthesis.py` | Final conclusion prompt |
 | `filter_context_message(name, content, role, discussion)` | `moderator/context.py` | Transform context messages (e.g. anonymise for Delphi) |
@@ -108,7 +124,7 @@ class DiscussionMethod(ABC):
 | `advance_phase(discussion)` | `app_discussion_flow/turns.py` | Move to next phase |
 | `on_round_complete(discussion)` | `app_discussion_flow/turns.py` | Update counters after all participants respond |
 | `get_turn_order(entity_ids, discussion)` | `app_discussion_flow/helpers.py` | Custom turn ordering per phase |
-| `init_state(discussion)` | `app_discussion_setup.py` | Initial `method_state` dict |
+| `init_state(discussion)` | `app_discussion_setup.py`, `app_discussion_flow/method_switch.py` | Initial `method_state` dict |
 
 **`__init_subclass__` magic:** When a subclass sets `phase_handlers` without
 explicitly defining `default_phases`, the base class auto-derives
@@ -132,11 +148,26 @@ class PhaseHandler(ABC):
     def get_summary_prompt(...) -> str
     def filter_context_message(...) -> str
     def process_response(content, entity, discussion) -> ProcessedResponse
+    def get_output_tool(entity, discussion) -> OutputToolSpec | None
+    def validate_output(payload, entity, discussion) -> str   # "" = valid
+    def process_structured_response(payload, entity, discussion) -> ProcessedResponse
+    def resolve_input_schema(spec, entity, discussion) -> dict
     def init_state(discussion) -> dict
     def should_advance(discussion) -> bool
+    def next_phase(discussion) -> str | None   # LINEAR_NEXT = default order
     def get_transition_message(discussion) -> str
+    def get_method_complete_message(discussion) -> str
+    def on_round_complete(discussion) -> None
     def get_turn_order(entity_ids, discussion) -> list[int]
 ```
+
+A structured phase returns an `OutputToolSpec` from `get_output_tool`; its AI
+turns are then generated as a forced tool call (`structured_output.py`,
+retried up to `MAX_STRUCTURED_OUTPUT_ATTEMPTS`), and humans get a form built
+from the same schema (`structured_input.py`). Keep `process_response` too:
+humans may type free text, and the structured path falls back to it after
+exhausted retries. `next_phase` lets a handler loop back (Double Crux, Tree
+of Thoughts) instead of advancing linearly.
 
 ### `Phase` (dataclass)
 
@@ -148,7 +179,14 @@ class Phase:
     description: str     # shown to participants on phase transition
     rounds: int = 1      # full rounds in this phase (0 = until condition)
     allow_tools: bool = True
+    track_evidence: bool = False  # opt-in evidence provenance tracking (#28)
 ```
+
+`Phase`, `ProcessedResponse`, `OutputToolSpec` and `LINEAR_NEXT` live in
+`phase_types.py` (split from `base.py`, issue #61); `base.py` re-exports
+them, so `from .base import Phase` still works. A condition-based phase
+(`rounds=0`) needs a give-up cap (`MAX_*_ATTEMPTS` / `MAX_*_ROUNDS`) so an
+unparseable group cannot loop forever.
 
 ### `ProcessedResponse` (dataclass)
 
@@ -166,13 +204,18 @@ the flow layer consumes only `display_content` (issue #21).
 
 ## Shared Parsing Utilities (`parsing.py`)
 
-Three pure functions used across multiple handlers:
+Pure functions used across multiple handlers, among them:
 
 | Function | Purpose |
 |----------|---------|
 | `extract_json_block(content)` | Extract the first JSON object/array from a fenced code block |
+| `extract_json_payload(content, ...)` | Extract a JSON object from free text (the human/fallback path of structured phases) |
+| `check_payload_schema(payload, schema)` | Check a payload against an `OutputToolSpec` schema; returns an error string or `""` |
+| `validate_string_list_payload(payload, key, min_length, ...)` | Shared `validate_output` for "list of strings" payloads |
+| `coerce_str(payload, key, default)` | Read a string field from a payload |
 | `parse_numbered_list(content, min_length)` | Extract items from numbered, prefixed, or bulleted lists |
-| `word_overlap_similar(a, b, threshold)` | Jaccard-like word overlap check for deduplication |
+| `word_overlap_similar(a, b, threshold)` / `word_overlap_ratio(a, b)` | Word-overlap check for deduplication |
+| `cluster_by_similarity(...)`, `cluster_groups(...)`, `cluster_text_contributions(...)` | Group near-duplicate contributions |
 
 ---
 
@@ -183,8 +226,20 @@ Three pure functions used across multiple handlers:
 - `get_method(name: str) -> DiscussionMethod` — instantiate a method by name
 - `list_methods() -> list[dict]` — return metadata for all registered methods
 
-Methods register by being imported in `__init__.py`. The registry maps
-`method.name` to the class.
+Methods register by being imported in `__init__.py` and added to the
+`_METHODS` dict, which maps `method.name` to the class; `get_method` keeps
+one instance per name.
+
+`serialize_method_state(method_state)` encodes `method_state` for the DB and
+**raises `ValueError`** on a value JSON cannot encode (#150) — never add a
+fallback there. Store only JSON types in `method_state` (no sets). Every
+save of a live discussion's state goes through
+`app_discussion_flow.helpers.save_method_state` (#152), which on failure
+resets the in-memory fields to what a reload would build and re-raises; so
+post a notice only after the save. Keys starting with `_` are internal
+bookkeeping; one that must survive a method switch has to be added to the
+preserved set in `switch_discussion_method`. Contract detail: HANDOVER.md,
+"Speaking rotation after start".
 
 ---
 
@@ -199,9 +254,12 @@ Methods register by being imported in `__init__.py`. The registry maps
    DB-template prompts are used as fallback.
 
 3. **Response processing:** `app_discussion_flow/` calls
-   `method.process_response()` after each AI turn. The handler extracts
-   structured data (beliefs, ratings, evidence) and updates
-   `discussion.method_state`. The `display_content` becomes the stored message.
+   `method.process_response()` after each free-text turn, or
+   `method.process_structured_response()` with the validated payload of a
+   structured turn. The handler extracts structured data (beliefs, ratings,
+   evidence) and updates `discussion.method_state`. The `display_content`
+   becomes the stored message. All scores, weights and aggregates are
+   computed in code (helper modules), never by the model.
 
 4. **Phase advancement:** After each turn, `app_discussion_flow/turns.py`
    checks `method.should_advance_phase()`. If true, `method.advance_phase()` moves to
@@ -253,7 +311,7 @@ knowledge of `PhaseHandler` or any specific method implementation.
    ```
 
 3. **Register** by importing the class in `consensus/methods/__init__.py` and
-   adding it to the `METHODS` dict.
+   adding it to the `_METHODS` dict.
 
 4. **Write tests** in `tests/` covering handler parsing, phase transitions,
    and integration with the method framework.
@@ -280,9 +338,11 @@ phase in a custom analytical method.
 | Counterfactual Stress Testing | 4 | Deliberate → Extract Claims → Stress Test → Synthesize |
 | Recursive Decomposition | 4 | Decompose → Analyze Sub-questions → Integrate → Recompose |
 | Guided Triage | 3 | Intake → Recommend → Confirm |
+| Recursive Self-Distillation | 4 | Rich Deliberation → Skeleton Extraction → Blind Logical Evaluation → Reveal & Synthesis |
+| Court of Law | 5 | Arraignment → Opening Statements → Prosecution / Plaintiff Case → Defense Case → Closing Arguments (criminal or civil mode, inferred from `prosecutor` / `plaintiff` roles; the moderator is judge) |
 | Nominal Group Technique | 5 | Generate → Cluster → Clarify → Allocate → Rank |
 | Weighted Decision Matrix (MCDA) | 5 | Options → Criteria & Weights → Score → Sensitivity → Decide |
-| Double Crux | 5 | Positions → Hunt Cruxes → Identify Crux → Test Crux → Resolve (identify loops back to hunting when no shared crux is found yet; a values verdict skips testing) |
+| Double Crux | 6 | Positions → Hunt Cruxes → Identify Crux → Belief Poll → Test Crux → Resolve (identify loops back to hunting when no shared crux is found yet; on the factual path every party's pre-test belief is polled; a values verdict skips polling and testing) |
 | Tree of Thoughts | 5 | Propose → Score → Prune → Expand → Synthesise (prune loops the score→prune→expand cycle until the ordered beam stabilises, the depth budget is spent, or the tree is degenerate) |
 
 ---
@@ -306,12 +366,30 @@ a problem-type taxonomy, then returns ranked `MethodRecommendation` objects.
   `_build_system_prompt()`, `_build_user_prompt()`, `_parse_response()`,
   and `async recommend()`
 - `ANSWER_TYPES` — list of answer type strings presented to users
-- `_EXCLUDED_METHODS` — methods excluded from recommendations (`triage`,
-  `open_discussion`)
+- `_EXCLUDED_METHODS` — methods excluded from recommendations (`{"triage"}`;
+  Open Discussion is recommendable, repo owner's decision 2026-07-12)
+- `RecommenderError` — what `recommend()` raises when it cannot produce a
+  recommendation; callers own the fallback, and a failure is never
+  presented as a recommendation
 
-**Integration:** `ConsensusApp.recommend_method(topic, answer_type)` creates an
-`AIClient` using the moderator's provider config, calls `recommend()`, and returns
-the results. Exposed via the `recommend_method` API route and desktop bridge.
+**Integration:** `ConsensusApp.recommend_method(topic, answer_type)` (async)
+creates an `AIClient` using the moderator's provider config and calls
+`app_discussion_setup.recommend_method`, which runs `recommend()`. When AI
+participants are already on the roster it then awaits
+`pricing.wait_for_refresh()` and down-ranks (never drops) methods with
+structured phases if a participant's model is known to lack tool support
+(`downrank_incompatible_recommendations`). A failure is returned as
+`{"error": describe_flow_error(e)}` — the exception class, never its
+message, unless it is a `PublicMessageError` (#157). Exposed via the
+`recommend_method` API route and desktop bridge.
+
+**Tool-capable models:** a method with structured phases
+(`requires_structured_output()`) needs every AI participant's model to
+support tool calls (`structured_output.method_needs_tools`);
+`start_discussion` rejects the setup otherwise, using
+`PricingCache.supports_tools()` after awaiting `wait_for_refresh()` (also
+for Triage, whose later switch runs the gate without waiting; see
+[Cost Tracking](12-cost-tracking.md)). A model of unknown capability passes.
 
 **Frontend:** The setup tab has radio buttons for answer type selection and a
 "Suggest Method" button. Clicking a recommendation selects it in the method
@@ -338,10 +416,12 @@ message, and returns `{"method_switched": True}` instead of
 **Async recommender wiring:** The `TriageRecommendHandler.process_response()` is
 sync, so it stores `moderator_characterization` in method state. After
 `process_response()` runs, `generate_ai_turn()` detects the triage recommend
-phase and calls `_run_triage_recommender()` to make the async `MethodRecommender`
-call. Results are stored in `method_state["recommendations"]` and
-`method_state["recommended_method"]`.
+phase and calls `run_triage_recommender()` (`app_discussion_flow/method_switch.py`)
+to make the async `MethodRecommender` call. Results are stored in
+`method_state["recommendations"]` and `method_state["recommended_method"]`;
+both failure paths go through `_record_recommender_failure`, so a failed
+recommendation is recorded and shown, never presented as one.
 
 ---
 
-*This chapter reflects the codebase as of March 2026.*
+*This chapter reflects the codebase as of December 2026.*

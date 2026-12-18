@@ -19,7 +19,7 @@ A collaborative intelligence platform that orchestrates structured reasoning bet
 - **Participant-driven context loading** — each AI participant loads context from the database using a configurable strategy (full history, sliding window, summary-compressed, or semantic RAG). The semantic strategy uses embedding-based retrieval to include the most relevant older messages alongside recent ones. Per-entity configuration with discussion-level defaults
 - **Pause & resume** — pause discussions and resume them later, even after conclusion
 - **Dynamic participation** — add or remove participants mid-discussion
-- **Export** — save discussions as JSON or HTML (desktop mode uses native save dialog)
+- **Export** — save discussions as JSON, HTML or PDF (desktop mode uses native save dialog)
 
 ### Pluggable Discussion Methods
 Different problems demand different reasoning structures. Consensus provides a `DiscussionMethod` abstraction that controls phases, prompts, response processing, and synthesis — while reusing the core infrastructure for turn-taking, message persistence, and tool execution.
@@ -77,15 +77,16 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 
 ### Multi-Provider AI Support
 - **OpenAI-compatible API** support — works with OpenAI, Anthropic, Ollama, DeepSeek, LMStudio, vLLM, and any compatible endpoint
-- **Provider registry** with pre-seeded defaults (Ollama, Anthropic, DeepSeek, OpenAI)
+- **Provider registry** with pre-seeded defaults (Ollama, Anthropic, DeepSeek, Google Gemini, Groq, Kimi, Mistral, OpenAI, OpenRouter, xAI, Zhipu)
 - **Dynamic model discovery** — automatically fetches available models from each provider
 - **Per-entity configuration** — temperature, max tokens, and custom system prompts per participant
 - **Secure API key handling** — keys referenced by environment variable name, never stored on disk
-- **Retry with exponential backoff** — transient API failures (429, 5xx, timeouts) retry up to 3 times with backoff; failed participants are skipped gracefully
+- **Retry with exponential backoff** — transient API failures (429, 5xx, timeouts) get up to 3 attempts with backoff; a participant whose provider still fails is skipped with a notice in the transcript
 
 ### Web Access
 - **`web_search` tool** — Brave Search API when `BRAVE_SEARCH_API_KEY` is set, with automatic DuckDuckGo fallback so search works with no key at all
 - **`fetch_webpage` tool** — retrieves and extracts the readable text of a page, so participants can read a source found via search rather than relying on the snippet
+- **Safe URL fetching** — page, document and image fetches retry transient failures (honouring `Retry-After`), cap the download size, and refuse hosts that resolve to private or internal addresses in every mode, with the connection pinned to the checked address
 - **Native function calling** — tools are invoked through the provider's own tool-call API, with a bounded execution loop per turn
 - **Opt-in per entity** — web tools are assigned via the Profiles tab, with optional per-discussion overrides
 
@@ -95,27 +96,28 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - **Knowledge graph** — AI entities assert and query structured concept/relationship triples (e.g. "free will contradicts hard determinism")
 - **Proactive memory use** — default prompts encourage AI participants to recall past context before responding and store key insights after contributing
 - **Per-entity memory** — each AI entity maintains its own private memory, scoped by entity ID
-- **Graceful degradation** — if the embedding service (Ollama) is unavailable, discussions continue without memory; tools return informative errors
+- **Graceful degradation** — if the embedding service (Ollama) is unavailable, discussions continue without memory; tools return an error naming the endpoint and the kind of failure
 - **Opt-in per entity** — memory tools are assigned via the Profiles tab, keeping them invisible to entities that don't need them
-- Requires [Ollama](https://ollama.com) running with an embedding model. The embedding backend, model, and endpoint are configured in the UI (stored in the `memory_config` table), defaulting to `nomic-embed-text-v2-moe:latest` at `http://localhost:11434`
+- Requires [Ollama](https://ollama.com) (or another server implementing Ollama's `/api/embeddings` API) running with an embedding model. The model and endpoint are configured in the Memory tab (stored in the `memory_config` table), defaulting to `nomic-embed-text-v2-moe:latest` at `http://localhost:11434`
 
 ### Document RAG (Optional)
-- **Reference document ingestion** — add documents to a discussion by URL or inline text; supports PDF (via pdfplumber/PyPDF2), HTML (via trafilatura), and plain text/Markdown
+- **Reference document ingestion** — add documents to a discussion by upload or URL (AI participants can also add inline text); supports PDF (via pdfplumber), HTML (via trafilatura), and UTF-8 plain text/Markdown
+- **Honest extraction** — scanned/image-only PDFs and non-UTF-8 text are rejected with a hint (e.g. run OCR first); a page that falls back to tag-stripping is marked as a *degraded extraction*, and that warning is shown in the Documents panel and returned by every document tool that reads it. A summary that could not be generated is shown as failed, never stored as the summary
 - **Automatic chunking & embedding** — documents are split into overlapping chunks with paragraph-aware boundaries, then embedded in the background for semantic search
-- **RAG-powered Q&A** — `doc_ask` retrieves the top-k most relevant chunks via cosine similarity and calls an LLM to answer with passage citations
+- **RAG-powered Q&A** — `doc_ask` retrieves the top-k most relevant chunks via cosine similarity (below a relevance floor nothing is used, and it says so) and calls an LLM to answer with passage citations
 - **Structured navigation** — `doc_get_sections`, `doc_get_chapter`, `doc_get_text` let participants browse documents by section headers or character ranges
 - **Map-reduce summarization** — `doc_summary` handles arbitrarily long documents by summarizing chunks then synthesizing
 - **Cross-discussion document library** — `doc_list` with `full_library=true` searches all documents across all discussions by semantic similarity
 - **Per-discussion document binding** — documents are associated with specific discussions; participants see only relevant documents by default
 - **Opt-in per entity** — document tools are assigned via the Profiles tab, like memory tools
-- Requires [Ollama](https://ollama.com) running with an embedding model (shared infrastructure with Institutional Memory)
+- Q&A and library search require [Ollama](https://ollama.com) running with an embedding model (shared infrastructure with Institutional Memory); browsing and summarising work without it
 
 ### Images & Vision
-- **Image attachments** — attach images to a discussion by upload or URL (PNG, JPEG, GIF, WebP, SVG; up to 20 MB)
+- **Image attachments** — attach images to a discussion by upload or URL (PNG, JPEG, GIF, WebP, SVG; up to 20 MB). SVGs are shown in the UI but never sent to models
 - **Automatic vision routing** — vision-capable participants receive images directly in their multimodal context. Capability is determined from authoritative OpenRouter modality data, falling back to model-name pattern matching
 - **`describe_image` tool** — non-vision models can still participate: a vision-capable model generates a description they can reason over
 - **`list_images` and `add_image_url` tools** — participants can browse discussion images and introduce new ones mid-discussion
-- **Automatic resizing** — images larger than 2048px are downscaled before being sent to models
+- **Automatic resizing** — images larger than 2048px are downscaled when stored
 
 ### Prompt Template System
 - **Customizable prompt templates** for every AI task (turn generation, summarization, mediation, conclusion, opening)
@@ -151,9 +153,9 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - Both modes share the same backend and feature set
 
 ### Authentication (Multi-User Mode)
-- **Email/password registration** with PBKDF2-SHA256 hashing (600k iterations, OWASP 2023)
+- **Email/password registration** with PBKDF2-SHA256 hashing (600k iterations, OWASP 2023); each hash records its own cost and is upgraded at the next sign-in if the cost is raised
 - **OAuth sign-in** via GitHub, Google, LinkedIn, and Apple (Authorization Code flow)
-- **Multiple OAuth identities** per user account (link GitHub + Google to the same account)
+- **Multiple OAuth identities** per user account (link GitHub + Google to the same account); a provider-verified email links to the existing account and removes any password set on it, since registration does not verify emails
 - **Secure token management** — SHA-256 hashed token storage, httpOnly cookies, 30-day TTL
 - **CSRF protection** — POSTs to `/api/` and `/auth/` must be JSON or carry the `X-Consensus-Request` header
 - **Brute-force protection** — per-email rate limiting (5 attempts per 5-minute window)
@@ -161,11 +163,11 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 
 ### Cost Tracking
 - **Automatic per-message cost calculation** using pricing data from OpenRouter
-- **Model pricing cache** in SQLite with 7-day auto-refresh
+- **Model pricing cache** in SQLite with 7-day auto-refresh, downloaded in the background so it never stalls the app; the first message of a model not yet in the cache may show no cost
 - **Fuzzy model name matching** — handles naming variants (hyphens vs dots, date suffixes, provider prefixes)
 - **Model aliases** for known name mappings (e.g. `deepseek-reasoner` → `deepseek/deepseek-r1`)
 - **Per-message and per-discussion cost display** in the UI
-- **Per-discussion cost limit** — set a spend ceiling at setup; the discussion concludes gracefully when it is reached (0 = unlimited)
+- **Per-discussion cost limit** — set a spend ceiling at setup (default $1.00, 0 = unlimited); when it is reached you choose between raising the limit and concluding
 
 ### Interactive User Input
 - **`ask_user` tool** — AI participants can pause mid-turn to request input from the human user
@@ -177,7 +179,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 
 ### Sandboxed Python Code Execution
 - **`execute_python` tool** — AI participants can write and run Python code during discussions for calculations, data analysis, and ML experiments
-- **Multi-layered sandbox** — AST pre-analysis, subprocess isolation, restricted builtins, whitelisted imports, sandboxed file I/O, and optional macOS `sandbox-exec`
+- **Multi-layered sandbox** — AST pre-analysis, subprocess isolation, restricted builtins, whitelisted imports, sandboxed file I/O, and on macOS a `sandbox-exec` (Seatbelt) profile that denies network access, confines writes to the run's own directory and blocks reads of user data (home folders, other temp files, external drives, Homebrew service data)
 - **Dynamic resource limits** — allocates 70% of available free RAM and 70% of CPU cores, scaling automatically with the host machine
 - **Scientific/ML libraries** — numpy, scipy, pandas, torch, hypercomplex, matplotlib, sympy, and many more are allowed if installed
 - **REPL-like output** — captures stdout, stderr, and the last expression value (like a Jupyter cell)
@@ -190,8 +192,9 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - **Dual transport** — stdio for local MCP servers (subprocess) and HTTP+SSE for remote MCP servers with session management (`Mcp-Session-Id`), retry with exponential backoff
 - **Expert entities** — a new entity type (`expert`) that wraps an MCP tool as a consultable participant
 - **`consult_expert` meta-tool** — AI participants can consult expert entities during turn generation; expert responses are added to the discussion
-- **MCP server management** — add, update, test, and delete MCP server configurations via the UI; transport selector toggles between stdio and HTTP fields
-- **Config file-based MCP servers** — load MCP server definitions from JSON or TOML config files at startup. Searches `CONSENSUS_MCP_CONFIG` env var, `./mcp_servers.json`, `~/.consensus/`, and the platform data directory. New servers are added to the DB; changed servers are updated
+- **MCP server management** — add, edit, test, enable/disable and delete MCP server configurations via the UI; transport selector toggles between stdio and HTTP fields
+- **Config file-based MCP servers** — load MCP server definitions from JSON or TOML config files at startup. Searches `CONSENSUS_MCP_CONFIG` env var, `./mcp_servers.json`, `~/.consensus/`, and the platform data directory, and uses the first file found. New servers are added to the DB; changed servers are updated
+- **Current limitation:** registered servers can be tested, but are not yet connected while a discussion runs, so their tools are not offered to participants and expert consultations report the server as unavailable. Expert entities are also not yet creatable from the UI (see [Chapter 15 of the user manual](https://github.com/hherb/consensus/blob/main/docs/user_manual/15_mcp_integration.md))
 - **Real-time progress** — SSE endpoint (`GET /api/events`) for tool execution progress notifications
 - **Event emitter** — lightweight pub/sub system in `ConsensusApp` for real-time event dispatch
 
@@ -203,6 +206,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - **Persistent agent memory** — the coding agent gets its own entity ("Claude Code Agent") with private long-term memory that persists across sessions
 - **Run full discussions programmatically** — `run_discussion` creates, moderates, and concludes an AI discussion on any topic, returning the synthesised result
 - **Memory deletion safeguards** — agents can only delete their own memories; ownership is hardcoded and double-enforced at the DB layer
+- **Validated arguments, readable failures** — every call is checked against the tool's input schema first (numeric strings like `"5"` are accepted); a failing tool returns an `isError` result naming what went wrong, and `run_discussion` reports `turn_errors`, `error`, `stop_reason` and `conclusion_error` alongside the conclusion
 - **Graceful degradation** — listing and reading tools work without an embedding service; semantic search tools return helpful errors if Ollama is unavailable
 
 ### Evaluation Framework
@@ -217,11 +221,11 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 ### Multi-User Deployment
 - **Session isolation** — each browser session gets its own `ConsensusApp` instance and SQLite database
 - **BYOK (Bring Your Own Key)** — users provide their own LLM API keys via the browser UI; keys are stored in `sessionStorage` and never persisted server-side
-- **Rate limiting** — per-session/IP rate limiting (120 requests/minute default)
-- **Security headers** — CSP, X-Frame-Options, X-Content-Type-Options
+- **Rate limiting** — per-client-IP rate limiting (120 API requests/minute)
+- **Security headers** — X-Content-Type-Options, X-Frame-Options, Referrer-Policy; a restrictive CSP on served images
 - **CORS controls** — configurable allowed origins via `CONSENSUS_ALLOWED_ORIGINS`
 - **Health endpoint** — `GET /health` for load balancer health checks
-- **TTL-based session expiry** — sessions auto-expire after 24h of inactivity (configurable)
+- **TTL-based session expiry** — sessions auto-expire after 24h of inactivity, and the session's database is deleted with it (data is per browser session, not per account); at most 100 live sessions
 
 ## Installation
 
@@ -232,8 +236,8 @@ Requires Python 3.11+. Recommended: [uv](https://docs.astral.sh/uv/)
 # Install from PyPI as a global command (recommended)
 uv tool install consensus-app
 
-# Or with pip into the current environment
-pip install consensus-app
+# Or into the active virtual environment
+uv pip install consensus-app
 ```
 
 macOS users can instead download the notarized `Consensus-<version>.dmg` from
@@ -279,18 +283,17 @@ consensus --web --host 0.0.0.0 --port 8080
 consensus --web --multi-user
 consensus --web --multi-user --host 0.0.0.0 --port 8080
 
-# Debug mode
-consensus --web --debug
+# Debug mode (desktop only: enables the webview's developer tools)
+consensus --debug
 ```
 
 ### MCP Server for AI Agents
 
 Consensus includes an MCP server that lets external AI agents (like Claude Code) search discussions, query memories, and even trigger full discussions:
 
-```bash
-# Install (if not already)
-uv pip install -e .
+The `consensus-mcp` command is installed alongside `consensus` (by `uv tool install consensus-app` or a source install). It uses the same database as the app.
 
+```bash
 # Test the server
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | consensus-mcp
 ```
@@ -328,9 +331,10 @@ In **multi-user mode**, users provide their own API keys via the browser UI (sto
 | `OPENAI_API_KEY` | OpenAI API key |
 | `ANTHROPIC_API_KEY` | Anthropic API key |
 | `DEEPSEEK_API_KEY` | DeepSeek API key |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `MOONSHOT_API_KEY`, `MISTRAL_API_KEY`, `OPENROUTER_API_KEY`, `XAI_API_KEY`, `ZHIPU_API_KEY` | Keys for the other pre-seeded providers (each provider's key variable can be changed in the Providers tab) |
 | `BRAVE_SEARCH_API_KEY` | Brave Search API key for the `web_search` tool (falls back to DuckDuckGo if unset) |
 | `CONSENSUS_MCP_CONFIG` | Path to MCP server config file (JSON or TOML); overrides default search paths |
-| `CONSENSUS_ALLOWED_ORIGINS` | Comma-separated allowed CORS origins (multi-user mode) |
+| `CONSENSUS_ALLOWED_ORIGINS` | Comma-separated origins allowed to call the API besides `http://<host>:<port>` — set it to your public URL behind a reverse proxy |
 | `CONSENSUS_SESSION_DIR` | Custom directory for per-session SQLite databases |
 | `CONSENSUS_BASE_URL` | Public base URL for OAuth redirects (e.g. `https://yourdomain.com`) |
 | `CONSENSUS_GITHUB_CLIENT_ID` | GitHub OAuth app client ID |

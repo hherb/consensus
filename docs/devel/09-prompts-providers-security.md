@@ -80,15 +80,22 @@ protocol. Any LLM server that implements `/v1/chat/completions` and
 
 ### Provider registry
 
-Providers are stored in the `providers` table:
+Providers are stored in the `providers` table. On a fresh database
+`db/providers.py` `_seed_default_providers()` inserts:
 ```
-id | name            | base_url                      | api_key_env
----+-----------------+-------------------------------+------------------
-1  | Ollama (Local)  | http://localhost:11434/v1      |
-2  | Anthropic       | https://api.anthropic.com/v1   | ANTHROPIC_API_KEY
-3  | OpenAI          | https://api.openai.com/v1      | OPENAI_API_KEY
-4  | DeepSeek        | https://api.deepseek.com       | DEEPSEEK_API_KEY
-5  | Mistral         | https://api.mistral.ai/v1      | MISTRAL_API_KEY
+name             | base_url                                                | api_key_env
+-----------------+---------------------------------------------------------+------------------
+Ollama (Local)   | http://localhost:11434/v1                               |
+Anthropic        | https://api.anthropic.com/v1                            | ANTHROPIC_API_KEY
+DeepSeek         | https://api.deepseek.com                                | DEEPSEEK_API_KEY
+Google Gemini    | https://generativelanguage.googleapis.com/v1beta/openai | GEMINI_API_KEY
+Groq             | https://api.groq.com/openai/v1                          | GROQ_API_KEY
+Kimi (Moonshot)  | https://api.moonshot.ai/v1                              | MOONSHOT_API_KEY
+Mistral          | https://api.mistral.ai/v1                               | MISTRAL_API_KEY
+OpenAI           | https://api.openai.com/v1                               | OPENAI_API_KEY
+OpenRouter       | https://openrouter.ai/api/v1                            | OPENROUTER_API_KEY
+xAI (Grok)       | https://api.x.ai/v1                                     | XAI_API_KEY
+Zhipu AI (GLM)   | https://open.bigmodel.cn/api/paas/v4                    | ZHIPU_API_KEY
 ```
 
 ### How an entity connects to a provider
@@ -103,15 +110,19 @@ id | name            | base_url                      | api_key_env
 
 ### BYOK (Bring Your Own Key)
 
-In multi-user mode, the entity-to-provider flow has an additional layer:
+In web mode (single- and multi-user), the entity-to-provider flow has an
+additional layer:
 
 1. Frontend stores user-provided keys in `sessionStorage`
 2. Keys are sent as `X-API-Keys` HTTP header (JSON map: `provider_id -> key`)
-3. Server extracts keys via `extract_api_keys(request)` (`server/context.py`)
-4. Keys are set in a `contextvars.ContextVar` (request-scoped)
+3. `handle_api` (`server/routes_api.py`) extracts them with
+   `extract_api_keys(request)` (`server/context.py`)
+4. `ConsensusApp.set_request_api_keys()` puts them in the request-scoped
+   `contextvars.ContextVar` in `app_api/request_keys.py`
 5. `ConsensusApp.resolve_provider_api_key()` checks BYOK first, falls back to
    environment variables
-6. Keys are cleared after the request completes (in `finally` block)
+6. `clear_request_api_keys()` clears them after the request completes (in a
+   `finally` block)
 
 Keys are **never** logged, cached, or written to disk on the server.
 
@@ -141,7 +152,8 @@ maintain these invariants:
 
 - **API keys are never stored in the database.** Only environment variable
   names (e.g. `OPENAI_API_KEY`) are persisted. Actual keys live in
-  `~/.consensus/.env` with `0600` permissions, or in the process environment.
+  `~/.consensus/.env` with `0600` permissions (`config.py`), or in the
+  process environment.
 
 - **Keys are never sent to the frontend.** `_provider_for_frontend()` strips
   the `api_key_env` field and replaces it with a boolean `has_key`.
@@ -151,7 +163,44 @@ maintain these invariants:
   never logged, cached, or written to disk.
 
 - **Path traversal protection:** `server/routes_misc.py` resolves static file paths with
-  `os.path.realpath()` and checks they start with the static directory prefix.
+  `os.path.realpath()` and checks they start with the static directory prefix;
+  `tools_image/storage.py` `_safe_image_path()` does the same for stored
+  images.
+
+- **Error text never carries an exception's message.** A catch-all that
+  answers the browser, the transcript or a model (the `/api/<method>` 500,
+  tool failures, flow notices, MCP and fetch failures) shows
+  `error_text.public_error(summary, exc)` — the summary and the exception
+  class, plus the HTTP status for an `httpx.HTTPStatusError` — and logs the
+  full exception, because the message may hold a credentialed URL or an
+  internal file path (#92, #157). Only a `PublicMessageError` (a message we
+  word ourselves, such as `ConfigurationError` or `MemoryUnavailableError`)
+  keeps its text. URLs in fetch errors and logs go through
+  `http_fetch.redact_url()`.
+
+- **SSRF guard on every URL fetch.** Document, image and `fetch_webpage`
+  fetches go through `http_fetch.fetch_capped(..., guard=require_public_host)`
+  in every mode (#98): every request, redirect hops included, is refused
+  unless all of the host's addresses are public, and the connection is pinned
+  to the checked addresses by `http_pinning.pinned_transport()`, so DNS
+  rebinding cannot reach an internal host (TLS still verifies the name). When
+  an environment or system proxy is set for any scheme, the stock transport
+  is kept and the proxy resolves the name (#102). See
+  [Tool Use → Image Tools → Security](08-tool-use.md#security).
+
+- **Request validation:** `/api/<method>` binds the JSON body against the
+  app method's signature before running it, so a missing or mistyped field
+  is a 400 that names the field (`max_rounds must be an integer`, #134, #138)
+  rather than a 500. Contract detail: [contracts.md](contracts.md).
+
+- **Desktop bridge exposure:** `launch_desktop` registers only the bridge's
+  public bound methods (`desktop.bridge.exposed_functions`) with
+  `window.expose`; the bridge is never pywebview's `js_api`, whose dotted-name
+  lookup would let page script reach `_app.db` (#125).
+
+- **Served images:** `/api/images/file/<id>` sends `IMAGE_SERVE_CSP`
+  (`default-src 'none'; style-src 'unsafe-inline'; sandbox`), so an SVG
+  opened directly cannot run script in the app's origin (#99).
 
 - **Security headers:** All responses include `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`.
@@ -168,22 +217,31 @@ maintain these invariants:
   httponly cookies with `SameSite=Lax`. Sessions expire after 24h of
   inactivity.
 
-- **HTML escaping:** `renderMarkdown()` in `app.js` escapes HTML entities
+- **HTML escaping:** `renderMarkdown()` in `static/utils.js` escapes HTML entities
   before applying Markdown formatting, preventing XSS from message content.
 
 - **SQL injection prevention:** All database queries use parameterised
   statements (`?` placeholders). The one dynamic table name in `_update_row()`
   is validated against a whitelist (`_VALID_TABLES`).
 
-- **Tool execution sandboxing:** Tool calls are subject to a 30-second timeout
-  and a maximum of 5 iterations per turn. Tool results are treated as untrusted
-  content.
+- **Tool execution limits:** Tool calls are subject to a 30-second timeout
+  (`TOOL_EXECUTION_TIMEOUT`; interactive and self-timed tools enforce their
+  own) and a maximum of 5 iterations per turn. Tool results are treated as
+  untrusted content. `execute_python` runs in a restricted subprocess, under
+  a macOS Seatbelt profile where available (see
+  [Tool Use → Sandboxed Python Code Execution](08-tool-use.md#sandboxed-python-code-execution)).
 
 ### Authentication security (multi-user mode)
 
-- **Password hashing:** PBKDF2-SHA256 with 600,000 iterations (OWASP 2023
-  recommendation) and 32-byte random salts. Verification uses
-  `hmac.compare_digest()` for timing-safe comparison.
+- **Password hashing:** PBKDF2-SHA256 with `PASSWORD_HASH_ITERATIONS`
+  (600,000, OWASP 2023 recommendation) and 32-byte random salts, stored as
+  `pbkdf2_sha256$<iterations>$<salt>$<hash>` so the cost can be raised
+  later: a successful login re-hashes an older-cost hash (#127).
+  Verification uses `hmac.compare_digest()` for timing-safe comparison. An
+  unknown email still costs one PBKDF2 check (`burn_password_check`, #131),
+  and login/registration hash in a worker thread, at most
+  `PASSWORD_HASH_CONCURRENCY` at once, so they never block the event loop
+  (#141). See [Authentication](11-authentication.md).
 
 - **Token storage:** Auth tokens are generated with `secrets.token_urlsafe(32)`
   (256 bits of entropy) and stored as SHA-256 hashes — never plaintext.
@@ -203,8 +261,15 @@ maintain these invariants:
 - **OAuth redirect URI:** Derived from the `CONSENSUS_BASE_URL` environment
   variable (not request headers) to prevent host header injection attacks.
 
-- **Profile update allowlist:** `POST /auth/me` only accepts `display_name`,
-  `avatar_url`, and `email` — all other fields are silently ignored.
+- **OAuth exchange deadline:** the code exchange runs under
+  `SIGN_IN_DEADLINE_SECONDS` (45 s) and writes no user or token if it
+  expires (#130).
+
+- **Profile update allowlist:** `POST /auth/me` only accepts `display_name`
+  and `avatar_url` — all other fields are silently ignored. The email is
+  deliberately not editable: nothing verifies a new address, and OAuth
+  links a provider-verified email to the account holding it, so an editable
+  email would be an account-takeover path.
 
 - **XSS in OAuth errors:** OAuth error pages use `html.escape()` on
   user-controlled input.
