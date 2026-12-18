@@ -33,15 +33,26 @@ ConsensusApp (app.py + app_api/ mixins + app_*.py domain modules)
     |     Document ingestion (URL/text/PDF/HTML), chunking, RAG Q&A,
     |     section navigation, map-reduce summarization
     |
+    +-- Memory tools (tools_memory/)
+    |     Entity memories, discussion search, knowledge graph, EmbeddingClient
+    |
     +-- ImageTools (tools_image/)
     |     Image storage, vision-model description, multimodal context blocks
     |
+    +-- AskUser (tools_ask_user.py) / PythonExec (tools_python/)
+    |     Mid-turn human input; sandboxed code execution + package install
+    |
+    +-- URL fetch (http_fetch.py, http_pinning.py)
+    |     Retry/backoff, size cap, SSRF guard, connections pinned to checked IPs
+    |
     +-- DiscussionMethod (methods/)
     |     Pluggable analytical frameworks via composable PhaseHandler instances
-    |     13 methods assembled from 43 reusable handlers in methods/phases/
+    |     18 methods assembled from 68 reusable handlers in methods/phases/
+    |     Structured phases use forced tool calls (structured_output.py)
     |
     +-- ContextStrategies (context_strategies.py)
-    |     Per-participant DB context loading (full / sliding_window / summary / semantic)
+    |     Per-participant DB context loading
+    |     (full / sliding_window / summary / semantic / token_window)
     |
     +-- PricingCache (pricing.py)
     |     Model cost lookup via OpenRouter, fuzzy name matching, SQLite cache
@@ -61,8 +72,9 @@ ConsensusApp (app.py + app_api/ mixins + app_*.py domain modules)
 
 **Key principle:** Both UI modes (desktop and web) funnel everything through
 `ConsensusApp`. If you are adding backend functionality, add it to the matching
-`app_api/` mixin (with logic in an `app_*.py` domain module) and expose it through both `server/` and
-the matching `desktop/` bridge mixin.
+`app_api/` mixin (with logic in an `app_*.py` domain module) and expose it through both `server/`
+(the `handle_api` dispatch table) and the matching `desktop/` bridge mixin,
+adding the bridge method to `BRIDGE_API` in `tests/test_desktop_bridge_api.py`.
 
 ### Data ownership
 
@@ -84,11 +96,13 @@ the matching `desktop/` bridge mixin.
 ### `models.py` -- Data Structures
 
 All domain objects are plain Python `dataclass`es with no framework
-dependencies. Every dataclass provides:
+dependencies. They provide:
 
 - `to_dict()` -- serialise to a plain `dict` (for JSON transport to the
   frontend)
 - `from_db_row(row: dict)` -- class method to construct from a SQLite row
+  (`AIConfig`, `Entity`, `Message`, `StoryboardEntry`; a `Discussion` is
+  rebuilt by `app_discussion_state.discussion_from_db()`)
 
 **`EntityType`** and **`MessageRole`** are `Enum` classes:
 ```python
@@ -109,14 +123,26 @@ class MessageRole(Enum):
 |-------|---------|------------|
 | `AIConfig` | AI model settings for an entity | `base_url`, `api_key`, `model`, `temperature`, `max_tokens`, `system_prompt`, `provider_id` |
 | `Entity` | A discussion participant | `name`, `entity_type`, `ai_config`, `id`, `avatar_color` |
-| `Message` | A single message in a discussion | `entity_id`, `entity_name`, `content`, `role`, `timestamp`, plus AI metadata (tokens, latency, cost), `tool_calls_json` |
+| `Message` | A single message in a discussion | `entity_id`, `entity_name`, `content`, `role`, `timestamp`, `id`, plus AI metadata (`model_used`, tokens, latency, `cost`), `tool_calls_json`, `image_ids` |
 | `StoryboardEntry` | A moderator summary after a turn | `turn_number`, `summary`, `speaker_name`, `timestamp` |
-| `Discussion` | Full in-memory discussion state | `entities`, `messages`, `storyboard`, `turn_order`, `current_turn_index`, `turn_number`, `is_active`, `discussion_method`, `method_state`, `default_context_strategy`, `default_context_window_size` |
+| `Discussion` | Full in-memory discussion state | `id`, `topic`, `entities`, `moderator_id`, `messages`, `storyboard`, `turn_order`, `base_turn_order` (full roster the method derives phase orders from), `current_turn_index`, `turn_number`, `max_rounds`, `cost_limit`, `is_active`, `status`, `member_roles`, `discussion_method`, `method_state`, `default_context_strategy`, `default_context_window_size`, `member_context_configs`, `pending_image_ids` |
 
-The `Discussion` class has two important computed properties:
+The `Discussion` class has three important computed properties:
 
 - `moderator` -- returns the `Entity` whose `id` matches `moderator_id`
 - `current_speaker` -- returns the entity at `turn_order[current_turn_index]`
+- `current_round` -- the round the discussion is in (checked against
+  `max_rounds`)
+
+**Other types in `models.py`:**
+
+- `SummaryStatus` (`ok` / `failed` / `pending`) and `ParseFidelity`
+  (`full` / `degraded`) -- `str` enums for the `documents.summary_status` and
+  `documents.fidelity` columns, defined here so the `db` layer can validate
+  writes without importing a tool package
+- `ConfigurationError` -- "this deployment is set up wrong" (missing API key,
+  unassigned model). A `PublicMessageError` and a `ValueError`, so the flow
+  layer classifies it as `config` and shows its message
 
 **`resolve_api_key(env_var)`** looks up an environment variable name and
 returns its value. API keys are *never* stored directly in the database; only
@@ -144,6 +170,8 @@ Handles platform-specific paths and secure API key storage.
 |----------|---------|
 | `get_data_dir()` | Returns the platform data directory (creates if needed) |
 | `get_db_path()` | Returns `<data_dir>/consensus.db` |
+| `get_images_dir()` | Returns `<data_dir>/images/` (uploaded and fetched image files) |
+| `setup_logging(log_dir, level)` | Console plus rotating-file logging to `<data_dir>/logs/consensus.log` (idempotent); returns the log path |
 | `get_env_path()` | Returns `~/.consensus/.env` |
 | `load_env()` | Loads `~/.consensus/.env` into `os.environ` using `python-dotenv` |
 | `save_api_key(env_var, key_value)` | Writes/updates a key in `~/.consensus/.env` and sets it in `os.environ` |
@@ -166,7 +194,10 @@ The `db/` subpackage splits CRUD operations by domain:
 - `tools.py`, `mcp.py`, `memory.py`, `documents.py`, `images.py`
 
 **Construction:** Opens (or creates) the database, enables WAL mode and
-foreign keys, creates all tables, seeds default data, and runs migrations.
+foreign keys, loads the `sqlite_vec` extension if it imports, runs the SQL
+migrations (which create every table), attaches a `PricingCache` as
+`db.pricing`, then seeds default prompts, providers, memory config and the
+devil's-advocate prompts and applies provider data fixes.
 
 ```python
 db = Database("/path/to/consensus.db")
@@ -181,9 +212,11 @@ def _execute_write(self, sql, params=()):
         return cur
 ```
 
-Every public write method (`add_entity`, `add_message`, etc.) goes through
-`_execute_write`. Read methods access `self.conn` directly (SQLite WAL mode
-allows concurrent readers).
+Single-statement writes (`add_entity`, `add_message`, etc.) go through
+`_execute_write`. A change that spans several statements takes `self._lock`
+itself and commits or rolls back once -- e.g. `save_rotation()` (one speaking
+rotation change, issue #107). Most read methods access `self.conn` directly
+(SQLite WAL mode allows concurrent readers).
 
 **Migrations:** Numbered SQL files in `consensus/migrations/` are
 auto-discovered by `migrator.py` (regex `^(\d{3})_.*\.sql$`) and applied once
@@ -204,7 +237,16 @@ API** using `httpx.AsyncClient`.
 - It works as an async context manager (`async with AIClient(...) as client:`)
 - Anthropic's API uses a different auth header (`x-api-key`) and model listing
   format, handled by `_is_anthropic()` and `_list_models_anthropic()`
-- Default timeout is 120 seconds
+- Default timeout is 120 seconds (`DEFAULT_API_TIMEOUT`)
+- Every POST goes through `_post_with_retry()`: timeouts, connection errors
+  and `RETRYABLE_STATUS_CODES` (429, 5xx gateway errors) are retried up to
+  `MAX_RETRIES` (3) with exponential backoff; a 400 naming an optional
+  sampling parameter the model rejects (`DROPPABLE_PARAMS`, e.g.
+  `temperature`) drops it and retries once without using a retry slot
+- Response bodies are parsed by `ai_response.py`; an HTTP 200 whose body is
+  not a usable completion (HTML from a gateway, `{"error": ...}` instead of
+  `choices`) raises `AIResponseFormatError`, so the flow layer reports a
+  provider fault rather than a Consensus bug
 
 **Methods:**
 
@@ -212,7 +254,7 @@ API** using `httpx.AsyncClient`.
 |--------|---------|
 | `list_models()` | GET `{base_url}/models`, returns sorted list of model IDs |
 | `complete(messages, model, temperature, max_tokens)` | POST to `/chat/completions`, returns `AIResponse` with content + usage metadata |
-| `complete_with_tools(messages, model, tools, temperature, max_tokens)` | POST with tool definitions, returns raw message dict with `tool_calls` array |
+| `complete_with_tools(messages, model, tools, tool_choice, temperature, max_tokens)` | POST with tool definitions, returns raw message dict with `tool_calls` array; `tool_choice` forces a specific tool (structured phases) |
 | `stream(messages, model, temperature, max_tokens)` | Streaming POST, yields content chunks via Server-Sent Events (SSE) |
 
 **`AIResponse`** is a dataclass bundling the response text with token counts
@@ -226,7 +268,10 @@ class AIResponse:
     completion_tokens: int = 0
     total_tokens: int = 0
     latency_ms: int = 0
-    tool_calls: list = field(default_factory=list)
+    tool_calls: list = field(default_factory=list)   # list[ToolCallRecord]
+    warning: str = ""                     # shown to the user as a toast
+    structured_output: Optional[dict] = None  # forced-tool-call payload
+    finish_reason: str = ""               # "length" = budget exhausted
 ```
 
 The `complete_with_tools()` method returns a dict (not `AIResponse`) containing
@@ -259,8 +304,10 @@ template.replace("{entity_name}", str(val))
 Template variables include: `{entity_name}`, `{topic}`, `{participants}`,
 `{speaker_name}`, `{turn_number}`, `{context}`.
 
-**Context building:** `_build_context(system_prompt, task)` constructs the
-message list sent to the AI in OpenAI message format:
+**Context building:** `_build_context(system_prompt, task, current_entity_id)`
+constructs the message list sent to the AI in OpenAI message format
+(`_build_multimodal_context()` does the same with image blocks when the
+discussion has images and the model is vision-capable):
 1. A `system` message with the system prompt
 2. Discussion history messages loaded from DB per participant's strategy
 3. A `user` message containing the task prompt
@@ -270,7 +317,8 @@ Context is loaded from the database per-participant using the
 - **full** — all messages (for short discussions)
 - **sliding_window** — last N messages (default: 20, matches legacy behaviour)
 - **summary** — storyboard summaries for older turns + last N full messages
-- **semantic** — embedding-based RAG: a recency window (last N/4 messages, minimum 3) plus the most semantically relevant older messages found via cosine similarity over `message_embeddings`. Requires `EmbeddingClient` (Ollama). Falls back to `sliding_window` when embeddings are unavailable. Uses `load_context_messages_async()` since embedding queries are async
+- **semantic** — embedding-based RAG: a recency window (last N/4 messages, minimum 3) plus the most semantically relevant older messages found via cosine similarity over `message_embeddings`. Requires `EmbeddingClient` (Ollama). Falls back to `sliding_window` when embeddings are unavailable. Uses `load_context_messages_async()` since embedding queries are async. Lazy indexing goes through `tools_memory.ensure_discussion_indexed()`
+- **token_window** — fills the model's context window by estimated tokens (`token_utils.estimate_tokens`, chars/4) rather than message count, after the system prompt, task and output budget; needs the model's `context_length` from the pricing cache and falls back to `sliding_window` without it
 
 Configuration is stored in `discussion_members.context_strategy` and
 `discussion_members.context_window_size`, with discussion-level defaults in
@@ -279,7 +327,8 @@ Configuration is stored in `discussion_members.context_strategy` and
 
 **AI client caching:** `_get_client(entity)` maintains a dict of `AIClient`
 instances keyed by entity ID, so a client is created once per entity and
-reused.
+reused; it is recreated when the resolved API key changes (per-request BYOK
+keys). An entity without an AI configuration raises `ConfigurationError`.
 
 **Core methods:**
 
@@ -290,21 +339,35 @@ reused.
 | `generate_conclusion()` | Generate a final discussion synthesis |
 | `mediate(context)` | Generate a moderator mediation intervention |
 | `get_human_guidance(role)` | Return guidance text for a human moderator/participant |
+| `peek_next_speaker()` | Return the next speaker without advancing |
 | `advance_turn()` | Increment `current_turn_index`, bump `turn_number`, return next speaker |
 | `reassign_turn(entity_id)` | Jump to a specific entity in the turn order |
+| `prompt_id(role, target, task)` | Prompt row ID, recorded on each message |
+| `close()` | Close all cached AI clients |
 
 **Tool execution loop (in `generate_turn()`):**
 
-When a `ToolRegistry` is available, `generate_turn()` enters an iterative loop:
+If the active method's current phase declares an output tool
+(`get_output_tool()`), the turn goes to `structured_output.generate_structured_turn()`
+instead: the model is forced to call that tool, the payload is validated by
+the method, and the result carries `structured_output`. Registry tools are not
+offered on those turns.
+
+Otherwise, when a `ToolRegistry` is available, `generate_turn()` enters an
+iterative loop:
 1. Gets tools available to the entity via `ToolRegistry.get_tools_for_entity()`
 2. Converts tool definitions to OpenAI function-calling schemas
 3. Calls `complete_with_tools()` with tool definitions
 4. If the model returns `tool_calls`:
-   - Executes each tool via `ToolRegistry.execute()`
+   - Executes each tool via `ToolRegistry.execute()` (timeout
+     `TOOL_EXECUTION_TIMEOUT`, except interactive and self-timed tools)
+   - Reports progress through the `progress_callback` (the app's
+     `tool_progress` event)
    - Records a `ToolCallRecord` per call (name, arguments, result, latency)
    - Appends tool results to the message context
-   - Loops back (up to `MAX_TOOL_ITERATIONS` = 5)
-5. On the final iteration, tools are removed to force a text response
+   - Loops back (up to `MAX_TOOL_ITERATIONS` = 5, in `tools.py`)
+5. On the final iteration, tools are removed to force a text response; if
+   there is still no text, one plain completion is requested
 6. All `ToolCallRecord` objects are collected in the returned `AIResponse`
 
 **Temperature settings:** Participant turns use the entity's configured

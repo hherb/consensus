@@ -3,7 +3,7 @@
 ## Requirements
 
 - Python 3.11 or later
-- [uv](https://docs.astral.sh/uv/) package manager (recommended over pip)
+- [uv](https://docs.astral.sh/uv/) package manager (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
 - At least one AI provider API key (OpenAI, Anthropic, a local Ollama instance, or any OpenAI-compatible endpoint)
 
 ## Installation
@@ -16,10 +16,30 @@ default — there are no extras to choose between.
 ```bash
 # Install from PyPI — makes the `consensus` command available globally
 uv tool install consensus-app
-
-# Or with pip
-pip install consensus-app
 ```
+
+The PyPI package is named `consensus-app` (the name `consensus` was taken),
+but the command it installs is plainly `consensus`.
+
+### macOS app
+
+macOS users can instead download the notarized `Consensus-<version>.dmg` from
+the [releases page](https://github.com/hherb/consensus/releases) and drag
+Consensus into Applications. The bundled app cannot install extra Python
+packages for the code-execution tool (see [Chapter 8](08_tools_and_capabilities.md));
+install from PyPI if you need that.
+
+### Linux desktop mode
+
+Desktop mode on Linux needs the GTK development libraries so PyGObject can
+build inside the uv environment. Install them before Consensus:
+
+```bash
+sudo apt install libgirepository-2.0-dev libcairo2-dev pkg-config python3-dev gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+```
+
+On Ubuntu 22.04 or older, use `libgirepository1.0-dev` instead of
+`libgirepository-2.0-dev`. Web mode needs none of this.
 
 ### For development
 
@@ -30,9 +50,9 @@ uv tool install -e .          # editable global command
 # or: uv pip install -e .     # editable, into the active venv
 ```
 
-> **Note:** Always prefer `uv` over plain `pip` for development installs.
-> The old extras (`[all]`, `[desktop]`, `[web]`, …) still parse but are now
-> empty aliases — plain installs already include everything.
+> **Note:** Use `uv` for every install, development ones included. The old
+> extras (`[all]`, `[desktop]`, `[web]`, …) still parse but are now empty
+> aliases — plain installs already include everything.
 
 ## Launch Modes
 
@@ -93,11 +113,19 @@ Consensus stores its data in platform-standard locations:
 | Windows | `%APPDATA%/consensus/` |
 
 This directory contains:
-- The SQLite database (`consensus.db`)
+- The SQLite database (`consensus.db`), including its migration history
 - Uploaded images (`images/` subdirectory)
-- Migration history
+- The application log (`logs/consensus.log`, rotated at 5 MB with 3 old copies kept)
+- In multi-user mode, one database per browser session (`sessions/` subdirectory) and the account database (`auth.db`)
 
-API keys are stored separately in `~/.consensus/.env` with restricted file permissions (0600).
+API keys are stored separately in `~/.consensus/.env`, readable by your user only (file permissions 0600).
+
+### The Application Log
+
+When Consensus starts it prints `Logging to <path>` — the full path of its log
+file. Whenever an error message in the app says *"see the application log"*,
+this is the file to open: it holds the full detail (including the raw error
+text) that the interface deliberately leaves out.
 
 ## First Run
 
@@ -108,5 +136,7 @@ When you first launch Consensus, the application:
 3. Opens the setup interface
 
 You will see a tabbed interface with: **New Discussion**, **Providers**, **Profiles**, **Prompts**, **Memory**, and **History**.
+
+The header also has an **Evaluation** link that opens the evaluation dashboard. It is not available in multi-user mode.
 
 Your first step should be configuring at least one AI provider. Continue to [Chapter 2: Providers and Models](02_providers_and_models.md).

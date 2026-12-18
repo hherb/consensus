@@ -18,10 +18,10 @@ ConsensusApp
     |     +-- model_pricing table (SQLite cache)
     |     +-- OpenRouter API (https://openrouter.ai/api/v1/models)
     |
-    +-- Moderator.generate_turn()
+    +-- app_discussion_flow (turns.py, conclusion.py)
           |
-          +-- AIClient.complete() → AIResponse (prompt_tokens, completion_tokens)
-          +-- PricingCache.calculate_cost(model, base_url, tokens)
+          +-- Moderator.generate_turn() → AIResponse (prompt_tokens, completion_tokens)
+          +-- PricingCache.calculate_cost_with_refresh(model, base_url, tokens)
           +-- Message.cost stored in database
 ```
 
@@ -45,14 +45,27 @@ write serialisation).
 |--------|---------|
 | `refresh()` | Fetch all model pricing from OpenRouter API (via `http_fetch.fetch_capped`, so with retry and backoff), update SQLite cache. Returns `True` on success. Runs its own event loop (`asyncio.run`), so call it only from a thread with no running loop |
 | `refresh_in_background()` | Run `refresh()` in a daemon thread unless a download is already in flight |
+| `wait_for_refresh()` | *async*: join the download in flight, off the event loop, for at most `CAPABILITY_WAIT_SECONDS` |
 | `lookup(model_name, base_url)` | Find pricing for a model. Returns `(prompt_cost, completion_cost)` or `None` |
 | `calculate_cost(model_name, base_url, prompt_tokens, completion_tokens)` | Calculate USD cost for a message. Returns `float` or `None` |
+| `calculate_cost_with_refresh(...)` | `calculate_cost`, plus a background refresh (once per model) when the model is unknown. What the turn and conclusion flow call |
+| `has_input_modality(model_name, modality, base_url)` | Whether the model accepts e.g. `"image"` input (used by vision detection); `None` if unknown |
+| `get_context_length(model_name, base_url)` | Context window in tokens, or `None` |
+| `supports_tools(model_name, base_url)` | Whether OpenRouter lists `tools` in the model's supported parameters; `None` if unknown (used by the structured-output setup gate) |
 | `needs_refresh_for_model(model_name)` | Check if the model is missing from cache |
+
+Every lookup that misses (`calculate_cost_with_refresh`, `has_input_modality`,
+`get_context_length`, `supports_tools`) calls `_refresh_for_unknown_model()`,
+which starts a background download; none of them downloads inline.
 
 ### Cache behaviour
 
 - Pricing data is stored in the `model_pricing` SQLite table
-- Cache auto-refreshes when older than 7 days (`_needs_refresh()`)
+- Cache auto-refreshes when older than 7 days (`PRICING_MAX_AGE_SECONDS`,
+  checked by `_needs_refresh()`); a download is capped at
+  `PRICING_MAX_BYTES` and `PRICING_FETCH_TIMEOUT`. `refresh()` returns
+  `False` on a fetch failure, an unreadable or empty catalogue, or a DB
+  failure
 - `ConsensusApp` triggers a refresh check on startup
 - Every download runs in a background thread (issue #115). Lookups are
   reached from the event loop, and in `--multi-user` mode a `ConsensusApp`
@@ -62,12 +75,14 @@ write serialisation).
   capability data) starts one background refresh. That lookup returns
   `None`; lookups after the download lands see the data. Each unknown model
   starts at most one refresh per cache, counted only once a download starts
-  for it. Malformed catalogue entries are skipped.
+  for it, and at most one download thread runs per cache (per
+  `ConsensusApp`). Malformed catalogue entries are skipped.
 - Until a download lands, `supports_tools` returns `None`, which the
   tool-capability gate lets through. So the method recommender, and
   `start_discussion` for a method with structured phases or Triage (whose
   later method switch runs the gate without waiting), first
-  `await pricing.wait_for_refresh()`: it joins the download in flight, off
+  `await pricing.wait_for_refresh()` (so `ConsensusApp.start_discussion` is
+  async; the desktop bridge wraps it in `_run_async`): it joins the download in flight, off
   the event loop, for at most `CAPABILITY_WAIT_SECONDS` (15 s), then the
   gate scans whatever is cached (issue #118). Startup also downloads when
   the cache has no capability data (from before migration 014), so that
@@ -103,15 +118,19 @@ Helper functions:
 
 ```sql
 model_pricing (
-    model_id        TEXT PRIMARY KEY,
-    prompt_cost     REAL NOT NULL DEFAULT 0,
-    completion_cost REAL NOT NULL DEFAULT 0,
-    last_updated    REAL NOT NULL DEFAULT 0
+    model_id             TEXT PRIMARY KEY,
+    prompt_cost          REAL NOT NULL DEFAULT 0,
+    completion_cost      REAL NOT NULL DEFAULT 0,
+    last_updated         REAL NOT NULL DEFAULT 0,
+    input_modalities     TEXT DEFAULT 'text',   -- migration 009
+    context_length       INTEGER,               -- migration 012
+    supported_parameters TEXT DEFAULT ''        -- migration 014
 )
 ```
 
 The `messages` table has a `cost REAL` column added by migration
-`003_cost_tracking.sql`.
+`003_cost_tracking.sql`; `discussions.cost_limit` (migration
+`010_cost_limit.sql`) holds the optional per-discussion budget.
 
 ---
 
@@ -119,17 +138,34 @@ The `messages` table has a `cost REAL` column added by migration
 
 ### Message generation
 
-After `AIClient.complete()` returns an `AIResponse`, the cost is calculated:
+After the moderator returns an `AIResponse`, the turn flow
+(`app_discussion_flow/turns.py`; summaries and the conclusion in
+`conclusion.py`) prices it:
 ```python
-cost = self.pricing.calculate_cost(
-    model_name=response.model,
-    base_url=entity.ai_config.base_url,
-    prompt_tokens=response.prompt_tokens,
-    completion_tokens=response.completion_tokens
+cost = pricing.calculate_cost_with_refresh(
+    resp.model,
+    current.ai_config.base_url if current.ai_config else "",
+    resp.prompt_tokens,
+    resp.completion_tokens,
 )
 ```
 
-The cost is stored in `Message.cost` and persisted to the database.
+The cost is stored in `Message.cost` and persisted to the database. An
+unknown model gets `None` (shown as no cost) and starts a background
+refresh, so later messages from it are priced.
+
+### Cost limit
+
+When `discussion.cost_limit` is above zero, `generate_ai_turn` checks the
+discussion's total (`calculate_discussion_cost`) before a turn and
+`complete_turn` checks it after one; at or over the limit they return
+`cost_limit_reached` with `total_cost` and `cost_limit` instead of running
+another paid turn. `set_cost_limit()` changes it on a live discussion.
+Resuming a discussion whose budget is exhausted raises it
+(`app_discussion_state._increase_budgets`): the original limit is kept in
+`method_state["_original_cost_limit"]` (preserved across a method switch)
+and multiplied by the continuation count, and the change is saved through
+`helpers.save_method_state`.
 
 ### Frontend display
 
