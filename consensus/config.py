@@ -6,6 +6,8 @@ import stat
 import sys
 from logging.handlers import RotatingFileHandler
 
+from .multi_user_policy import check_env_entry
+
 #: Rotating log file written to <data dir>/logs (or an explicit dir).
 LOG_FILENAME = "consensus.log"
 LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -137,9 +139,15 @@ def save_api_key(env_var: str, key_value: str) -> None:
     """Write or update an API key in ~/.consensus/.env.
 
     Also sets the key in os.environ so it takes effect immediately.
+
+    Raises:
+        multi_user_policy.PolicyError: *env_var* is not UPPER_SNAKE_CASE or
+            *key_value* holds a line break, either of which could write an
+            environment variable other than the one named.
     """
     if not env_var or not key_value:
         return
+    check_env_entry(env_var, key_value)
     path = get_env_path()
     lines = _read_env_lines(path)
 

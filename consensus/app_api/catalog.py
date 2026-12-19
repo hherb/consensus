@@ -13,8 +13,13 @@ from .request_keys import _request_api_keys_var
 class CatalogMixin:
     """Provider, entity-profile and prompt management.
 
-    Expects the host class to provide: db, resolve_provider_api_key().
+    Expects the host class to provide: db, multi_user,
+    resolve_provider_api_key(), _server_key_ok().
     """
+
+    #: Provider fields a caller may update; anything else in ``**kwargs``
+    #: (the web route forwards the whole JSON body) is dropped here.
+    _PROVIDER_UPDATE_FIELDS = frozenset({"name", "base_url", "api_key_env"})
 
     # ------------------------------------------------------------------
     # Provider management
@@ -22,7 +27,8 @@ class CatalogMixin:
 
     def _provider_for_frontend(self, p: Optional[dict]) -> Optional[dict]:
         """Redact secrets before sending provider data to the frontend."""
-        return app_providers.provider_for_frontend(p, _request_api_keys_var.get({}))
+        return app_providers.provider_for_frontend(
+            p, _request_api_keys_var.get({}), self._server_key_ok)
 
     def add_provider(self, name: str, base_url: str,
                      api_key_env: str = "",
@@ -31,13 +37,18 @@ class CatalogMixin:
         return app_providers.add_provider(
             self.db, name, base_url, api_key_env, api_key,
             _request_api_keys_var.get({}),
+            allow_key_writes=not self.multi_user,
+            env_key_ok=self._server_key_ok,
         )
 
     def update_provider(self, provider_id: int,
                         api_key: str = "", **kwargs: object) -> bool:
         """Update an existing provider's fields."""
+        fields = {k: v for k, v in kwargs.items()
+                  if k in self._PROVIDER_UPDATE_FIELDS}
         return app_providers.update_provider(
-            self.db, provider_id, api_key, **kwargs,
+            self.db, provider_id, api_key,
+            allow_key_writes=not self.multi_user, **fields,
         )
 
     def delete_provider(self, provider_id: int) -> bool:
@@ -46,7 +57,8 @@ class CatalogMixin:
 
     def get_providers(self) -> list[dict]:
         """Return all configured providers (keys redacted)."""
-        return app_providers.get_providers(self.db, _request_api_keys_var.get({}))
+        return app_providers.get_providers(
+            self.db, _request_api_keys_var.get({}), self._server_key_ok)
 
     async def fetch_models(self, provider_id: int) -> list[str]:
         """Fetch available models from a provider's API."""
