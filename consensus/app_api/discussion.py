@@ -140,6 +140,7 @@ class DiscussionMixin:
         applies to wait, plus Triage: its later switch into a structured
         method runs the gate without waiting.
         """
+        await self._ensure_mcp_servers_connected()
         method = self.discussion.discussion_method
         if method == "triage" or structured_output.method_needs_tools(method):
             await self.db.pricing.wait_for_refresh()
@@ -228,6 +229,7 @@ class DiscussionMixin:
 
     async def generate_ai_turn(self) -> dict:
         """Generate an AI participant's contribution for the current turn."""
+        await self._ensure_mcp_servers_connected()
         result = await app_discussion_flow.generate_ai_turn(
             self.discussion, self.moderator, self.db, self.db.pricing,
             key_resolver=self._resolve_key_for_moderator,

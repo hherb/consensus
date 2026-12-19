@@ -26,6 +26,13 @@ export function renderMcpServers() {
         const detail = transport === 'http'
             ? escHtml(s.url || '')
             : escHtml(s.command || '');
+        // Servers connect when a discussion or tool list first needs them.
+        const connBadge = s.enabled && s.connected
+            ? '<span class="badge active" style="font-size:0.65rem;margin-left:0.3rem">Connected</span>'
+            : '';
+        const connError = s.enabled && !s.connected && s.connection_error
+            ? `<div class="settings-detail" style="color:var(--error)">${escHtml(s.connection_error)}</div>`
+            : '';
         return `
         <div class="settings-item">
             <div class="entity-info">
@@ -35,9 +42,11 @@ export function renderMcpServers() {
                     <span class="badge ${s.enabled ? 'active' : ''}" style="font-size:0.65rem;margin-left:0.3rem">
                         ${s.enabled ? 'Enabled' : 'Disabled'}
                     </span>
+                    ${connBadge}
                 </div>
                 <div class="settings-detail">${escHtml(s.description || '')}</div>
                 <div class="settings-detail" style="font-family:var(--font-mono);font-size:0.75rem">${detail}</div>
+                ${connError}
             </div>
             <div class="entity-actions">
                 <button class="btn btn-outline btn-sm" data-action="test-mcp" data-id="${s.id}">Test</button>

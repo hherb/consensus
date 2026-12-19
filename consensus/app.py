@@ -59,6 +59,12 @@ class ConsensusApp(
         self._on_update: Optional[Callable] = None
         self._event_listeners: dict[str, list[Callable]] = {}
         self._mcp_providers: dict[int, Any] = {}
+        # MCP connection bookkeeping (see MCPExpertsMixin): last failure
+        # reason and time per server, and servers edited since connecting.
+        self._mcp_errors: dict[int, str] = {}
+        self._mcp_failed_at: dict[int, float] = {}
+        self._mcp_stale: set[int] = set()
+        self._mcp_connect_lock = asyncio.Lock()
         self._pending_user_inputs: dict[str, tuple[asyncio.Future, dict]] = {}
         self.memory_available = False
         self.documents_available = False
@@ -271,12 +277,8 @@ class ConsensusApp(
 
     async def shutdown(self) -> None:
         """Close all MCP provider connections. Call on app exit."""
-        for provider in self._mcp_providers.values():
-            try:
-                await provider.close()
-            except Exception:
-                logger.warning("Error closing MCP provider", exc_info=True)
-        self._mcp_providers.clear()
+        for server_id in list(self._mcp_providers):
+            await self._disconnect_mcp_server(server_id)
 
     # ------------------------------------------------------------------
     # Event emitter
@@ -317,7 +319,7 @@ class ConsensusApp(
         state["prompts"] = self.db.get_prompts()
         state["discussions_history"] = self.db.get_discussions()
         state["tool_providers"] = self.db.get_tool_providers()
-        state["mcp_servers"] = self.db.get_mcp_servers()
+        state["mcp_servers"] = self._mcp_servers_with_state()
         state["experts"] = self.db.get_expert_definitions()
         # Include discussion images (from DB if active, from pending list during setup)
         state["discussion_images"] = self.get_discussion_images()

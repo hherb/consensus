@@ -8,7 +8,8 @@ is ``ConsensusApp``, which owns all state.
 class ToolAssignmentsMixin:
     """Tool listing and per-entity / per-discussion tool assignment.
 
-    Expects the host class to provide: db, tool_registry.
+    Expects the host class to provide: db, tool_registry,
+    _ensure_mcp_servers_connected().
     """
 
     # ------------------------------------------------------------------
@@ -17,6 +18,7 @@ class ToolAssignmentsMixin:
 
     async def list_available_tools(self) -> list[dict]:
         """Return all tools from all registered providers."""
+        await self._ensure_mcp_servers_connected()
         tools = await self.tool_registry.list_all_tools()
         return [
             {"name": t.name, "description": t.description,
