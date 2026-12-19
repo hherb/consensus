@@ -9,21 +9,25 @@ consensus --web --multi-user
 ```
 
 In multi-user mode:
+- Users must sign in before they can use the application (every `/api/` call needs a signed-in user)
 - Each browser session gets its own isolated `ConsensusApp` instance and SQLite database
 - Sessions are identified by a `consensus_sid` cookie
-- Sessions expire after 24 hours of inactivity
-- Users must authenticate before accessing the application
+- Sessions expire after 24 hours of inactivity, and **the session's database is deleted when it expires**. The database belongs to the browser session, not to the account: signing in from another browser starts with an empty workspace. Export anything you want to keep (see [Chapter 13](13_history_and_export.md))
+- At most 100 sessions are live at once; beyond that new visitors get "Server is at capacity. Please try again later."
+- The evaluation UI (`/eval/`) is not available in multi-user mode
 
 ## Authentication Methods
 
 ### Email and Password
 
-Users can register with:
-- Display name
-- Email address
+Users can register (**Create one** on the sign-in screen) with:
+- Display Name
+- Email
 - Password (minimum 8 characters)
 
-Passwords are hashed using PBKDF2-SHA256 with 600,000 iterations (OWASP 2023 recommendation). Brute-force protection limits login attempts to 5 per email address per 5-minute window.
+Passwords are hashed using PBKDF2-SHA256 with 600,000 iterations (OWASP 2023 recommendation). Each stored hash records its own iteration count, so if a later version raises the count, a user's hash is upgraded automatically at their next successful sign-in. (Hashes in this format cannot be read by older versions of Consensus, so downgrading after an upgrade locks out password users.) Brute-force protection limits login attempts to 5 per email address per 5-minute window. A sign-in attempt with an unknown email takes as long as one with a wrong password, so timing does not reveal which emails have accounts.
+
+Email addresses are not verified at registration, and an account's email cannot be changed afterwards.
 
 ### OAuth Providers
 
@@ -53,9 +57,11 @@ export CONSENSUS_APPLE_CLIENT_ID="your-client-id"
 export CONSENSUS_APPLE_CLIENT_SECRET="your-client-secret"
 ```
 
-OAuth buttons appear on the login screen only for providers that have credentials configured.
+OAuth buttons appear on the login screen only for providers that have both a client ID and a client secret configured.
 
-Users can link multiple OAuth identities to a single account.
+Users can link multiple OAuth identities to a single account: signing in with a provider whose **verified** email matches an existing account links that provider to it. If that account had a password, the password is removed and the account's other sessions are signed out — registration never verified the email, so the provider's verification is taken as proof of who owns the address. From then on, sign in with the provider. If the provider does not confirm that the email is verified, Consensus refuses to link and asks you to sign in with your existing method.
+
+A provider sign-in that takes longer than 45 seconds (retries included) is abandoned with "did not answer in time. Please try again." before any account or session is created.
 
 ### Base URL Configuration
 
@@ -72,19 +78,21 @@ export CONSENSUS_BASE_URL="https://consensus.example.com"
 | **Password hashing** | PBKDF2-SHA256, 600k iterations |
 | **Auth tokens** | SHA-256 hashed in storage, httpOnly cookies, 30-day TTL |
 | **Brute-force protection** | 5 login attempts per email per 5 minutes |
-| **CSRF protection** | POSTs must be JSON or carry the `X-Consensus-Request` header |
-| **Rate limiting** | 120 requests per 60 seconds per client IP |
-| **CORS** | Configurable allowed origins |
-| **Security headers** | Applied to all responses |
+| **CSRF protection** | POSTs to `/api/` and `/auth/` must be JSON or carry the `X-Consensus-Request` header |
+| **Rate limiting** | 120 API requests per 60 seconds per client IP |
+| **CORS** | API requests from an origin other than the server's own `http://<host>:<port>` are refused unless listed in `CONSENSUS_ALLOWED_ORIGINS` |
+| **Security headers** | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy` on all responses; served images also carry a restrictive Content-Security-Policy |
 | **Path traversal protection** | Static file serving sanitisation |
 
 ### CORS Configuration
 
-For cross-origin deployments, set allowed origins:
+Browsers send an `Origin` header with the app's API POST requests, and only the server's own `http://<host>:<port>` origin is accepted by default. Whenever users reach Consensus at another address — in particular behind a reverse proxy with its own domain — list that public origin, or the browser's API calls are refused with "Forbidden origin":
 
 ```bash
 export CONSENSUS_ALLOWED_ORIGINS="https://consensus.example.com,https://app.example.com"
 ```
+
+Setting it also marks the session cookie `Secure` (HTTPS only). Multi-user mode logs a warning at startup when it is not set. See [DEPLOYMENT.md](../../DEPLOYMENT.md) for a complete production setup.
 
 ## BYOK in Multi-User Mode
 

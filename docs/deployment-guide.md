@@ -171,8 +171,17 @@ You should see ACCEPT rules for ports 80 and 443.
 ### 5.3 Install Required System Packages
 
 ```bash
-sudo apt install -y python3-pip python3-venv python3-dev git \
+sudo apt install -y python3-dev git \
     debian-keyring debian-archive-keyring apt-transport-https curl
+```
+
+Consensus uses [uv](https://docs.astral.sh/uv/) for Python environments and
+packages (never `pip` directly). Install it for the `ubuntu` user:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source ~/.local/bin/env   # or open a new shell
+uv --version
 ```
 
 ### 5.4 Install Caddy
@@ -208,25 +217,24 @@ git clone https://github.com/hherb/consensus.git .
 ### 6.2 Create a Python Virtual Environment
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate
+uv venv          # creates /opt/consensus/.venv
 ```
 
 ### 6.3 Install Consensus
 
 ```bash
-pip install -e .
+uv pip install -e .
 ```
 
 All features (web server, PDF documents, semantic memory, images) are
 installed by default now — the old extras-style command
-(`pip install -e ".[web,documents,memory,images]"`) still works but is
-equivalent to plain `-e .`.
+(`uv pip install -e ".[all]"`) still works but is equivalent to plain `-e .`.
+(Without a checkout, the PyPI distribution is `consensus-app`.)
 
 ### 6.4 Verify Installation
 
 ```bash
-python -m consensus --web --host 127.0.0.1 --port 8080 &
+.venv/bin/python -m consensus --web --host 127.0.0.1 --port 8080 &
 curl -s http://127.0.0.1:8080/health
 kill %1
 ```
@@ -236,9 +244,17 @@ You should see: `{"status": "ok", ...}`
 ### 6.5 Create Data Directories
 
 ```bash
-mkdir -p /opt/consensus/data/sessions
-mkdir -p /opt/consensus/logs
+mkdir -p /opt/consensus/data/sessions /opt/consensus/data/home
 ```
+
+Consensus keeps its own data under its platform data directory —
+`$XDG_DATA_HOME/consensus` on Linux, `~/.local/share/consensus` by default:
+the auth database (`auth.db`), the rotating log file
+(`logs/consensus.log`), images, and the session databases unless
+`CONSENSUS_SESSION_DIR` says otherwise. It also reads API keys from
+`~/.consensus/.env` (creating `~/.consensus`). The service below runs with
+`ProtectHome=yes`, so its environment file points `XDG_DATA_HOME` and
+`HOME` into `/opt/consensus/data`.
 
 ---
 
@@ -249,10 +265,12 @@ mkdir -p /opt/consensus/logs
 ```bash
 cat > /opt/consensus/.env << 'EOF'
 # === REQUIRED ===
-CONSENSUS_ENV=production
 CONSENSUS_BASE_URL=https://yourdomain.com
 CONSENSUS_ALLOWED_ORIGINS=https://yourdomain.com
 CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
+# Keep all app data inside ReadWritePaths (the service uses ProtectHome=yes)
+XDG_DATA_HOME=/opt/consensus/data
+HOME=/opt/consensus/data/home
 
 # === OPTIONAL: OAuth providers ===
 # Uncomment and fill in to enable OAuth login (see Section 12)
@@ -262,13 +280,17 @@ CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
 # CONSENSUS_GOOGLE_CLIENT_SECRET=
 # CONSENSUS_LINKEDIN_CLIENT_ID=
 # CONSENSUS_LINKEDIN_CLIENT_SECRET=
-
-# === OPTIONAL: Server tuning ===
-# CONSENSUS_MAX_SESSIONS=100
-# CONSENSUS_SESSION_TTL=86400
-# CONSENSUS_RATE_LIMIT=120
+# CONSENSUS_APPLE_CLIENT_ID=
+# CONSENSUS_APPLE_CLIENT_SECRET=
 EOF
 ```
+
+Server tuning is not configured through the environment: the session
+limits (`DEFAULT_MAX_SESSIONS` = 100 concurrent sessions,
+`DEFAULT_SESSION_TTL` = 24 h of inactivity) are constants in
+`consensus/session.py`, and the per-IP rate limit (`RATE_LIMIT_MAX` = 120
+requests per `RATE_LIMIT_WINDOW` = 60 s) and per-email login limit (5 per
+5 minutes) are in `consensus/server/constants.py`.
 
 > **Replace `yourdomain.com`** with your actual domain name in both `CONSENSUS_BASE_URL` and `CONSENSUS_ALLOWED_ORIGINS`.
 
@@ -329,16 +351,10 @@ yourdomain.com {
     # Use Cloudflare Origin Certificate (no Let's Encrypt needed)
     tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
 
-    # Serve static files directly (faster than proxying)
-    handle /static/* {
-        root * /opt/consensus/consensus
-        file_server
-    }
-
-    # Proxy everything else to the Consensus server
-    handle {
-        reverse_proxy localhost:8080
-    }
+    # Proxy everything to the Consensus server. It serves the frontend
+    # itself, at the site root (/app.js, /style.css, ...), with path
+    # traversal protection.
+    reverse_proxy localhost:8080
 
     # Security headers (defense in depth — Consensus also sets these)
     header {
@@ -394,7 +410,7 @@ User=ubuntu
 Group=ubuntu
 WorkingDirectory=/opt/consensus
 EnvironmentFile=/opt/consensus/.env
-ExecStart=/opt/consensus/venv/bin/python -m consensus --web --multi-user --host 127.0.0.1 --port 8080
+ExecStart=/opt/consensus/.venv/bin/python -m consensus --web --multi-user --host 127.0.0.1 --port 8080
 Restart=always
 RestartSec=5
 
@@ -406,7 +422,7 @@ TasksMax=256
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/opt/consensus/data /opt/consensus/logs /tmp
+ReadWritePaths=/opt/consensus/data /tmp
 PrivateTmp=yes
 
 [Install]
@@ -435,7 +451,13 @@ curl -s http://127.0.0.1:8080/health
 journalctl -u consensus -f
 ```
 
-You should see `{"status": "ok", ...}` from the health check.
+You should see `{"status": "ok", "active_sessions": 0}` from the health check.
+
+> With `ProtectSystem=strict`, the virtual environment is read-only to the
+> service, so the `install_python_package` tool (which runs `uv pip install`
+> into the server's environment after the user approves) fails. On a shared
+> server that is deliberate: an installed package would reach every session.
+> Install any extra packages yourself with `uv pip install` and restart.
 
 ---
 
@@ -489,13 +511,18 @@ Go to **Security** → **Settings**:
 
 ### 10.4 Cache Rules (Optional but Recommended)
 
-Create a cache rule for static assets:
+Create a cache rule for static assets (the frontend is served from the
+site root, so match by extension):
 
 1. Go to **Caching** → **Cache Rules** → **Create Rule**
 2. Name: `Cache static assets`
-3. When: `URI Path starts with /static/`
+3. When: `URI Path ends with .js` **or** `URI Path ends with .css`
 4. Then: **Eligible for cache**, Edge TTL = 1 day, Browser TTL = 4 hours
 5. **Deploy**
+
+> A long edge TTL means a deploy's new frontend files reach browsers only
+> after the cache expires; purge the Cloudflare cache after each deploy (or
+> shorten the TTL).
 
 API requests (`/api/*`, `/auth/*`) are not cached by default since they return `application/json`, which is fine.
 
@@ -543,7 +570,7 @@ OAuth allows users to log in with GitHub, Google, etc. instead of email/password
 3. Fill in:
    - **Application name**: Consensus
    - **Homepage URL**: `https://yourdomain.com`
-   - **Authorization callback URL**: `https://yourdomain.com/auth/callback/github`
+   - **Authorization callback URL**: `https://yourdomain.com/auth/oauth/callback/github`
 4. Click **Register Application**
 5. Copy the **Client ID** and generate a **Client Secret**
 6. Add to `/opt/consensus/.env`:
@@ -559,7 +586,7 @@ OAuth allows users to log in with GitHub, Google, etc. instead of email/password
 2. Create a project (or select an existing one)
 3. Click **Create Credentials** → **OAuth client ID**
 4. Application type: **Web application**
-5. Add Authorized redirect URI: `https://yourdomain.com/auth/callback/google`
+5. Add Authorized redirect URI: `https://yourdomain.com/auth/oauth/callback/google`
 6. Copy the **Client ID** and **Client Secret**
 7. Add to `/opt/consensus/.env`:
    ```
@@ -567,6 +594,16 @@ OAuth allows users to log in with GitHub, Google, etc. instead of email/password
    CONSENSUS_GOOGLE_CLIENT_SECRET=your_client_secret
    ```
 8. Restart: `sudo systemctl restart consensus`
+
+### 12.3 LinkedIn and Apple
+
+Set `CONSENSUS_LINKEDIN_CLIENT_ID` / `_SECRET` or `CONSENSUS_APPLE_CLIENT_ID`
+/ `_SECRET` the same way, with the redirect URI
+`https://yourdomain.com/auth/oauth/callback/linkedin` or
+`.../auth/oauth/callback/apple`. A provider appears on the sign-in page only
+when both its client ID and secret are set. The redirect URI is always built
+from `CONSENSUS_BASE_URL`, so it must match what you register with the
+provider exactly.
 
 ---
 
@@ -586,8 +623,7 @@ cd /opt/consensus
 git pull origin main
 
 # Update dependencies
-source venv/bin/activate
-pip install -e .
+uv pip install -e .
 
 # Restart the service (migrations run automatically on startup)
 sudo systemctl restart consensus
@@ -645,7 +681,14 @@ du -sh /opt/consensus/data/sessions/
 ls /opt/consensus/data/sessions/*.db 2>/dev/null | wc -l
 ```
 
-Sessions auto-expire after 24 hours of inactivity (the `SessionManager` handles cleanup).
+Sessions auto-expire after 24 hours of inactivity (the `SessionManager`
+checks every 5 minutes, closes the session's app and deletes its database).
+An open browser tab alone does not keep a session alive; when its session
+is evicted, the page shows a notice and reconnects to a fresh one.
+
+The application log is also written to
+`/opt/consensus/data/consensus/logs/consensus.log` (rotating), next to
+`auth.db`.
 
 ### 14.3 Automatic Security Updates
 
@@ -740,7 +783,7 @@ Before going live, verify:
 - [ ] PAYG upgrade completed (prevents instance reclamation)
 - [ ] Budget alert set at $1 or less
 - [ ] `.env` file has `chmod 600`
-- [ ] `CONSENSUS_ENV=production` is set
+- [ ] `XDG_DATA_HOME` and `HOME` point into `/opt/consensus/data`
 - [ ] `CONSENSUS_BASE_URL` matches your actual domain
 - [ ] `CONSENSUS_ALLOWED_ORIGINS` matches your actual domain
 - [ ] Cloudflare SSL mode is **Full (strict)**
@@ -752,6 +795,10 @@ Before going live, verify:
 - [ ] `unattended-upgrades` is enabled
 - [ ] Health endpoint responds at `https://yourdomain.com/health`
 - [ ] Test registration, login, and a BYOK discussion end-to-end
+- [ ] Decide whether participants may use `execute_python`: on Linux it runs
+      in a subprocess with restricted builtins and imports and resource
+      limits, but without the OS-level (Seatbelt) confinement it gets on
+      macOS. Leave it unassigned in profiles if that is not acceptable
 
 ---
 

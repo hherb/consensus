@@ -4,6 +4,12 @@
 
 Deploy Consensus as a public BYOK (Bring Your Own Key) service on Oracle Cloud's Always Free Tier. Users provide their own LLM API keys — no keys stored server-side. Zero ongoing cost.
 
+> **Status:** this was the original plan. Every code change in section 2 has
+> since been implemented (see "Implemented as" under each phase), and
+> authentication (`--multi-user` sign-in with email/password or OAuth) was
+> added on top. For the current step-by-step procedure, including Cloudflare
+> and OAuth setup, follow [docs/deployment-guide.md](docs/deployment-guide.md).
+
 ---
 
 ## 1. Oracle Cloud Free Tier Resources
@@ -53,6 +59,15 @@ Browser ──cookie──→ aiohttp session middleware
 - `server/` — add session middleware, replace single `ConsensusApp` with `SessionManager`
 - New: `session.py` — `SessionManager` class with TTL-based expiry and cleanup
 
+**Implemented as:** `consensus/session.py` `SessionManager`, enabled by
+`--web --multi-user`. No `aiohttp-session`: a random session id
+(`secrets.token_urlsafe(32)`) in an httpOnly `SameSite=Lax` cookie
+(`consensus_sid`). Each session gets its own `ConsensusApp` and SQLite file
+in `CONSENSUS_SESSION_DIR` (default `<data dir>/sessions`); at most
+`DEFAULT_MAX_SESSIONS` (100) at once, expired after `DEFAULT_SESSION_TTL`
+(24 h) of inactivity, checked every 5 minutes, and the expired session's
+database is deleted. Only `POST /api/<method>` creates a session.
+
 ### Phase 2: Client-Side API Key Management (Critical)
 
 **Problem:** API keys are stored in `~/.consensus/.env` on the server. Multi-user deployment cannot share a server-side env file.
@@ -78,6 +93,13 @@ Browser ──cookie──→ aiohttp session middleware
 - `server/` — extract keys from request headers, pass through to app
 - `static/app.js` — key management UI, attach keys to requests
 
+**Implemented as:** keys live in the browser's `sessionStorage` and travel
+in one `X-API-Keys` header (a JSON map of provider id → key). `handle_api`
+(`server/routes_api.py`) puts them in a request-scoped `ContextVar`
+(`app_api/request_keys.py`) and clears it after the request;
+`ConsensusApp.resolve_provider_api_key()` prefers them over environment
+keys. They are never logged or written to disk.
+
 ### Phase 3: Rate Limiting & Abuse Prevention
 
 **Implementation:**
@@ -90,6 +112,12 @@ Browser ──cookie──→ aiohttp session middleware
 **Files to modify:**
 - `server/` — add rate limiting middleware
 
+**Implemented as:** a per-IP limit of 120 requests per 60 s
+(`server/constants.py` `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW`), a per-email
+login limit of 5 attempts per 5 minutes, the session cap (a 503 "Server is
+at capacity" when full), and aiohttp's 1 MiB body limit, lifted only for
+the document and image upload routes.
+
 ### Phase 4: Production Hardening
 
 - **CORS:** Update to allow the actual domain instead of `http://host:port`
@@ -97,6 +125,17 @@ Browser ──cookie──→ aiohttp session middleware
 - **Error handling:** Ensure stack traces are not leaked to clients in production mode
 - **Logging:** Structured logging with rotation (no secrets in logs)
 - **Health endpoint:** `GET /health` for load balancer health checks
+
+**Implemented as:** `CONSENSUS_ALLOWED_ORIGINS` (comma-separated) sets the
+allowed origins; security headers (`X-Content-Type-Options`,
+`X-Frame-Options: DENY`, `Referrer-Policy`) come from `server/middleware.py`,
+and served images get their own restrictive CSP. A POST to `/api/` or
+`/auth/` must be JSON or carry `X-Consensus-Request` (CSRF). An unexpected
+error is answered with a summary and the exception class only, never the
+exception's message or a stack trace (in every mode). Logs go to stderr and
+to a rotating file, `<data dir>/logs/consensus.log`. `GET /health` returns
+`{"status": "ok", "active_sessions": N}`. URL fetches by tools refuse
+non-public hosts (SSRF guard).
 
 ---
 
@@ -109,23 +148,21 @@ Internet
 OCI Flexible Load Balancer (free, TLS termination with Let's Encrypt cert)
   │
   ▼
-Caddy (reverse proxy, auto-HTTPS for direct access, static file serving)
-  │   ├── /static/*  → file system (consensus/static/)
+Caddy (reverse proxy, auto-HTTPS for direct access)
   │   └── /*         → proxy to localhost:8080
   ▼
-aiohttp (consensus --web --host 127.0.0.1 --port 8080)
-  │   ├── Session middleware (encrypted cookies)
-  │   ├── Rate limiting middleware
-  │   ├── Security headers middleware
-  │   └── API handlers → per-session ConsensusApp
+aiohttp (consensus --web --multi-user --host 127.0.0.1 --port 8080)
+  │   ├── Security headers, CORS, rate limit, CSRF and auth middleware
+  │   ├── Static frontend (served at the site root)
+  │   └── API handlers → per-session ConsensusApp (session cookie)
   ▼
-SQLite (per-session databases in /opt/consensus/data/sessions/)
+SQLite (per-session databases in /opt/consensus/data/sessions/,
+        accounts in <data dir>/auth.db)
 ```
 
 **Why Caddy instead of Nginx:**
 - Zero-config automatic HTTPS via Let's Encrypt (handles cert renewal)
 - Simpler configuration (3-line Caddyfile vs multi-block nginx.conf)
-- Efficient static file serving
 - Works well as a backup if you skip the OCI load balancer
 
 ---
@@ -149,7 +186,9 @@ SQLite (per-session databases in /opt/consensus/data/sessions/)
 ### 4.2 Install Dependencies
 
 ```bash
-sudo apt update && sudo apt install -y python3-pip python3-venv git debian-keyring debian-archive-keyring apt-transport-https
+sudo apt update && sudo apt install -y git curl debian-keyring debian-archive-keyring apt-transport-https
+# Install uv (Python environments and packages; never pip directly)
+curl -LsSf https://astral.sh/uv/install.sh | sh
 # Install Caddy
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
@@ -163,9 +202,8 @@ sudo mkdir -p /opt/consensus
 sudo chown ubuntu:ubuntu /opt/consensus
 cd /opt/consensus
 git clone https://github.com/hherb/consensus.git .
-python3 -m venv venv
-source venv/bin/activate
-pip install -e ".[web]"
+uv venv                 # creates .venv
+uv pip install -e .     # all features are default dependencies
 mkdir -p data/sessions
 ```
 
@@ -174,9 +212,7 @@ mkdir -p data/sessions
 `/etc/caddy/Caddyfile`:
 ```
 your-domain.com {
-    root * /opt/consensus/consensus/static
-    file_server /static/*
-
+    # The app serves its own frontend at the site root
     reverse_proxy /* localhost:8080
 
     header {
@@ -199,7 +235,6 @@ After=network.target
 Type=simple
 User=ubuntu
 WorkingDirectory=/opt/consensus
-Environment=CONSENSUS_ENV=production
 Environment=CONSENSUS_ALLOWED_ORIGINS=https://your-domain.com
 Environment=CONSENSUS_BASE_URL=https://your-domain.com
 Environment=CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
@@ -208,7 +243,8 @@ Environment=CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
 # Environment=CONSENSUS_GITHUB_CLIENT_SECRET=...
 # Environment=CONSENSUS_GOOGLE_CLIENT_ID=...
 # Environment=CONSENSUS_GOOGLE_CLIENT_SECRET=...
-ExecStart=/opt/consensus/venv/bin/python -m consensus --web --multi-user --host 127.0.0.1 --port 8080
+# (LinkedIn and Apple likewise; callback URL: https://your-domain.com/auth/oauth/callback/<provider>)
+ExecStart=/opt/consensus/.venv/bin/python -m consensus --web --multi-user --host 127.0.0.1 --port 8080
 Restart=always
 RestartSec=5
 MemoryMax=4G
@@ -241,8 +277,7 @@ Add a simple deploy script (`deploy.sh`) to the repo:
 set -e
 cd /opt/consensus
 git pull origin main
-source venv/bin/activate
-pip install -e ".[web]"
+uv pip install -e .
 sudo systemctl restart consensus
 echo "Deployed $(git rev-parse --short HEAD)"
 ```
@@ -253,7 +288,7 @@ echo "Deployed $(git rev-parse --short HEAD)"
 
 - **Health check:** OCI LB pings `GET /health` every 30s
 - **Logs:** `journalctl -u consensus -f`
-- **Disk usage:** Monitor session DB growth, set up a cron job to purge expired sessions
+- **Disk usage:** Monitor session DB growth (expired sessions' databases are deleted by the `SessionManager`)
 - **Updates:** SSH in, run `deploy.sh`
 - **Backups:** OCI provides free boot volume backups (5 backups included)
 
@@ -261,19 +296,19 @@ echo "Deployed $(git rev-parse --short HEAD)"
 
 ## 7. Implementation Order
 
-| # | Task | Priority | Complexity |
-|---|------|----------|------------|
-| 1 | Session isolation (`SessionManager`) | Critical | Medium |
-| 2 | Client-side API key management (BYOK) | Critical | Medium |
-| 3 | Health endpoint | High | Trivial |
-| 4 | Rate limiting middleware | High | Low |
-| 5 | Security headers middleware | High | Low |
-| 6 | CORS update for production domain | High | Low |
-| 7 | Production logging (no secrets) | Medium | Low |
-| 8 | Deploy script | Medium | Trivial |
-| 9 | VM provisioning & config | Final | Manual |
+| # | Task | Priority | Complexity | Status |
+|---|------|----------|------------|--------|
+| 1 | Session isolation (`SessionManager`) | Critical | Medium | Done |
+| 2 | Client-side API key management (BYOK) | Critical | Medium | Done |
+| 3 | Health endpoint | High | Trivial | Done |
+| 4 | Rate limiting middleware | High | Low | Done |
+| 5 | Security headers middleware | High | Low | Done |
+| 6 | CORS update for production domain | High | Low | Done (`CONSENSUS_ALLOWED_ORIGINS`) |
+| 7 | Production logging (no secrets) | Medium | Low | Done (rotating log file) |
+| 8 | Deploy script | Medium | Trivial | Documented in [docs/deployment-guide.md](docs/deployment-guide.md) |
+| 9 | VM provisioning & config | Final | Manual | Per deployment |
 
-**Tasks 1 and 2 are the only ones requiring significant code changes.** Everything else is configuration or small middleware additions.
+**Tasks 1 and 2 were the only ones requiring significant code changes.** Everything else was configuration or small middleware additions.
 
 ---
 
