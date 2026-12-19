@@ -98,4 +98,12 @@ Setting it also marks the session cookie `Secure` (HTTPS only). Multi-user mode 
 
 In web mode, users can provide their own API keys through the browser UI (the "Set Key" button on each provider). These keys are stored in the browser's `sessionStorage` — they are sent per-request and never stored on the server. This allows a shared deployment where each user brings their own API keys.
 
-Server-side environment variables serve as a fallback when no user-provided key is available.
+Visitors cannot store keys on the server: the provider form has no API Key field in multi-user mode, and the server refuses one sent anyway. The server's own environment keys (for example `ANTHROPIC_API_KEY` set by the operator) are still used when a visitor has not set a key, but only for the built-in providers left exactly as seeded. Once a visitor changes a provider's Base URL or key variable name, it gets the server's key no more, so the operator's key is never sent to an address a visitor chose.
+
+## What Visitors Cannot Do
+
+Every visitor shares one server process, so a few things stay with the operator:
+
+- **Store API keys on the server** — use **Set Key** (see above).
+- **Use a server key with a changed provider** — see above.
+- **Run local MCP servers** — MCP servers that run a command (stdio) are refused; an HTTP MCP server must have a public address.

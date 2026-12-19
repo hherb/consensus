@@ -120,7 +120,13 @@ additional layer:
 4. `ConsensusApp.set_request_api_keys()` puts them in the request-scoped
    `contextvars.ContextVar` in `app_api/request_keys.py`
 5. `ConsensusApp.resolve_provider_api_key()` checks BYOK first, falls back to
-   environment variables
+   environment variables. In `--multi-user` the fallback reads the variable
+   named in the provider's own row, and only when
+   `multi_user_policy.server_key_allowed(base_url, api_key_env)` accepts the
+   pair, i.e. the provider is an unmodified seeded one (`DEFAULT_PROVIDERS`).
+   So a visitor cannot send the operator's key to a host they choose, or read
+   an arbitrary environment variable as a "key"; `has_key` uses the same
+   filter
 6. `clear_request_api_keys()` clears them after the request completes (in a
    `finally` block)
 
@@ -156,7 +162,22 @@ maintain these invariants:
   process environment.
 
 - **Keys are never sent to the frontend.** `_provider_for_frontend()` strips
-  the `api_key_env` field and replaces it with a boolean `has_key`.
+  the `api_key_env` field and replaces it with a boolean `has_key`. Because
+  the edit dialog therefore never knows the variable name, `update_provider`
+  treats an empty `api_key_env` as "keep the stored one".
+
+- **Only well-formed `.env` entries are written.** `config.save_api_key`
+  refuses a variable name that is not UPPER_SNAKE_CASE and a value holding a
+  line break or NUL (`multi_user_policy.check_env_entry`), so a request
+  cannot set some other environment variable or add a line to `.env`.
+
+- **`--multi-user` visitors share one process.** `ConsensusApp(multi_user=True)`
+  (set by `SessionManager`) refuses `api_key` on `add_provider` /
+  `update_provider` (`.env` and `os.environ` are shared by every visitor),
+  limits the environment-key fallback as described under BYOK, refuses stdio
+  MCP servers and runs the SSRF guard on HTTP ones. The checks are pure
+  functions in `consensus/multi_user_policy.py`. Still open: a visitor can
+  point a provider's `base_url` at an internal host (without a server key).
 
 - **BYOK keys are never persisted server-side.** In multi-user mode, API keys
   sent via `X-API-Keys` headers are used for the duration of the request and

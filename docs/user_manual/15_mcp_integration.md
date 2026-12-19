@@ -35,7 +35,9 @@ For MCP servers accessible over the network:
 
 Each server in the list has **Test**, **Enable**/**Disable**, **Edit** and **Delete** buttons. **Test** connects to the server and lists the tools it offers.
 
-> **Current limitation:** registering an MCP server stores its configuration and lets you test it, but Consensus does not yet connect registered servers while a discussion runs. Their tools therefore do not appear in the Profiles tool list, and an expert backed by one reports that its server is "not available" (see below).
+Enabled servers connect the first time something needs their tools: starting a discussion, an AI turn, opening the tool list in Profiles, or listing or consulting experts. Once connected, a server shows **Connected** in the list. If it fails to connect, the list shows the reason under it, and Consensus waits a minute before trying again; editing the server or a successful **Test** makes it try again at once. Disabling, editing or deleting a server closes its old connection.
+
+> **On a shared (`--multi-user`) server:** servers that run a local command (stdio) are disabled, and an HTTP server must have a public address. See [Chapter 14](14_multi_user_and_auth.md).
 
 ### MCP Configuration Files
 
@@ -58,7 +60,7 @@ Once an expert exists, it appears in discussion state and can be consulted in tw
 - AI participants can call `list_available_experts` to see which experts exist (each marked *ready* or *unavailable*) and `consult_expert` to ask one
 - Human users can click the **"Consult Expert"** button in the chat
 
-A consultation sends the query to the expert's MCP tool; a successful answer is added to the discussion as the expert's message. Because registered MCP servers are not yet connected at run time (see the limitation above), consultations currently end with "MCP server for '<expert>' is not available".
+A consultation sends the query to the expert's MCP tool; a successful answer is added to the discussion as the expert's message. An expert is *unavailable* only while its MCP server is disabled or failing to connect.
 
 ## Consensus as MCP Server
 

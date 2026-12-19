@@ -59,7 +59,7 @@ Name and Base URL are required. Each provider in the list shows its key status: 
 
 How your API key is stored depends on the mode:
 
-- **API Key field in the provider form (any mode):** The key is saved on the machine running Consensus, in `~/.consensus/.env` (readable by its owner only). It persists across restarts. In web mode that is the *server's* file, so the key is used for everyone who reaches that server.
+- **API Key field in the provider form (desktop and single-user web mode):** The key is saved on the machine running Consensus, in `~/.consensus/.env` (readable by its owner only). It persists across restarts. In single-user web mode that is the *server's* file, so the key is used for everyone who reaches that server. On a shared (`--multi-user`) server the form has no API Key field and the server refuses to store keys: use **Set Key** instead (see [Chapter 14](14_multi_user_and_auth.md)).
 - **Web mode (BYOK):** Click the **"Set Key"** button next to any provider to enter your own key. It is stored in your browser's `sessionStorage` only — it is sent along with each request but never stored on the server, and disappears when you close the tab. Open the same dialog again to replace the key or click **Remove Key**. The Set Key button does not appear in desktop mode.
 - **Environment variables:** You can also set keys as environment variables before launching. The variable name you configure in the provider form tells Consensus where to look.
 
@@ -69,7 +69,7 @@ Once a provider is saved, its models become available when creating AI profiles.
 
 ## Editing and Deleting Providers
 
-- Click **Edit** next to a provider to change its settings
+- Click **Edit** next to a provider to change its settings. The **API Key Variable Name** field starts empty because the variable name is not sent to the browser; leave it empty to keep the current one, or type a new name to change it. A variable name must be in UPPER_SNAKE_CASE, such as `OPENAI_API_KEY`
 - Use the **Delete** button to remove a provider (this does not delete entities that reference it — they will simply fail to generate until reassigned)
 
 ## MCP Servers
