@@ -304,16 +304,20 @@ export function initMethodRecommendation() {
     const radios = document.querySelectorAll('input[name="answer_type"]');
     if (!btn) return;
 
-    radios.forEach(r => r.addEventListener('change', () => {
-        const topic = $('#topic')?.value?.trim();
-        btn.disabled = !topic;
-    }));
+    // Enabled once there is a topic and an answer type, whichever comes last.
+    const update = () => {
+        const topic = $('#topic-input')?.value?.trim();
+        const selected = document.querySelector('input[name="answer_type"]:checked');
+        btn.disabled = !(topic && selected);
+    };
+    radios.forEach(r => r.addEventListener('change', update));
+    $('#topic-input')?.addEventListener('input', update);
 
     btn.addEventListener('click', requestRecommendation);
 }
 
 async function requestRecommendation() {
-    const topic = $('#topic')?.value?.trim();
+    const topic = $('#topic-input')?.value?.trim();
     const selected = document.querySelector('input[name="answer_type"]:checked');
     if (!topic || !selected) return;
 
