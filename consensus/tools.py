@@ -182,6 +182,10 @@ class ToolRegistry:
         """Register a tool provider."""
         self._providers[provider.name] = provider
 
+    def unregister_provider(self, name: str) -> None:
+        """Remove the provider registered under *name*, if any."""
+        self._providers.pop(name, None)
+
     async def list_all_tools(self) -> list[ToolDefinition]:
         """Return all tools from all providers."""
         tools: list[ToolDefinition] = []
