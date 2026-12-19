@@ -23,7 +23,9 @@ import pytest
 from consensus.frozen import worker_command
 from consensus.tools_python import create_python_provider
 from consensus.tools_python.constants import SEATBELT_PRIVATE_ROOTS
-from consensus.tools_python.execution import _build_macos_sandbox_cmd, pth_paths
+from consensus.tools_python.execution import (
+    _build_macos_sandbox_cmd, _is_same_or_ancestor, pth_paths,
+)
 
 from .test_tools_python_failures import CTX, FakeProc, FakeSpawner
 
@@ -127,8 +129,15 @@ def test_read_paths_cover_the_interpreter_and_package_not_the_launch_dir(tmp_pat
     launch_dir.mkdir()
     monkeypatch.setattr(sys, "path", [str(launch_dir), *sys.path[1:], str(tmp_path / "gone")])
     paths = worker_read_paths()
-    assert os.path.realpath(sys.base_prefix) in paths
-    assert os.path.realpath(sys.prefix) in paths
+    # A prefix that is or contains $HOME or a private root is deliberately
+    # left out (re-allowing it would undo the deny). That is the case for an
+    # interpreter under /usr or /usr/local (an ancestor of /usr/local/var),
+    # as on most Linux CI images, so assert what the policy says either way.
+    covered = [os.path.realpath(Path.home()), *SEATBELT_PRIVATE_ROOTS]
+    for prefix in (sys.base_prefix, sys.prefix):
+        real = os.path.realpath(prefix)
+        broad = any(_is_same_or_ancestor(real, c) for c in covered)
+        assert (real in paths) is not broad, (real, broad)
     assert readable(consensus.__file__), "the worker must read consensus/sandbox_worker.py"
     assert os.path.realpath(launch_dir) not in paths, "sys.path[0] is the parent's own"
     assert os.path.realpath(tmp_path / "gone") not in paths, "missing entries are dropped"
@@ -394,9 +403,10 @@ def test_pth_paths_skip_hidden_files_and_decode_like_site(tmp_path):
         (tmp_path / name).mkdir()
     (tmp_path / "bom.pth").write_bytes(b"\xef\xbb\xbfshown\n")
     (tmp_path / ".dot.pth").write_text("dot\n")
-    flagged = tmp_path / "flagged.pth"
-    flagged.write_text("flagged\n")
-    os.chflags(flagged, stat.UF_HIDDEN)
+    if hasattr(os, "chflags"):  # BSD/macOS only; Linux has no UF_HIDDEN
+        flagged = tmp_path / "flagged.pth"
+        flagged.write_text("flagged\n")
+        os.chflags(flagged, stat.UF_HIDDEN)
     (tmp_path / "latin.pth").write_bytes("latin\n# caf\xe9\n".encode("latin-1"))
     assert sorted(pth_paths(str(tmp_path))) == sorted(
         [str(tmp_path / "shown"), str(tmp_path / "latin")])

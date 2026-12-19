@@ -3,6 +3,15 @@
 import time
 from typing import Optional
 
+#: Every task the moderator looks a template up by (``resolve_prompt`` /
+#: ``prompt_id``). A template saved under any other task is never used, so
+#: ``ConsensusApp.save_prompt`` refuses one; the Prompts dialog's task
+#: ``<select>`` in ``static/index.html`` must offer each of these.
+PROMPT_TASKS = frozenset({
+    "system", "turn", "summarize", "mediate", "conclude", "open", "guidance",
+    "system_devils_advocate", "turn_devils_advocate",
+})
+
 # Shared prompt templates used by both _seed_default_prompts and
 # _seed_devils_advocate_prompts to avoid content divergence.
 _DEVILS_ADVOCATE_SYSTEM = (

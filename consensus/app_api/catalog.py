@@ -7,7 +7,13 @@ is ``ConsensusApp``, which owns all state.
 from typing import Optional
 
 from .. import app_entities, app_providers
+from ..db.prompts import PROMPT_TASKS
+from ..error_text import PublicMessageError
 from .request_keys import _request_api_keys_var
+
+
+class PromptTaskError(PublicMessageError, ValueError):
+    """A prompt saved under a task no lookup uses; shown to the user."""
 
 
 class CatalogMixin:
@@ -43,9 +49,17 @@ class CatalogMixin:
 
     def update_provider(self, provider_id: int,
                         api_key: str = "", **kwargs: object) -> bool:
-        """Update an existing provider's fields."""
+        """Update an existing provider's fields.
+
+        An empty ``api_key_env`` means "keep the current one": the frontend
+        never receives the variable name (``provider_for_frontend`` redacts
+        it), so its edit dialog can only ever send it back empty, and saving
+        that used to cut the provider off from its key.
+        """
         fields = {k: v for k, v in kwargs.items()
                   if k in self._PROVIDER_UPDATE_FIELDS}
+        if not fields.get("api_key_env"):
+            fields.pop("api_key_env", None)
         return app_providers.update_provider(
             self.db, provider_id, api_key,
             allow_key_writes=not self.multi_user, **fields,
@@ -104,7 +118,18 @@ class CatalogMixin:
 
     def save_prompt(self, prompt_id: int, name: str, role: str,
                     target: str, task: str, content: str) -> Optional[dict]:
-        """Create or update a prompt template."""
+        """Create or update a prompt template.
+
+        Raises:
+            PromptTaskError: *task* is not one the moderator looks up, so the
+                template would silently stop being used (an empty task is
+                what the dialog sent for a Devil's Advocate prompt before its
+                ``<select>`` offered those tasks).
+        """
+        if task not in PROMPT_TASKS:
+            raise PromptTaskError(
+                f"Unknown prompt task {task!r}; choose one of: "
+                + ", ".join(sorted(PROMPT_TASKS)))
         pid = self.db.save_prompt(
             prompt_id or None, name, role, target, task, content,
         )
