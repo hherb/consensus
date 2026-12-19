@@ -4,6 +4,7 @@ import time
 from typing import Optional
 
 from ..models import DEFAULT_BASE_URL
+from ..multi_user_policy import DEFAULT_PROVIDERS, env_var_name_for
 
 
 class ProvidersMixin:
@@ -24,61 +25,11 @@ class ProvidersMixin:
 
         now = time.time()
         defaults = [
-            {
-                "name": "Ollama (Local)",
-                "base_url": DEFAULT_BASE_URL,
-                "api_key_env": "",
-            },
-            {
-                "name": "Anthropic",
-                "base_url": "https://api.anthropic.com/v1",
-                "api_key_env": "ANTHROPIC_API_KEY",
-            },
-            {
-                "name": "DeepSeek",
-                "base_url": "https://api.deepseek.com",
-                "api_key_env": "DEEPSEEK_API_KEY",
-            },
-            {
-                "name": "Google Gemini",
-                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-                "api_key_env": "GEMINI_API_KEY",
-            },
-            {
-                "name": "Groq",
-                "base_url": "https://api.groq.com/openai/v1",
-                "api_key_env": "GROQ_API_KEY",
-            },
-            {
-                "name": "Kimi (Moonshot)",
-                "base_url": "https://api.moonshot.ai/v1",
-                "api_key_env": "MOONSHOT_API_KEY",
-            },
-            {
-                "name": "Mistral",
-                "base_url": "https://api.mistral.ai/v1",
-                "api_key_env": "MISTRAL_API_KEY",
-            },
-            {
-                "name": "OpenAI",
-                "base_url": "https://api.openai.com/v1",
-                "api_key_env": "OPENAI_API_KEY",
-            },
-            {
-                "name": "OpenRouter",
-                "base_url": "https://openrouter.ai/api/v1",
-                "api_key_env": "OPENROUTER_API_KEY",
-            },
-            {
-                "name": "xAI (Grok)",
-                "base_url": "https://api.x.ai/v1",
-                "api_key_env": "XAI_API_KEY",
-            },
-            {
-                "name": "Zhipu AI (GLM)",
-                "base_url": "https://open.bigmodel.cn/api/paas/v4",
-                "api_key_env": "ZHIPU_API_KEY",
-            },
+            {"name": "Ollama (Local)", "base_url": DEFAULT_BASE_URL,
+             "api_key_env": ""},
+        ] + [
+            {"name": name, "base_url": base_url, "api_key_env": env_var}
+            for name, base_url, env_var in DEFAULT_PROVIDERS
         ]
 
         with self._lock:
@@ -148,12 +99,7 @@ class ProvidersMixin:
                 )
                 if is_literal:
                     # Derive env var name from provider name
-                    env_var = (row[1].upper()
-                               .replace(" ", "_")
-                               .replace("(", "")
-                               .replace(")", "") + "_API_KEY")
-                    if env_var.endswith("_API_KEY_API_KEY"):
-                        env_var = env_var[:-8]
+                    env_var = env_var_name_for(row[1])
                     keys_to_migrate.append((row[0], env_var, value))
                     self.conn.execute(
                         "UPDATE providers SET api_key_env = ? WHERE id = ?",

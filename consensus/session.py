@@ -105,7 +105,7 @@ class SessionManager:
                         return None
 
                 db_path = os.path.join(self._data_dir, f"{session_id}.db")
-                app = ConsensusApp(db_path=db_path)
+                app = ConsensusApp(db_path=db_path, multi_user=True)
                 self._sessions[session_id] = {
                     "app": app,
                     "last_access": time.time(),

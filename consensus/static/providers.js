@@ -8,6 +8,7 @@ import { state, onStateUpdate } from './state.js';
 import { api } from './api.js';
 import { hasByokKey, setByokKey } from './byok.js';
 import { renderMcpServers } from './mcp.js';
+import { authRequired } from './auth.js';
 
 /**
  * Render the providers list in the Providers tab.
@@ -57,6 +58,10 @@ export function openProviderDialog(provider) {
     $('#prov-url').value = provider?.base_url || '';
     $('#prov-key-env').value = provider?.api_key_env || '';
     $('#prov-api-key').value = '';
+    // A shared (--multi-user) server refuses to store keys: each visitor
+    // uses Set Key, which keeps theirs in this browser.
+    $('#prov-api-key').closest('.form-group').style.display =
+        authRequired ? 'none' : '';
     $('#prov-edit-id').value = provider?.id || '';
     const hint = $('#prov-key-hint');
     if (provider?.has_key) {
