@@ -28,7 +28,7 @@ Navigate to the **Prompts** tab to see and manage templates. Each entry shows it
 | **System (Devil's Advocate)** (`system_devils_advocate`) | The system message for a participant assigned the Devil's Advocate role — this is what makes that role behave differently |
 | **Turn (Devil's Advocate)** (`turn_devils_advocate`) | Turn instructions for the Devil's Advocate, directing them to challenge assumptions and probe for weaknesses |
 
-The two Devil's Advocate tasks exist only as seeded templates: the **Task** dropdown in the edit dialog lists the first seven tasks only. Do not edit the Devil's Advocate templates through the dialog — the dropdown cannot show their task, so saving would store the template with an empty task and it would no longer be used.
+The **Task** dropdown in the edit dialog lists all nine tasks, so the Devil's Advocate templates can be edited like any other. A prompt can only be saved under one of these tasks, because a template under any other task would never be used.
 
 ## Template Variables
 

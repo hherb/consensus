@@ -174,7 +174,7 @@ Handles platform-specific paths and secure API key storage.
 | `setup_logging(log_dir, level)` | Console plus rotating-file logging to `<data_dir>/logs/consensus.log` (idempotent); returns the log path |
 | `get_env_path()` | Returns `~/.consensus/.env` |
 | `load_env()` | Loads `~/.consensus/.env` into `os.environ` using `python-dotenv` |
-| `save_api_key(env_var, key_value)` | Writes/updates a key in `~/.consensus/.env` and sets it in `os.environ` |
+| `save_api_key(env_var, key_value)` | Writes/updates a key in `~/.consensus/.env` and sets it in `os.environ`; raises `multi_user_policy.PolicyError` for a name that is not UPPER_SNAKE_CASE or a value with a line break |
 | `remove_api_key(env_var)` | Removes a key from `.env` and `os.environ` |
 | `has_api_key(env_var)` | Checks whether the env var is currently set |
 

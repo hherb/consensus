@@ -21,8 +21,8 @@ failure as a successful reply whose result is `{"error": "..."}`.
 
 | Method | JSON body fields | Returns |
 |--------|-----------------|---------|
-| `add_provider` | `name`, `base_url`, `api_key_env?`, `api_key?` | Provider dict (`api_key_env` replaced by `has_key`) |
-| `update_provider` | `provider_id`, `name?`, `base_url?`, `api_key_env?`, `api_key?` | `true` |
+| `add_provider` | `name`, `base_url`, `api_key_env?`, `api_key?` | Provider dict (`api_key_env` replaced by `has_key`). `api_key_env` must be UPPER_SNAKE_CASE; `api_key` is refused in `--multi-user` |
+| `update_provider` | `provider_id`, `name?`, `base_url?`, `api_key_env?`, `api_key?` | `true`. An empty `api_key_env` keeps the stored one; a changed one must be UPPER_SNAKE_CASE; `api_key` is refused in `--multi-user` |
 | `delete_provider` | `provider_id` | `true` |
 | `fetch_models` | `provider_id` | List of model ID strings |
 
@@ -39,7 +39,7 @@ failure as a successful reply whose result is `{"error": "..."}`.
 
 | Method | JSON body fields | Returns |
 |--------|-----------------|---------|
-| `save_prompt` | `prompt_id?`, `name`, `role`, `target`, `task`, `content` | Prompt dict |
+| `save_prompt` | `prompt_id?`, `name`, `role`, `target`, `task`, `content` | Prompt dict. `task` must be one of `db.prompts.PROMPT_TASKS` |
 | `delete_prompt` | `prompt_id` | `true` |
 
 ### Discussion Setup
@@ -98,7 +98,7 @@ and leaves the discussion as it was.
 | Method | JSON body fields | Returns |
 |--------|-----------------|---------|
 | `add_mcp_server` | `name`, `description?`, `command?`, `args?`, `env?`, `transport?` (`stdio`/`http`), `url?`, `headers?` | MCP server dict |
-| `get_mcp_servers` | *(none)* | List of MCP server dicts |
+| `get_mcp_servers` | *(none)* | List of MCP server dicts, each with `connected` and `connection_error` |
 | `update_mcp_server` | `server_id`, `name?`, `description?`, `command?`, `args?`, `env?`, `enabled?` | `null` |
 | `delete_mcp_server` | `server_id` | `null` |
 | `test_mcp_connection` | `server_id` | `{"success": true, "tools": [...]}` or `{"success": false, "error": "..."}` |

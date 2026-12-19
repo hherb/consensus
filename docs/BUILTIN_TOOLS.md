@@ -70,7 +70,7 @@ Consult a specialist expert entity for authoritative analysis. Expert entities w
 
 **Output:** The expert's analysis response, added to the discussion as the expert's message. The call times out after the expert definition's `timeout_seconds` (default 300).
 
-**Current limitation:** the handler uses an MCP connection registered by `connect_mcp_server()`, which nothing calls yet, so every expert is listed as `unavailable` and `consult_expert` returns "MCP server for '<expert>' is not available". Registered MCP servers can be tested from the Providers tab but are not connected at run time.
+An expert is `ready` once its MCP server is connected. Enabled servers connect when a discussion starts, before each AI turn, and when tools or experts are listed, so an expert shows `unavailable` only while its server is disabled or failing to connect (the MCP panel shows the reason).
 
 See [MCP Expert Plugins](devel/13-mcp-expert-plugins.md) for setup details.
 
@@ -378,6 +378,6 @@ log for the cause").
 | `memory` | `memory_store`, `memory_recall`, `memory_forget`, `discussion_search`, `kg_assert`, `kg_query` | `sqlite-vec`; Ollama embedding service |
 | `python_exec` | `execute_python`, `install_python_package` | None (`uv` on PATH for package install) |
 
-Tools of registered MCP servers are not offered yet: `connect_mcp_server()`,
-which would register a server's tools, has no caller (see
-[Consult Expert](#consult-expert)).
+Tools of enabled MCP servers are added to this list once the server
+connects, which happens the first time a discussion, an AI turn or a tool
+list needs them (see [Consult Expert](#consult-expert)).

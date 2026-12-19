@@ -60,12 +60,33 @@ Both `test_mcp_connection()` and `connect_mcp_server()` use this factory.
 `test_mcp_connection()` connects, lists the tools and closes the provider
 again; a failed `connect()` leaves its reason in the provider's
 `last_error`. `connect_mcp_server()` keeps the provider in `_mcp_providers`
-and registers it with the `ToolRegistry`.
+and registers it with the `ToolRegistry`; it is a no-op success for a
+server that is already connected, records a failure's reason in
+`_mcp_errors`, and closes a provider that failed to connect.
 
-> **Note:** `connect_mcp_server()` currently has no caller in the web
-> dispatch table, the desktop bridge or the frontend, so nothing populates
-> `_mcp_providers` in a running app and `consult_expert` reports the
-> server as not available. Wire a caller before relying on experts.
+### When servers connect
+
+Registered servers connect lazily. `_ensure_mcp_servers_connected()` (on
+`MCPExpertsMixin`, guarded by an `asyncio.Lock`) connects every enabled
+server that is not connected yet, and is awaited by `start_discussion`,
+`generate_ai_turn`, `list_available_tools`, `_handle_list_experts` and
+`_handle_consult_expert`. When everything is connected it costs one
+`SELECT`. Before connecting it drops connections whose server was disabled,
+or edited since it connected (`update_mcp_server` is sync, because the
+desktop bridge calls it off the event loop, so it only marks the server in
+`_mcp_stale`). A server that failed waits `MCP_RECONNECT_INTERVAL_SECONDS`
+(`app_api/constants.py`) before the next attempt, so a broken command is not
+relaunched every turn; an edit or a successful Test clears the wait.
+`_disconnect_mcp_server()` closes the provider and calls
+`ToolRegistry.unregister_provider()`, and is what `delete_mcp_server` and
+`shutdown` use. `get_mcp_servers` rows carry `connected` and
+`connection_error`, which the MCP panel shows.
+
+In `--multi-user` (`app.multi_user`), `_mcp_server_refusal()` refuses a
+stdio server outright (a command this process would run) and runs the
+`require_public_host` SSRF guard on an HTTP server's URL; `add_mcp_server`
+and `update_mcp_server` refuse stdio too (`multi_user_policy`). The HTTP
+check is check-then-connect, so DNS rebinding keeps a small window.
 
 ---
 

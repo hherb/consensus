@@ -194,7 +194,8 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - **`consult_expert` meta-tool** — AI participants can consult expert entities during turn generation; expert responses are added to the discussion
 - **MCP server management** — add, edit, test, enable/disable and delete MCP server configurations via the UI; transport selector toggles between stdio and HTTP fields
 - **Config file-based MCP servers** — load MCP server definitions from JSON or TOML config files at startup. Searches `CONSENSUS_MCP_CONFIG` env var, `./mcp_servers.json`, `~/.consensus/`, and the platform data directory, and uses the first file found. New servers are added to the DB; changed servers are updated
-- **Current limitation:** registered servers can be tested, but are not yet connected while a discussion runs, so their tools are not offered to participants and expert consultations report the server as unavailable. Expert entities are also not yet creatable from the UI (see [Chapter 15 of the user manual](https://github.com/hherb/consensus/blob/main/docs/user_manual/15_mcp_integration.md))
+- **Connected on demand** — enabled servers connect when a discussion starts, before an AI turn, or when tools or experts are listed; the MCP panel shows whether each is connected or why it failed. On a `--multi-user` server, stdio servers are disabled and HTTP servers must have a public address
+- **Current limitation:** expert entities are not yet creatable from the UI (see [Chapter 15 of the user manual](https://github.com/hherb/consensus/blob/main/docs/user_manual/15_mcp_integration.md))
 - **Real-time progress** — SSE endpoint (`GET /api/events`) for tool execution progress notifications
 - **Event emitter** — lightweight pub/sub system in `ConsensusApp` for real-time event dispatch
 
