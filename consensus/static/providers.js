@@ -63,6 +63,9 @@ export function openProviderDialog(provider) {
     $('#prov-api-key').closest('.form-group').style.display =
         authRequired ? 'none' : '';
     $('#prov-edit-id').value = provider?.id || '';
+    $('#prov-key-env').placeholder = provider
+        ? 'Leave blank to keep the current variable'
+        : 'e.g. ANTHROPIC_API_KEY';
     const hint = $('#prov-key-hint');
     if (provider?.has_key) {
         hint.textContent = 'Leave blank to keep current key, or enter new key to replace';
@@ -85,7 +88,9 @@ export async function confirmProvider() {
     const editId = $('#prov-edit-id').value;
 
     if (editId) {
-        await api.updateProvider(editId, name, url, keyEnv, apiKey);
+        // The variable name is never sent to the browser, so an empty field
+        // means "keep the current one" (the server ignores an empty name).
+        await api.updateProvider(editId, name, url, keyEnv || undefined, apiKey);
     } else {
         await api.addProvider(name, url, keyEnv, apiKey);
     }
