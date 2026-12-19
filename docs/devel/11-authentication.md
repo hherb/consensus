@@ -36,9 +36,21 @@ public API.
 
 ### Password Hashing
 
-- Algorithm: PBKDF2-SHA256 with 600,000 iterations (OWASP 2023 recommendation)
-- Salt: 32 bytes of `os.urandom()`
-- Storage format: `salt_hex$hash_hex`
+`auth/passwords.py`:
+
+- Algorithm: PBKDF2-SHA256 with `PASSWORD_HASH_ITERATIONS` (600,000, OWASP
+  2023 recommendation)
+- Salt: `PASSWORD_SALT_BYTES` (32) bytes of `os.urandom()`
+- Storage format: `pbkdf2_sha256$<iterations>$<salt_hex>$<hash_hex>`
+  (#127). `verify_password` uses the stored count; the legacy
+  `salt_hex$hash_hex` format means `LEGACY_PASSWORD_HASH_ITERATIONS`
+  (600,000 — never change it). `needs_rehash()` reports a hash below the
+  current cost, and `AuthManager.login` then re-hashes it with a
+  compare-and-swap (`change_password(..., expected=)`), so raising
+  `PASSWORD_HASH_ITERATIONS` is safe. An older build cannot read the new
+  format, so a downgrade locks password users out
+- `burn_password_check()` runs one current-cost PBKDF2 against an all-zero
+  dummy hash, so an unknown email costs what a wrong password does (#131)
 - Verification uses `hmac.compare_digest()` for timing-safe comparison
 
 ### Token Management
@@ -76,21 +88,29 @@ Lookups check that table first and fall back to the `users` columns.
 | `create_user()` | Register with email/password or OAuth |
 | `get_user_by_email()` | Lookup by email |
 | `get_user_by_oauth()` | Lookup by provider + oauth_id (checks `user_oauth_identities` first, falls back to legacy columns) |
-| `create_token()` | Generate and store a new auth token |
+| `create_token()` | Generate and store a new auth token. With `password_hash=`, issued only while the user is active and still stores that hash (one statement), so a lock-out or disable during an off-loop verify leaves no session |
 | `validate_token()` | Verify token and return associated user |
-| `link_oauth()` | Link an OAuth identity to an existing user (supports multiple); first copies the legacy-column identity into `user_oauth_identities` so an OAuth sign-up's original provider is not lost |
+| `link_oauth()` | Link an OAuth identity to an existing user (supports multiple); first copies the legacy-column identity into `user_oauth_identities` so an OAuth sign-up's original provider is not lost. With `lock_out_password=True` it also clears the password and revokes every session, in the same transaction |
 | `update_user()` | Update `display_name` / `avatar_url` only — `email` is deliberately not editable (see Security Summary) |
-| `clear_password()` | Remove the password, leaving OAuth as the only sign-in |
+| `change_password(user_id, new_password, expected=None)` | Store a fresh hash; with `expected`, only while the stored hash still equals it (compare-and-swap) |
+| `revoke_token()` / `revoke_all_tokens()` | Revoke one session / every session of a user |
 | `store_oauth_state()` / `consume_oauth_state()` | CSRF protection for OAuth flow |
 
 ### `AuthManager`
 
-High-level API used by `server/` (`routes_auth.py`). Methods:
+High-level API used by `server/` (`routes_auth.py`). `login` and
+`register` are synchronous and CPU-bound (PBKDF2), so the route handlers run
+them through `routes_auth._hash_off_loop`: `asyncio.to_thread`, at most
+`PASSWORD_HASH_CONCURRENCY` (4) at once via `ServerContext.password_slots`,
+so a burst of sign-ins never blocks the event loop or takes the default
+executor that DNS lookups share (#141). `AuthDatabase` reads go through
+`_query_one` under the write lock, so a worker-thread read never lands
+inside another write's transaction. Methods:
 
 | Method | Purpose |
 |--------|---------|
 | `register(email, password, display_name)` | Create user + token. Validates email format and password length (`MIN_PASSWORD_LENGTH`, 8) |
-| `login(email, password)` | Authenticate, return user + token |
+| `login(email, password)` | Authenticate, return user + token. Checks the password before reporting a disabled account; re-hashes an older-cost hash after success |
 | `logout(token)` | Revoke a single token |
 | `get_current_user(token)` | Validate token, return `User` or `None` |
 | `oauth_callback(provider, code, redirect_uri)` | Exchange OAuth code, find-or-create user, return user + token. Refuses a reply without an email or provider user id. Links to an existing account by email only when the provider says the email is verified; if that account has a password, the password is cleared and its sessions revoked |
@@ -106,7 +126,10 @@ High-level API used by `server/` (`routes_auth.py`). Methods:
    fetches user info, and finds-or-creates the user. Each provider request
    retries transient faults (transport errors, 408/425/429, most 5xx) with
    exponential backoff (`SIGN_IN_MAX_RETRIES`, `SIGN_IN_RETRY_BASE_DELAY`, shared
-   with `http_fetch`)
+   with `http_fetch`). The whole exchange runs under
+   `asyncio.timeout(SIGN_IN_DEADLINE_SECONDS)` (45 s, under nginx's default
+   60 s `proxy_read_timeout`); on expiry it logs and fails with "did not
+   answer in time" before any user or token is written (#130)
 6. Auth cookie is set and user is redirected to `/`
 
 **OAuth redirect URI** is derived from the `CONSENSUS_BASE_URL` environment
@@ -146,8 +169,11 @@ not set, falls back to request host with a warning log.
 ### Login Rate Limiting
 
 Per-email brute-force protection: maximum 5 failed login attempts per email
-address within a 5-minute window. Successful logins do not count against
-the limit. The rate limit state is in-memory (resets on server restart);
+address within a 5-minute window (`LOGIN_RATE_LIMIT_MAX`,
+`LOGIN_RATE_LIMIT_WINDOW` in `server/constants.py`). Because the password
+check runs off the event loop, the handler counts an attempt *before*
+hashing and removes it again on success, so successful logins do not count
+against the limit. The rate limit state is in-memory (resets on server restart);
 emails with no attempt inside the window are pruned once per window.
 
 ### Auth Endpoints
@@ -235,12 +261,16 @@ OAuth providers only appear in the UI when both client ID and secret are set.
   all-zero dummy hash at the current count, so it costs what a wrong
   password on an up-to-date hash does. Registration still says when an
   email is taken (#139)
+- Hashing off the event loop: login and registration run in a worker
+  thread, bounded by `PASSWORD_HASH_CONCURRENCY`
 - Tokens: `secrets.token_urlsafe(32)`, SHA-256 hashed in DB, httpOnly cookie
 - CSRF: a POST to `/api/` or `/auth/` must be `application/json` or carry
   the `X-Consensus-Request` header
 - Brute-force: 5 attempts per email per 5 minutes
 - OAuth state: cryptographically random, 10-minute expiry, single-use
 - OAuth redirect: derived from `CONSENSUS_BASE_URL` (not request headers)
+- OAuth exchange: bounded by `SIGN_IN_DEADLINE_SECONDS`; nothing is written
+  on expiry
 - Profile updates: explicit field allowlist (display_name, avatar_url). The
   email is not editable: nothing verifies a new address, and OAuth links a
   provider-verified email to the account holding it, so an edit could claim

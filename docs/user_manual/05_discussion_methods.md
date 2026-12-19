@@ -24,6 +24,12 @@ Consider what you want from the discussion:
 
 You can also use the **Suggest Method** button in the setup interface for LLM-powered recommendations.
 
+### Structured Phases and Tool-Capable Models
+
+Thirteen of the methods have **structured phases** — phases whose answers must be machine-readable (probabilities, scores, votes, ratings). In those phases an AI participant answers by calling a fixed output tool through its model's native tool calling, and Consensus validates the answer (asking again, up to 3 attempts, when it is malformed). A human speaking in such a phase gets a form instead of a text box — see [Chapter 7](07_human_participation.md#speaking-in-a-structured-phase).
+
+The five methods without structured phases are **Open Discussion**, **Premortem Analysis**, **Red Team / Blue Team**, **Court of Law** and **Guided Triage**. All others require tool-capable models: a discussion using one of them will not start if any AI member's model is known to lack tool support (see [Chapter 4](04_setting_up_a_discussion.md#discussion-method)).
+
 ---
 
 ## The Methods
@@ -55,6 +61,8 @@ Developed by the CIA for intelligence analysis. Participants enumerate competing
 
 Each participant maintains an explicit probability distribution over a set of hypotheses. After each round, participants see each other's distributions and update their own with justification. The method automatically detects convergence.
 
+Because convergence only means something when the estimators are independent, the setup screen warns when most AI participants share one model, and the moderator is given the panel's model mix when writing the conclusion so it can caveat the convergence accordingly.
+
 **Phases:**
 1. **Frame** — Define the hypotheses to evaluate
 2. **Prior** — Each participant states initial probabilities
@@ -75,6 +83,8 @@ Classic forecasting technique. Participants provide independent estimates withou
 3. **Synthesise** — Final aggregation
 
 **Best for:** Numerical forecasting, expert elicitation, reducing anchoring bias
+
+Like Belief State Diffusion, Delphi assumes independent estimators: the setup screen warns when most AI participants share one model, and the conclusion is written with the panel's model mix in view.
 
 ---
 
@@ -136,15 +146,16 @@ A rotating adversarial structure. The blue team constructs and refines a positio
 
 A structured adversarial trial. Participants are assigned to opposing legal teams and the moderator acts as judge, controlling proceedings and delivering a reasoned verdict at the end.
 
-The mode is inferred from the roles you assign in the roster: give a participant the **prosecutor** role for a criminal trial, or **plaintiff** for a civil proceeding. Remaining participants form the defence. When a team has more than one member, the team privately "huddles" before speaking and nominates a spokesperson — huddle messages are filtered so the opposing team never sees them.
+When you select Court of Law, the roster's **Set DA** button is replaced by a **Court role** dropdown. The mode is inferred from the roles you assign: give at least one participant the **Prosecutor** role for a criminal trial, or **Plaintiff** for a civil proceeding, and give at least one participant the **Defense** role — the discussion will not start without both sides. When a team has more than one member, the team privately "huddles" before speaking and nominates a spokesperson — huddle messages are filtered so the opposing team never sees them.
 
 **Phases:**
 1. **Arraignment** — Charges or claims are formally stated; the defence responds
 2. **Opening Statements** — Each side presents its theory of the case
-3. **Prosecution/Plaintiff Case** — The accusing side presents evidence; the defence cross-examines
-4. **Defence Case** — The defence presents evidence; the accusing side cross-examines
+3. **Prosecution / Plaintiff Case** — The accusing side presents evidence; the defence cross-examines
+4. **Defense Case** — The defence presents evidence; the accusing side cross-examines
 5. **Closing Arguments** — Each side summarises
-6. **Verdict** — The moderator delivers a reasoned judgment
+
+Once the phases are complete, the discussion concludes and the moderator's final synthesis is the **verdict** — a reasoned judgment referencing the evidence presented.
 
 **Best for:** Weighing a case for and against a specific charge or claim, where you want each side argued as forcefully as possible before judgment
 
@@ -159,7 +170,7 @@ Structured deliberation followed by formal voting. Participants propose motions 
 2. **Vote** — Cast votes on proposed motions
 3. **Tally** — Count votes and announce results
 
-**Voting thresholds:** Simple majority, supermajority, or unanimous (configurable)
+**Voting threshold:** Simple majority. The engine also knows supermajority and unanimous thresholds, but the setup screen has no setting for them yet.
 **Best for:** Group decisions, prioritisation, democratic governance
 
 ---
@@ -206,6 +217,10 @@ A meta-method that helps you choose the right method. The moderator interviews p
 1. **Intake** — Moderator gathers information about the problem
 2. **Recommend** — LLM recommends a method with reasoning
 3. **Confirm** — Group approves or adjusts the recommendation
+
+If the recommendation itself fails (for example the provider returns an error), the moderator's message says so plainly rather than presenting a fallback as a recommendation, and the group is asked to name the method it wants.
+
+If the chosen method needs tool-capable models and a participant's model is known to lack tool support, the switch is blocked: the discussion pauses and a **Method Switch Blocked** dialog lists each affected participant with a model picker. Choose a tool-capable model for each (this updates their profile) and click **Retry Switch**, or click **Conclude Discussion**. The dialog reappears if you reload the page while the switch is still pending.
 
 **Best for:** When you're not sure which method to use
 
@@ -257,14 +272,15 @@ Multi-criteria decision analysis — the catalog's structured decision method. P
 
 ### Double Crux
 
-Disagreement resolution by crux-finding. Where adjudication formats (Court of Law, Red Team) sharpen positions, Double Crux searches for the underlying belief that actually drives the disagreement: each party names the factual claims that, if they were wrong about them, would change their mind (with a probability attached), the moderator identifies a shared crux — a claim multiple positions pivot on — and the discussion then focuses evidence on that crux alone. If no shared crux emerges, hunting repeats (up to a bounded number of rounds); if the disagreement turns out to rest on values rather than facts, that is reported as the finding. Each party finally restates their position and their probability on the crux, so belief shift is measured, and a machine-readable *crux map* records the outcome.
+Disagreement resolution by crux-finding. Where adjudication formats (Court of Law, Red Team) sharpen positions, Double Crux searches for the underlying belief that actually drives the disagreement: each party names the factual claims that, if they were wrong about them, would change their mind (with a probability attached), the moderator identifies a shared crux — a claim multiple positions pivot on — every party records how likely they think that claim is, and the discussion then focuses evidence on that crux alone. If no shared crux emerges, hunting repeats (up to a bounded number of rounds); if the disagreement turns out to rest on values rather than facts, that is reported as the finding. Each party finally restates their position and their probability on the crux, so belief shift is measured, and a machine-readable *crux map* records the outcome.
 
 **Phases:**
 1. **Positions** — Each party states their position and strongest reasons
 2. **Crux Hunting** — "What claim, if you were wrong about it, would change your mind?"
 3. **Crux Identification** — The moderator finds the shared crux (or loops back for more hunting)
-4. **Crux Testing** — Evidence and reasoning focused on the crux alone (skipped for values differences)
-5. **Resolution** — Final positions and belief restatement
+4. **Belief Poll** — Every party states their probability that the shared crux is true, before any evidence — the baseline for measuring belief change (skipped for values differences)
+5. **Crux Testing** — Evidence and reasoning focused on the crux alone (skipped for values differences)
+6. **Resolution** — Final positions and belief restatement
 
 **Best for:** Genuine two-sided disagreements where debate would only entrench positions — the outcome is either a resolution or a clean map: "the disagreement reduces to X" or "this is a values difference, not a factual one".
 
@@ -287,6 +303,6 @@ Iterative parallel exploration for open problem-solving. Participants independen
 
 ## Method Transitions
 
-Within a discussion, the moderator automatically manages phase transitions. You'll see phase announcements in the chat (e.g., "Moving to the Evidence phase") and in the turn badge at the top.
+Within a discussion, the moderator automatically manages phase transitions. Each new phase is announced in the chat. When the last phase is complete, Consensus shows *"All method phases complete — concluding discussion"* and concludes automatically; if a method ends early, its final message explains why.
 
-Methods cannot be changed mid-discussion — choose your method during setup.
+You cannot switch methods yourself mid-discussion — choose your method during setup. The one exception is **Guided Triage**, which hands the discussion over to the method the group confirms.

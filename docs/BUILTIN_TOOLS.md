@@ -42,7 +42,7 @@ Search the web for current information using Brave Search API (primary) or DuckD
 
 ## Fetch Webpage
 
-**Provider:** `builtin` · **Module:** `tools_builtin.py` · **Optional:** `trafilatura`
+**Provider:** `builtin` · **Module:** `tools_builtin.py` · **Uses:** `trafilatura` (default dependency)
 
 Fetch a URL and extract its readable text content. Use after `web_search` to read the full content of a found page.
 
@@ -53,7 +53,7 @@ Fetch a URL and extract its readable text content. Use after `web_search` to rea
 
 **Output:** Extracted readable text from the page, truncated to `max_chars`.
 
-The fetch goes through `consensus/http_fetch.py`: transient faults are retried with backoff, the HTML is capped at 10 MB while it streams, the whole fetch is bounded below the tool timeout, and hosts that resolve to private, loopback, link-local or other non-public addresses are refused on every redirect hop (in every mode, desktop included).
+The fetch goes through `consensus/http_fetch.py`: transient faults are retried with backoff (a `Retry-After` up to 30 s is honoured; a longer one gives up at once), the HTML is capped at 10 MB while it streams, the whole fetch is bounded below the tool timeout, and hosts that resolve to private, loopback, link-local or other non-public addresses are refused on every redirect hop (in every mode, desktop included). The connection is pinned to the addresses the guard checked, so DNS rebinding cannot redirect it to an internal host (TLS is still verified against the hostname); when an HTTP(S) proxy is configured through the environment or system settings, the proxy resolves the name instead. An unexpected failure is reported by exception class only, never its message, which may contain a credentialed URL.
 
 ---
 
@@ -61,14 +61,16 @@ The fetch goes through `consensus/http_fetch.py`: transient faults are retried w
 
 **Provider:** `experts` · **Module:** `app_api/mcp_experts.py` (registered in `app.py`) · **Requires:** configured MCP server + expert entity
 
-Consult a specialist expert entity for authoritative analysis. Expert entities wrap MCP tool servers as consultable participants.
+Consult a specialist expert entity for authoritative analysis. Expert entities wrap MCP tool servers as consultable participants. The same provider registers `list_available_experts` (no parameters), which lists the expert entities, each marked `ready` or `unavailable`.
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `expert_name` | string | yes | — | Name of the expert entity to consult |
 | `query` | string | yes | — | The question or claim to present to the expert |
 
-**Output:** The expert's analysis response, added to the discussion context.
+**Output:** The expert's analysis response, added to the discussion as the expert's message. The call times out after the expert definition's `timeout_seconds` (default 300).
+
+**Current limitation:** the handler uses an MCP connection registered by `connect_mcp_server()`, which nothing calls yet, so every expert is listed as `unavailable` and `consult_expert` returns "MCP server for '<expert>' is not available". Registered MCP servers can be tested from the Providers tab but are not connected at run time.
 
 See [MCP Expert Plugins](devel/13-mcp-expert-plugins.md) for setup details.
 
@@ -78,7 +80,7 @@ See [MCP Expert Plugins](devel/13-mcp-expert-plugins.md) for setup details.
 
 **Provider:** `interactive` · **Module:** `tools_ask_user.py` · **No optional dependencies**
 
-Pause the AI's turn to request input from the human user. The frontend displays an inline input bubble. The AI's tool loop blocks (via `asyncio.Future`) until the user responds or the 5-minute timeout expires.
+Pause the AI's turn to request input from the human user. The frontend displays an inline input bubble. The AI's tool loop blocks (via `asyncio.Future`) until the user responds or the 5-minute timeout (`ASK_USER_TIMEOUT`) expires.
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
@@ -114,6 +116,8 @@ The result contains these parts, in this order, each only when it has content (o
 3. **Output** — anything written to stdout via `print()`
 4. **Result** — the `repr()` of the last expression value (REPL-like behavior, similar to a Jupyter cell)
 5. **Warnings** — anything written to stderr, shown only when there is no error
+
+The combined text is truncated at 50,000 characters (`PYTHON_MAX_OUTPUT`).
 
 ### Security sandbox
 
@@ -224,7 +228,7 @@ Request installation of a Python package from PyPI. The user is prompted to appr
 
 1. **Validation** — package name is checked against a strict regex (`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`) to prevent command injection
 2. **Already-installed check** — looks up the distribution with `importlib.metadata.version(<package>)` in a subprocess (so `pillow`, `scikit-learn` etc. are found despite differing import names); returns immediately if it succeeds
-3. **User approval** — emits a `user_input_request` event (same mechanism as `ask_user`); the frontend shows a prompt with the package name, reason, and the exact `uv pip install` command that will run
+3. **User approval** — emits a `user_input_request` event (same mechanism as `ask_user`); the frontend shows a prompt with the package name, reason, and the exact `uv pip install` command that will run. Unanswered after 5 minutes (`INSTALL_APPROVAL_TIMEOUT`), the request is treated as not approved
 4. **Installation** — on user approval ("yes"/"y"/"approve"/"ok"), runs `uv pip install --python <interpreter> <package>` — targeting the interpreter Consensus runs on, which is the one the sandbox worker imports from — with a 2-minute timeout (a timed-out or cancelled install is killed). "no"/"n"/"deny" is a denial; any other reply is reported to the participant as *not a clear approval* and nothing is installed
 5. **Result** — returns success or failure as a ToolResult
 
@@ -240,9 +244,9 @@ Not available in the bundled desktop app (DMG): there the tool returns an error 
 
 ## Document Tools
 
-**Provider:** `documents` · **Module:** `tools_document/` · **Requires:** Ollama embedding service
+**Provider:** `documents` · **Module:** `tools_document/` · **Requires:** Ollama embedding service for `doc_ask` and `doc_list(full_library=true)`; the other tools work without it
 
-Tools for ingesting, navigating, and querying reference documents during discussions.
+Tools for ingesting, navigating, and querying reference documents during discussions. Summaries and `doc_ask` answers are generated with the calling participant's own model.
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
@@ -269,9 +273,16 @@ affected it still answers, but flags the retrieval as incomplete. If indexing
 failed outright it instead reports the embedding service's own error message
 and retries in the background once the service recovers.
 
+`doc_add` is self-timed: one call (fetch, parse, summary and storage) may take
+at most 180 s (`DOC_ADD_DEADLINE`, longer than the registry's generic tool
+timeout because the summary call alone may take 120 s). A call cut off before
+storage stores nothing; once stored, the document is kept.
+
 URL documents are fetched with the same policy as images and `fetch_webpage`:
-retry with backoff, a 50 MB cap enforced while streaming, and refusal of
-non-public addresses (localhost and intranet included) on every redirect hop.
+retry with backoff (honouring `Retry-After`), a 50 MB cap enforced while
+streaming, and refusal of non-public addresses (localhost and intranet
+included) on every redirect hop, with the connection pinned to the checked
+addresses.
 
 Supports PDF (via pdfplumber), HTML (via trafilatura), and plain
 text/Markdown, with three deliberate rejections:
@@ -284,6 +295,14 @@ text/Markdown, with three deliberate rejections:
   tag-stripping, is marked `degraded`, and says so in the result — the text
   may contain navigation or cookie banners rather than the article.
 
+A degraded extraction is persisted (`documents.fidelity`, `parse_notes`) and
+shown on every read, as `Degraded extraction: <notes>`: `doc_list` prints it
+under the entry, `doc_ask` and `doc_summary` return it as
+`extraction_warning`, and `doc_get_text`, `doc_get_chapter` and the
+nothing-found replies prefix it to their text. A summary that could not be
+generated is recorded as failed (`summary_status`) and listed as
+`(summary unavailable — generation failed)`, never stored as the summary.
+
 ---
 
 ## Image Tools
@@ -294,7 +313,7 @@ Tools for working with images in discussions. Vision-capable models receive imag
 
 | Tool | Description | Key Parameters |
 |------|-------------|----------------|
-| `describe_image` | Get a detailed description using a vision model | `image_id`, `question?` |
+| `describe_image` | Get a detailed description using a vision model: the caller's own model if it accepts images, else the moderator's if that one does, else the caller's anyway | `image_id`, `question?` |
 | `list_images` | List all images attached to the discussion | — |
 | `add_image_url` | Add an image from a URL to the discussion | `url`, `title?` |
 
@@ -304,7 +323,7 @@ Security: path traversal protection, SSRF protection (blocks non-public addresse
 
 ## Memory Tools
 
-**Provider:** `memory` · **Module:** `tools_memory/` · **Requires:** Ollama embedding service
+**Provider:** `memory` · **Module:** `tools_memory/` · **Requires:** Ollama embedding service (`POST <endpoint>/api/embeddings`, configured in the Memory tab)
 
 Long-term personal memory and knowledge graph for AI participants. Each entity maintains its own private memory, scoped by entity ID.
 
@@ -318,6 +337,8 @@ Long-term personal memory and knowledge graph for AI participants. Each entity m
 | `kg_query` | Query the knowledge graph | `query`, `mode?` ("search", "neighbors") |
 
 Default prompt templates encourage AI participants to recall past context before responding and store key insights after contributing.
+
+When the embedding service is unreachable the tools return a `MemoryUnavailableError` message that names the redacted endpoint and the failure class (and HTTP status), e.g. `Cannot connect to embedding service at http://localhost:11434 (ConnectError)` — never the raw exception text. Timeouts and 5xx responses are retried with backoff first.
 
 ---
 
@@ -333,19 +354,30 @@ Tools are assigned to AI entities via the **Profiles** tab in the UI. Each assig
 
 Per-discussion overrides can disable specific tools for a particular discussion.
 
-### Always-available providers
+### Always-registered providers
 
 | Provider | Tools | Dependencies |
 |----------|-------|-------------|
-| `builtin` | `web_search`, `fetch_webpage`, `consult_expert` | None (DuckDuckGo fallback); `BRAVE_SEARCH_API_KEY` for Brave Search; MCP server for experts |
+| `builtin` | `web_search`, `fetch_webpage` | None (DuckDuckGo fallback); `BRAVE_SEARCH_API_KEY` for Brave Search |
+| `experts` | `consult_expert`, `list_available_experts` | MCP server + expert entity |
 | `interactive` | `ask_user` | None |
+
+### Tool packages
+
+These are default dependencies and normally load at startup. Each loads
+through `ConsensusApp._load_tool_package`: if one fails to import or
+construct (a broken install), it is left out, the failure is logged, and
+`get_state()["tool_load_failures"]` lists it, which the Profiles tab shows as
+a notice above the tool list ("… tools failed to load; see the application
+log for the cause").
+
+| Provider | Tools | Dependencies |
+|----------|-------|-------------|
+| `documents` | `doc_add`, `doc_list`, `doc_get_length`, `doc_get_text`, `doc_get_sections`, `doc_get_chapter`, `doc_ask`, `doc_summary` | `sqlite-vec`; Ollama embedding service for retrieval |
+| `images` | `describe_image`, `list_images`, `add_image_url` | Pillow (default dependency) |
+| `memory` | `memory_store`, `memory_recall`, `memory_forget`, `discussion_search`, `kg_assert`, `kg_query` | `sqlite-vec`; Ollama embedding service |
 | `python_exec` | `execute_python`, `install_python_package` | None (`uv` on PATH for package install) |
 
-### Optional providers
-
-| Provider | Tools | Dependencies |
-|----------|-------|-------------|
-| `documents` | `doc_add`, `doc_list`, `doc_get_length`, `doc_get_text`, `doc_get_sections`, `doc_get_chapter`, `doc_ask`, `doc_summary` | Ollama embedding service |
-| `images` | `describe_image`, `list_images`, `add_image_url` | Pillow (default dependency) |
-| `memory` | `memory_store`, `memory_recall`, `memory_forget`, `discussion_search`, `kg_assert`, `kg_query` | Ollama embedding service |
-| MCP servers | Discovered dynamically | Per-server configuration |
+Tools of registered MCP servers are not offered yet: `connect_mcp_server()`,
+which would register a server's tools, has no caller (see
+[Consult Expert](#consult-expert)).

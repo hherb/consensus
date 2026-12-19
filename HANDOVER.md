@@ -1,9 +1,12 @@
 # HANDOVER
 
-_Last updated: 2026-11-27. `main` is at **v2.0.0** (released 2026-07-20)
+_Last updated: 2026-12-18. `main` is at **v2.0.0** (released 2026-07-20)
 plus everything merged since (git history; contracts below). This branch,
-`fix/seatbelt-gaps-166`, closes the remaining Seatbelt read gaps (#166). The
-suite is at **4643 passing**._
+`claude/optimistic-goodall-06v9ml`, is a documentation-only refresh: the user
+manual, README, QUICKSTART, `docs/devel/`, the MCP and deployment guides and
+CLAUDE.md re-checked against the code after #62. The suite is at **4643
+passing** on macOS (on Linux the two Seatbelt tests listed under Open work
+fail; everything else passes)._
 
 Briefs the next session on what is open and the conventions to keep;
 per-PR detail lives in git history and `docs/superpowers/`.
@@ -17,7 +20,7 @@ per-PR detail lives in git history and `docs/superpowers/`.
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
 | Tests | 4643 passing (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
-| Docs | README, QUICKSTART, user manual and `docs/devel/` aligned with the code (PR #62) |
+| Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18, after PR #62). Code bugs that audit found are under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
 
@@ -382,6 +385,39 @@ watch a dropped re-export fail; (6) **mutate the new wiring and watch it
 fail** (coverage measures lines executed, not behaviour constrained); (7)
 update every doc naming the old file *and* the content beside the name.
 
+### Code bugs found by the 2026-12-18 docs audit (no issue filed yet)
+
+The docs describe current behaviour, these included; fix the code, then the
+docs that mention them.
+
+- **MCP servers are never connected at run time.** `connect_mcp_server()`
+  (`app_api/mcp_experts.py`) has no production caller (no `/api` dispatch
+  entry, bridge method or frontend call; only tests call it), so registered
+  servers' tools never reach the registry, `list_available_experts` shows
+  every expert `unavailable`, and `consult_expert` always answers "not
+  available". Only Test works. Noted in `docs/devel/13-mcp-expert-plugins.md`
+  and user manual ch. 15.
+- **Suggest Method never enables.** `static/setup.js`
+  `initMethodRecommendation` / `requestRecommendation` read `$('#topic')`; the
+  textarea is `#topic-input`, so the button stays disabled.
+- **Editing a Devil's Advocate prompt blanks its task.** `static/prompts.js`
+  sets `#prompt-task` to `system_devils_advocate` / `turn_devils_advocate`, which
+  the `<select>` in `index.html` lacks, so the value saves as `''` and the
+  template silently stops being used (`save_prompt` does not validate the task).
+- **A user-created prompt never replaces a default** for the same
+  role/target/task: `get_prompt_by_task` orders by `is_default DESC`. Possibly
+  intended; ask the repo owner.
+- **No live-view path to change the devil's advocate after start**: the
+  backend supports it (#104), but Set DA exists only on the setup roster.
+- **In web mode the provider dialog's API Key field writes the server's shared
+  `~/.consensus/.env`**, so in `--multi-user` one visitor's key serves everyone
+  on that server. Ask the repo owner whether that is intended.
+- **Two Seatbelt tests fail off macOS** (`tests/test_tools_python_seatbelt.py`):
+  `test_read_paths_cover_the_interpreter_and_package_not_the_launch_dir`
+  asserts `sys.base_prefix` is readable, which a `/usr/local` interpreter (a
+  root, so excluded) is not; `test_pth_paths_skip_hidden_files_and_decode_like_site`
+  calls `os.chflags`, which Linux lacks. Both need a platform skip.
+
 ### Deferred follow-ups (no issue filed)
 
 - Panel diversity: family-level model grouping (`gpt-4o` vs `gpt-4o-mini`
@@ -419,7 +455,7 @@ update every doc naming the old file *and* the content beside the name.
 ### Roadmap
 
 Nearest ⬜ items in `ROADMAP.md` are Argument Mapping, Tournament /
-Superforecasting, token-aware context windowing, lazy message loading.
+Superforecasting, lazy message loading.
 
 ## Conventions and gotchas for the next session
 

@@ -20,25 +20,27 @@ A specialised AI entity backed by an MCP (Model Context Protocol) server. Expert
 
 ## Creating a Profile
 
-Navigate to the **Profiles** tab and click **"+ Create New Profile"**.
+Navigate to the **Profiles** tab and click **"+ Add Profile"**. (The **"+ Create New Profile"** button on the New Discussion tab opens the same form.)
 
 ### Common Fields
 
 | Field | Description |
 |-------|-------------|
 | **Name** | The display name (e.g., "Dr. Chen", "GPT-4o Analyst", "Alice") |
-| **Type** | Human or AI |
-| **Avatar Color** | Choose from 8 preset colour swatches or enter a hex code. This colour identifies the entity in the discussion thread |
+| **Type** | Human or AI (LLM) |
+| **Color** | Choose from 8 preset colour swatches or enter a hex code. This colour identifies the entity in the discussion thread |
 
 ### AI-Specific Fields
 
 | Field | Description | Default |
 |-------|-------------|---------|
-| **Provider** | Which API provider to use | (first configured) |
-| **Model** | Select from the provider's model list, or type a model name | (varies) |
+| **Provider** | Which API provider to use | (none — pick one) |
+| **Model** | Select from the provider's model list, or type a model name in the box below it | (loaded once a provider is picked) |
 | **Temperature** | Controls randomness (0 = deterministic, 2 = very creative) | 0.7 |
-| **Max Tokens** | Maximum response length in tokens | 4096 |
-| **System Prompt** | Optional override — replaces the default prompt template entirely | (empty = use template) |
+| **Max Tokens** | Maximum response length in tokens | 1024 |
+| **Custom System Prompt** | Optional override — replaces the default prompt template entirely | (empty = use template) |
+
+Some models accept only their own default temperature (or reject the setting outright). When a provider rejects a sampling setting such as temperature, Consensus drops it and retries the request with the provider's default, so the profile still works.
 
 ### Tool Assignments
 
@@ -54,7 +56,9 @@ Below the main fields is a row of category buttons controlling what capabilities
 
 Categories only appear when tools of that kind are actually available, so a fresh install without MCP servers configured will not show Expert Tools.
 
-Tool assignments are per-entity defaults. They can be overridden for specific discussions. See [Chapter 8](08_tools_and_capabilities.md) for details on each tool.
+If a tool package failed to load when Consensus started, a warning above the buttons names it — for example *"⚠ Memory, Python execution tools failed to load; see the application log for the cause."* — because its tools are then simply missing from the list. The packages it can name are Memory, Document, Image and Python execution. The log file location is described in [Chapter 1](01_getting_started.md#the-application-log).
+
+Tool assignments are per-entity defaults. The backend can also override them for a single discussion, but there is no screen for that yet. Assigning the devil's advocate role (see [Chapter 4](04_setting_up_a_discussion.md)) also adds the web, memory and document tools to that profile. See [Chapter 8](08_tools_and_capabilities.md) for details on each tool.
 
 ## Design Tips for AI Profiles
 
@@ -68,9 +72,8 @@ Tool assignments are per-entity defaults. They can be overridden for specific di
 
 ## Managing Profiles
 
-- Profiles are listed with **active** and **inactive** sections
-- Click any profile to edit it
-- Delete profiles you no longer need
+- Click **Edit** next to a profile to change it
+- Click **Delete** to remove a profile you no longer need. A profile that took part in past discussions is not erased — it is *deactivated* so those transcripts stay intact, and moves to an **Inactive Profiles** section below the list. Click **Reactivate** there to bring it back
 - Profiles persist across discussions — create them once, reuse them many times
 
 ## Next Steps

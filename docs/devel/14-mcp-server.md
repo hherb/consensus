@@ -37,6 +37,7 @@ re-exports `ConsensusMCPServer`, `main` and the constants listed in its
 | `tool_defs.py` | `ToolRegistrationMixin` — the 13 advertised tool schemas |
 | `handlers_read.py` | `ReadHandlersMixin` — list/read and semantic-search handlers |
 | `handlers_write.py` | `WriteHandlersMixin` — memory/knowledge writes and `run_discussion` |
+| `validation.py` | `validate_arguments()` — checks every call against the tool's `inputSchema` before its handler runs; `SUPPORTED_KEYWORDS` |
 | `errors.py` | `ToolError` — what a handler raises for an expected failure |
 | `constants.py` | Protocol version, server name/version, JSON-RPC error codes, agent entity name, `run_discussion` defaults and limits |
 | `__main__.py` | `python -m consensus.mcp_server` |
@@ -50,6 +51,9 @@ consensus-mcp = "consensus.mcp_server:main"
 ```
 
 ```bash
+# Install the CLI (PyPI distribution name: consensus-app)
+uv tool install consensus-app
+
 # Run the server
 consensus-mcp
 
@@ -98,10 +102,13 @@ checks and rejects, a missing record (including an unknown node in `neighbors`
 mode), an over-long query, the embedding service down — which becomes `Error:
 <message>`, logged at WARNING without a traceback. Any other exception from a
 handler is a bug: `isError: true` with the text `describe_flow_error()` gives
-it, logged with its traceback, for example a document whose `sections_json`
-cannot be parsed. Any other exception during dispatch is logged and answered
+it — the exception class alone unless it is a `PublicMessageError`, never a
+message that may hold a file path or credentialed URL (#92, #157) — logged
+with its traceback, for example a document whose `sections_json` cannot be
+parsed. Any other exception during dispatch is logged and answered
 with `-32603` (`_dispatch()`), so a bug in the server cannot stop the loop. The
-codes are named in `constants.py`.
+codes are named in `constants.py`. Stricter validation (unknown
+arguments, `null` identity arguments, numeric bounds) is open as #146.
 
 ## Tools
 
@@ -120,11 +127,14 @@ codes are named in `constants.py`.
 - Implementation: `db.get_entities(entity_type=...)`
 
 **`list_documents`** — List all documents in the library.
-- Implementation: `db.get_all_documents()`
+- Implementation: `db.get_all_documents()`; each entry carries `fidelity`
+  (`full`/`degraded`) and `parse_notes` (#81)
 
 **`read_document`** — Read a document's full text or a specific section.
 - Parameters: `document_id`, `section_header?`
-- Implementation: `db.get_document_markdown()` or section-based chunk retrieval
+- Implementation: `db.get_document_markdown()` or section-based chunk
+  retrieval; a degraded extraction's warning is prefixed to the text
+  (`tools_document.handlers_rag._with_warning`)
 
 ### Passive — Semantic Search (4 tools)
 
@@ -143,7 +153,8 @@ If the embedding service is unavailable the call is an `isError` result
 
 **`search_documents`** — Semantically search across all ingested documents.
 - Parameters: `query`, `limit?`
-- Implementation: `db.get_all_chunks_with_embeddings()` + cosine ranking
+- Implementation: `db.get_all_chunks_with_embeddings()` + cosine ranking;
+  a hit from a degraded extraction is tagged `(degraded extraction)`
 
 **`query_knowledge_graph`** — Query the KG by semantic search or node neighbors.
 - Parameters: `query`, `mode?` (search/neighbors), `limit?`
@@ -231,8 +242,17 @@ Tests:
   semantic search with a fake embedding client, document sections, KG
   neighbours, embedding failures, `run_discussion` end to end on the fake LLM
   edge (`tests/eval_runner_helpers.py`), the stdio loop and `main()`
+- `tests/test_mcp_server_robustness.py` — `run_discussion` failure and
+  early-stop reporting, malformed stdio input
+- `tests/test_mcp_server_tool_errors.py` — rejected calls are `isError`
+  results (#121)
+- `tests/test_mcp_server_validation.py` — `inputSchema` validation and
+  numeric-string coercion (#124)
 - `tests/test_mcp_server_facade.py` — the package facade, the `consensus-mcp`
   entry point and `__main__`
+
+Shared fixtures are in `tests/mcp_server_helpers.py`. For setup from the
+agent's side, see [HOWTO_MCP_SERVER.md](../../HOWTO_MCP_SERVER.md).
 
 ---
 

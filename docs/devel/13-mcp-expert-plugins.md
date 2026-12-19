@@ -1,6 +1,6 @@
 # 13. MCP Expert Plugins
 
-[Back to index](programmer-manual.md) | [Previous: Cost Tracking](12-cost-tracking.md)
+[Back to index](programmer-manual.md) | [Previous: Cost Tracking](12-cost-tracking.md) | [Next: MCP Server](14-mcp-server.md)
 
 ---
 
@@ -8,7 +8,12 @@ The MCP expert plugins system allows Consensus to integrate with external tools
 via the Model Context Protocol (MCP). MCP servers communicate via JSON-RPC 2.0
 over two transport options: **stdio** (local subprocesses) and **Streamable
 HTTP** (remote servers over HTTP+SSE). Expert entities wrap MCP tools as
-consultable discussion participants.
+consultable discussion participants. The `ConsensusApp` side (server CRUD,
+connection, expert definitions and the `consult_expert` handlers) lives in
+the `app_api/mcp_experts.py` mixin.
+
+This page covers Consensus as an MCP **client**. For Consensus as an MCP
+**server** that external agents call, see [MCP Server](14-mcp-server.md).
 
 ## Overview
 
@@ -22,8 +27,8 @@ ConsensusApp
     +-- _load_mcp_config()  ← loads MCP servers from JSON/TOML config at startup
     |
     +-- ToolRegistry
-    |     +-- PythonToolProvider ("builtin")
-    |           +-- consult_expert  ← meta-tool registered at init
+    |     +-- PythonToolProvider ("experts")
+    |           +-- consult_expert, list_available_experts  ← registered at init
     |
     +-- Database
           +-- mcp_servers table (transport, url, headers columns for HTTP)
@@ -34,11 +39,12 @@ Flow during turn generation:
     AI entity calls consult_expert(expert_name, query)
         → ConsensusApp._handle_consult_expert()
             → Finds expert entity + expert_definition
-            → _create_mcp_provider(server) → stdio or HTTP provider
-            → Connects to MCP server if not already connected
-            → provider.execute(tool_name, arguments)
-            → Expert response added as message to discussion
+            → Takes the server's provider from _mcp_providers
+              (error result if it is not connected)
+            → provider.execute(tool_name, arguments), bounded by the
+              expert's timeout_seconds
             → tool_progress events emitted via SSE
+            → Expert response added as message to discussion
 ```
 
 ## MCP Transport Selection
@@ -51,6 +57,15 @@ provider:
 - `"http"` → `MCPHTTPToolProvider` (remote HTTP+SSE)
 
 Both `test_mcp_connection()` and `connect_mcp_server()` use this factory.
+`test_mcp_connection()` connects, lists the tools and closes the provider
+again; a failed `connect()` leaves its reason in the provider's
+`last_error`. `connect_mcp_server()` keeps the provider in `_mcp_providers`
+and registers it with the `ToolRegistry`.
+
+> **Note:** `connect_mcp_server()` currently has no caller in the web
+> dispatch table, the desktop bridge or the frontend, so nothing populates
+> `_mcp_providers` in a running app and `consult_expert` reports the
+> server as not available. Wire a caller before relying on experts.
 
 ---
 
@@ -105,6 +120,15 @@ All communication uses newline-delimited JSON over stdin/stdout:
  "params": {"progressToken": "req-1", "progress": 50, "total": 100}}
 ```
 
+### Errors
+
+Both providers log an unexpected failure of `tools/call` and return
+`public_error(f"MCP tool {tool_name} failed", exc)` as an error
+`ToolResult` — the exception class (and HTTP status), never its message,
+which may carry a credentialed URL (#92). `test_mcp_connection()` shows
+expected faults (timeout, dropped pipe, JSON-RPC error) as their own text
+and anything else through `public_error`.
+
 ### Internal mechanics
 
 - **Read loop:** `_read_loop()` runs as an `asyncio.Task`, reading
@@ -157,8 +181,9 @@ The provider handles two response content types:
 
 ### Retry logic
 
-Transient errors (HTTP 5xx, 429, connection errors) are retried up to
-`MAX_RETRIES` (3) times with exponential backoff (`1s, 2s, 4s`).
+Transient errors (HTTP 5xx, 429, `ConnectError` / `ConnectTimeout`) are
+retried with exponential backoff from `RETRY_BACKOFF_BASE` (1 s, then 2 s),
+for at most `MAX_RETRIES` (3) attempts in all.
 
 ### Session management
 
@@ -272,7 +297,7 @@ MCP tool as a consultable participant in discussions.
 | `description` | TEXT | Expert's speciality description |
 | `default_arguments` | TEXT (JSON) | Default args merged with query |
 | `query_param_name` | TEXT | Parameter name for the query (default: `query`) |
-| `timeout_seconds` | INTEGER | Per-expert timeout (default: 30) |
+| `timeout_seconds` | INTEGER | Per-expert timeout (default: 300) |
 
 ### Creating an expert
 
@@ -285,9 +310,13 @@ MCP tool as a consultable participant in discussions.
 
 ## The `consult_expert` Meta-Tool
 
-Registered as a built-in tool in `ConsensusApp._init_builtin_tools()`. This
-is the tool that AI participants call to consult expert entities during turn
-generation.
+Registered on the `"experts"` `PythonToolProvider` in
+`ConsensusApp._init_builtin_tools()`, together with
+`list_available_experts` (no arguments; lists each expert entity as
+`ready` or `unavailable` with its description). `consult_expert` is the
+tool that AI participants call to consult expert entities during turn
+generation; `ConsensusApp.consult_expert(expert_name, query)` calls the same
+handler directly.
 
 ### Schema
 
@@ -297,11 +326,11 @@ generation.
     "properties": {
         "expert_name": {
             "type": "string",
-            "description": "Name of the expert entity to consult"
+            "description": "Name of the expert to consult"
         },
         "query": {
             "type": "string",
-            "description": "The question or request for the expert"
+            "description": "The question or claim to present"
         }
     },
     "required": ["expert_name", "query"]
@@ -310,16 +339,20 @@ generation.
 
 ### Execution flow (`_handle_consult_expert`)
 
-1. Looks up the expert entity by name
+1. Looks up the expert entity by name (case-insensitive); an unknown name
+   is an error result listing the available experts
 2. Retrieves the expert's `expert_definition` from the database
-3. Gets or creates an `MCPToolProvider` connection for the MCP server
+3. Takes the connected provider for its MCP server from `_mcp_providers`;
+   if there is none, returns an error result ("MCP server for … is not
+   available")
 4. Builds tool arguments: merges `default_arguments` with
    `{query_param_name: query}`
-5. Calls `MCPToolProvider.execute()` with a progress callback
+5. Calls `provider.execute()` with a progress callback, under
+   `asyncio.wait_for(..., timeout_seconds)`; a timeout is an error result
 6. Emits `tool_progress` events (forwarded to SSE clients)
-7. Adds the expert's response as a message in the discussion
+7. On success, adds the expert's response as a message in the discussion
    (`role = "participant"`, `entity_id` = expert's entity ID)
-8. Returns the response text as a `ToolResult`
+8. Returns the provider's `ToolResult`
 
 ---
 
@@ -338,9 +371,10 @@ app.emit("tool_progress", {"progress": 50, "total": 100, "message": "..."})
 
 Used by:
 - `_handle_consult_expert()` — emits `tool_progress` during MCP tool execution
-- `server/routes_misc.py` SSE endpoint — listens for `tool_progress` and forwards to
-  connected browsers
-- `desktop/bridge.py` — forwards progress events via `evaluate_js`
+- `ask_user` and `install_python_package` — emit `user_input_request`
+- `server/routes_misc.py` SSE endpoint — listens for `tool_progress` and
+  `user_input_request` and forwards them to connected browsers
+- `desktop/bridge.py` — forwards both via `evaluate_js`
 
 ---
 
@@ -359,8 +393,10 @@ Implementation in `server/routes_misc.py` (`handle_events`):
 1. Creates an `asyncio.Queue` per connected client
 2. Registers `tool_progress` and `user_input_request` handlers that push to
    that client's queue
-3. Sends keepalive comments every 30 seconds
-4. Cleans up queue and handler on client disconnect
+3. Sends keepalive comments every `SSE_KEEPALIVE_SECONDS` (30)
+4. In `--multi-user`, ends the stream with a `session_expired` event once
+   its session is evicted (see [contracts.md](contracts.md))
+5. Cleans up queue and handler on client disconnect
 
 The frontend connects to this endpoint and displays a progress indicator
 during expert consultations.
@@ -389,7 +425,8 @@ The frontend adds several UI elements for MCP expert management:
 ## Tests
 
 Tests are in `tests/test_mcp_client.py`, `tests/test_mcp_integration.py`,
-`tests/test_mcp_http_client.py`, and `tests/test_mcp_config.py`:
+`tests/test_mcp_http_client.py`, `tests/test_mcp_config.py` and
+`tests/test_db_mcp.py`:
 
 - **Stdio unit tests:** Mock subprocess communication, test JSON-RPC message
   handling, connect/list_tools/execute/close lifecycle
@@ -403,4 +440,4 @@ Tests are in `tests/test_mcp_client.py`, `tests/test_mcp_integration.py`,
 
 ---
 
-[Back to index](programmer-manual.md)
+[Next: MCP Server](14-mcp-server.md)

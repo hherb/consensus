@@ -6,8 +6,9 @@ Humans participate in Consensus discussions alongside AI entities. This chapter 
 
 Add a human profile to the roster during setup, just like any other entity. A human can fill any role:
 - **Regular participant** — Speaks in turn order alongside AI participants
-- **Moderator** — Manages the discussion flow manually (summaries, mediation, conclusion are typed rather than AI-generated)
-- **Devil's Advocate** — Assigned to challenge the group (though this role is typically more effective with AI)
+- **Moderator** — Manages the discussion flow manually (turn summaries and mediation are typed rather than AI-generated)
+
+The devil's advocate role is for AI participants only: the setup screen offers **Set DA** on AI profiles alone.
 
 ## Speaking During Your Turn
 
@@ -22,17 +23,18 @@ Your message appears in the chat thread with your avatar and name. The discussio
 
 ## Speaking in a Structured Phase
 
-Most of the structured methods (see [Chapter 5](05_discussion_methods.md)) have phases whose result must be machine-readable — a probability distribution, a set of scores, a vote, a hypothesis-versus-evidence rating. In those phases AI participants are required to answer through a fixed schema rather than prose, and so are you.
+Thirteen of the 18 methods (see [Chapter 5](05_discussion_methods.md#structured-phases-and-tool-capable-models)) have phases whose result must be machine-readable — a probability distribution, a set of scores, a vote, a hypothesis-versus-evidence rating. In those phases AI participants are required to answer through a fixed schema rather than prose, and so are you.
 
-When your turn falls in such a phase, the free-text box is replaced by a **form generated from that phase's schema**. You get one labelled widget per field — number inputs for probabilities and scores, checkboxes for booleans, text fields for claims, and repeatable groups for lists — with required fields enforced before you can submit. You never have to hand-write JSON.
+When your turn falls in such a phase, the free-text box is replaced by a **form generated from that phase's schema**. You get one labelled widget per field — number inputs for probabilities and scores, checkboxes for booleans, text fields for claims, and repeatable groups for lists — with required fields enforced before you can submit. You never have to hand-write JSON. Click **Submit** to record your answer, or **Skip turn** to pass.
 
 For deeply nested schemas that can't be laid out as a simple form (the ACH hypothesis-by-evidence matrix, for instance), the form falls back to a **guided JSON textarea** pre-filled with the correct structure, so you only fill in values.
 
 A few things worth knowing:
 
 - **Your input is validated the same way an AI's is.** If a value is the wrong shape or a required field is missing, you get a visible error and the turn is not recorded. Nothing is silently discarded.
-- **Partially filled forms survive interruptions.** Pausing, resuming, reopening a concluded discussion, or reloading the page preserves what you have typed.
+- **The form comes back after interruptions.** After you resume a paused discussion, reopen a concluded one, or reload the page, the form for the current phase reappears. What you typed survives events that leave the turn with you (a mediation, for example), but values you had not yet submitted are cleared when the discussion is paused or the page is reloaded.
 - **The form reflects the current phase.** As the discussion advances, the fields change to match whatever the new phase asks for.
+- **No form while paused.** A paused discussion shows the plain text box instead; see [Speaking While Paused](#speaking-while-paused).
 
 ## Attaching Evidence
 
@@ -51,17 +53,17 @@ AI participants with the "ask user" tool can pause mid-turn to ask you a questio
 3. Type your answer and submit
 4. The AI incorporates your response and continues generating
 
-There is a 5-minute timeout on these prompts. If you don't respond in time, the AI proceeds without your input.
+There is a 5-minute timeout on these prompts. If you don't respond in time, the AI is told you did not answer and proceeds without your input. Pausing or concluding the discussion cancels any open question.
 
 ## Consulting Experts
 
 During a discussion, you can consult expert entities (if any are configured):
 
-1. Click the **"Consult Expert"** button in the chat area
+1. Click the **"Consult Expert"** button next to the message box (it appears only while a discussion is live and at least one expert is configured)
 2. Select an expert from the dropdown
-3. Type your query
+3. Type your query and click **Consult**
 4. The expert processes your query using its MCP tools and returns a response
-5. The expert's response appears in the chat
+5. The expert's response appears in the chat, marked with an **Expert** badge
 
 Expert consultations don't consume a regular turn — they're supplementary.
 
@@ -69,26 +71,31 @@ Expert consultations don't consume a regular turn — they're supplementary.
 
 If you're the human moderator, you have additional controls:
 
+- **Moderator Summary** — After each turn a dialog asks you to summarise it; your summary goes into the chat and the storyboard, and the next turn begins when you submit
 - **Reassign** — Choose who speaks next instead of following the default order
 - **Mediate** — Type a mediation message to redirect or refocus the discussion
-- **Conclude** — End the discussion and write the final synthesis yourself
+- **Conclude** — End the discussion. No synthesis is generated for a human moderator, so post your closing summary with Mediate first if you want one in the record
 
 When a human is the moderator, the summaries and interventions are whatever you type rather than AI-generated.
 
+## Speaking While Paused
+
+The message box stays open while a discussion is paused. If it is a human participant's turn when you paused, what you send is recorded as that participant's contribution; the turn does not advance, and the contribution is processed once you click **Resume**. Otherwise, what you send is posted as moderator guidance. Text you leave in the box when you click Resume is posted as moderator guidance before the discussion continues.
+
 ## Participating After Conclusion
 
-After a discussion is concluded, a chat input area remains available. You can type a message to reopen the discussion informally. This triggers the moderator to generate a new synthesis incorporating your continuation.
+After a discussion is concluded, a chat input area remains available (*"Type a message to continue the discussion..."*). Sending a message reopens the discussion: your message is added as a contribution from the first human participant (or from the moderator, if there is no other human), the round and cost budgets are extended by their original amounts, and turns resume from the start of the rotation. Conclude again when you are done to get a fresh synthesis.
 
 ## Dynamic Participation
 
 Participants can join or leave mid-discussion:
 
 - **Pause** the discussion first
-- **Add** new participants from the sidebar. They join the turn rotation ahead of any devil's advocate, who always speaks last. If the current phase is limited to some participants (for example a moderator-only extraction step), newcomers start speaking at the next phase.
-- **Remove** participants by clicking the remove button on their card in the sidebar
+- **Add** new participants from the **Add Participants** list in the sidebar. They join the turn rotation ahead of any devil's advocate, who always speaks last. If the current phase is limited to some participants (for example a moderator-only extraction step), newcomers start speaking at the next phase.
+- **Remove** participants by clicking the **✕** on their card in the sidebar. The moderator cannot be removed. If the person you remove held the turn, it passes to the next participant still present.
 - **Resume** to continue
 
-Changes are saved with the discussion, so they survive closing and reloading it. A concluded discussion's members cannot be changed — reopen it first.
+Each change posts a notice in the chat (*"-- Bob left the discussion --"*). Changes are saved with the discussion, so they survive closing and reloading it. If a change cannot be saved, a toast says *"The change was not saved: …"* and nothing changes — the participant list and the speaking order stay exactly as they were. A concluded discussion's members cannot be changed — reopen it first.
 
 ## Tips for Effective Human Participation
 

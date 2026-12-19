@@ -17,7 +17,7 @@ ConsensusApp
     |     |
     |     +-- PythonToolProvider ("builtin")
     |     |     |
-    |     |     +-- web_search (tools_builtin.py)
+    |     |     +-- web_search, fetch_webpage (tools_builtin.py)
     |     |
     |     +-- PythonToolProvider ("experts")  [registered in app.py]
     |     |     |
@@ -28,21 +28,21 @@ ConsensusApp
     |     |     |
     |     |     +-- ask_user (tools_ask_user.py)
     |     |
-    |     +-- PythonToolProvider ("documents")  [optional, requires pdfplumber]
+    |     +-- PythonToolProvider ("documents")  [tools_document/]
     |     |     |
     |     |     +-- doc_add, doc_list, doc_get_length, doc_get_text
     |     |     +-- doc_get_sections, doc_get_chapter, doc_ask, doc_summary
     |     |
-    |     +-- PythonToolProvider ("images")     [optional, requires Pillow]
+    |     +-- PythonToolProvider ("images")     [tools_image/]
     |     |     |
     |     |     +-- describe_image, list_images, add_image_url
     |     |
-    |     +-- PythonToolProvider ("python_exec")
+    |     +-- PythonToolProvider ("python_exec")  [tools_python/]
     |     |     |
     |     |     +-- execute_python (tools_python/execution.py → sandbox_worker.py subprocess)
     |     |     +-- install_python_package (tools_python/install.py, user-approval flow)
     |     |
-    |     +-- PythonToolProvider ("memory")     [optional, requires sqlite-vec]
+    |     +-- PythonToolProvider ("memory")     [tools_memory/]
     |     |     |
     |     |     +-- memory_store, memory_recall, memory_forget
     |     |     +-- discussion_search
@@ -67,6 +67,10 @@ ConsensusApp
                 Injects discussion images as base64 content blocks
                 for vision-capable models
 ```
+
+The four packaged providers (memory, documents, images, python_exec) are
+loaded through `ConsensusApp._load_tool_package()`; see
+[Tool packages that fail to load](#tool-packages-that-fail-to-load).
 
 ## Core Concepts
 
@@ -100,16 +104,25 @@ Returned from tool execution:
 - `is_error` -- whether execution failed
 - `metadata` -- optional dict (e.g. search engine used)
 
+When a handler raises, the provider and the registry log the full exception
+but return only `error_text.public_error("Tool <name> failed", exc)` —
+the summary plus the exception class (and the HTTP status for an
+`httpx.HTTPStatusError`), never its message, which may hold a credentialed
+URL or a file path (#92). Errors a handler words itself (validation
+messages, `FetchError`, typed `DocumentError`s with their hint) keep their
+text. Follow the same rule in a new handler's catch-all.
+
 ### ToolCallRecord
 
 Persistent record of a single tool invocation:
 - `tool_name` -- which tool was called
-- `arguments` -- JSON string of arguments
+- `arguments` -- dict of arguments
 - `result` -- the result text
 - `is_error` -- error flag
 - `latency_ms` -- execution time
 
-Serialised to JSON and stored in `messages.tool_calls_json`.
+Serialised to JSON (`to_dict()` / `from_dict()`) and stored in
+`messages.tool_calls_json`.
 
 ### ToolContext
 
@@ -145,11 +158,14 @@ Wraps in-process Python callables (sync or async):
 
 ```python
 provider = PythonToolProvider("my_tools")
-provider.register_tool(
-    handler=my_handler_fn,
-    definition=ToolDefinition(name="my_tool", ...)
+provider.register(
+    ToolDefinition(name="my_tool", ...),
+    my_handler_fn,
 )
 ```
+
+`register()` stamps the provider's name into the definition's
+`provider_name`.
 
 Handlers receive `(arguments: dict, context: ToolContext)` and return either a
 `ToolResult` or a plain string (auto-wrapped).
@@ -258,9 +274,19 @@ Access is checked during `get_tools_for_entity()`:
 
 ---
 
-## Built-in Web Search Tool
+## Built-in Web Search Tools
 
-Defined in `tools_builtin.py`. Created via `create_web_search_provider()`.
+Defined in `tools_builtin.py`. Created via `create_web_search_provider()`,
+which registers two tools on the `"builtin"` provider:
+
+| Tool | Description | Key Parameters |
+|------|-------------|----------------|
+| `web_search` | Search the web | `query: str`, `num_results?: int` |
+| `fetch_webpage` | Fetch a URL and return its readable text (extracted with `trafilatura`) | `url: str`, `max_chars?: int` (default `WEB_FETCH_MAX_CHARS`, 8000) |
+
+`fetch_webpage` goes through `http_fetch.fetch_capped` with
+`guard=require_public_host` and `deadline=TOOL_FETCH_DEADLINE`, like the
+image and document URL fetches (see [Image Tools → Security](#security)).
 
 ### Search engines
 
@@ -269,7 +295,7 @@ Defined in `tools_builtin.py`. Created via `create_web_search_provider()`.
 2. **DuckDuckGo** (fallback) -- no API key required. Parses DuckDuckGo HTML
    search results.
 
-### Schema
+### `web_search` schema
 
 ```json
 {
@@ -293,9 +319,9 @@ Defined in `tools_builtin.py`. Created via `create_web_search_provider()`.
 
 1. `ConsensusApp._init_builtin_tools()` calls `create_web_search_provider()`
 2. The provider is registered with the `ToolRegistry`
-3. Users assign the `web_search` tool to entities via the Profiles tab
+3. Users assign `web_search` / `fetch_webpage` to entities via the Profiles tab
 4. During `generate_turn()`, the LLM can call `web_search` to look up
-   information
+   information, then `fetch_webpage` to read a result in full
 5. Results are formatted and fed back into the context
 6. The LLM produces its final response incorporating the search results
 
@@ -351,10 +377,12 @@ See [Database](05-database.md) for full schema.
 
 ## Institutional Memory Tools
 
-Defined in the `tools_memory/` package. Created via `create_memory_provider(db)` and
-registered in `ConsensusApp._init_memory_tools()`, which registers it only
-if `sqlite-vec` (a default dependency) imports; it needs an Ollama embedding
-service at runtime.
+Defined in the `tools_memory/` package (`constants`, `embedding`, `schemas`,
+`handlers` for personal memory and discussion search, `handlers_kg` for the
+knowledge graph, `provider`). Created via `create_memory_provider(db)` and
+registered in `ConsensusApp._init_memory_tools()`, which needs `sqlite-vec`
+(a default dependency) to import; it needs an Ollama embedding service at
+runtime.
 
 ### Architecture
 
@@ -407,12 +435,20 @@ and cross-discussion context.
   `message_embeddings`, and `kg_node_embeddings` tables
 - **Similarity search:** Cosine similarity over packed float vectors
 - **Lazy indexing:** Past discussion messages are embedded on first
-  `discussion_search` call via a background `asyncio.create_task()`
+  `discussion_search` call by `handlers.ensure_discussion_indexed()` — the
+  one lazy-indexing entry point, also used by the semantic context strategy —
+  as a background task started with `background.spawn_background()` and
+  keyed by `dbkey.scoped_key(db, id)`, so `--multi-user` sessions never
+  share bookkeeping
 
 ### Graceful degradation
 
 If the embedding service is unreachable:
-- Tool handlers return `ToolResult(is_error=True)` with an informative message
+- Tool handlers return `ToolResult(is_error=True)` with an informative message.
+  `EmbeddingClient.embed()` raises `MemoryUnavailableError` (a
+  `PublicMessageError`), worded from the redacted endpoint and the exception
+  class ("Cannot connect to embedding service at … (ConnectError)"), never
+  the raw exception text
 - The entity's turn continues without memory access
 - The discussion never crashes due to memory unavailability
 
@@ -426,11 +462,15 @@ access its own memories — no cross-entity memory leakage.
 
 ## Document RAG Tools
 
-Defined in the `tools_document/` package (`provider.py` assembles the handlers
-in `handlers.py` with the schemas in `schemas.py`). Created via
+Defined in the `tools_document/` package (`provider.py` assembles the
+metadata/navigation handlers in `handlers.py` and the `doc_ask` /
+`doc_summary` RAG handlers in `handlers_rag.py` with the schemas in
+`schemas.py`; parse failures are typed in `errors.py`). Created via
 `create_document_provider(db, app)`
-and registered in `ConsensusApp._init_document_tools()`, only if `sqlite-vec`
-imports. Its dependencies (`sqlite-vec`, `pdfplumber`, `trafilatura`) install by default.
+and registered in `ConsensusApp._init_document_tools()`, which needs
+`sqlite-vec` to import. Its dependencies (`sqlite-vec`, `pdfplumber`,
+`trafilatura`) install by default. It imports `tools_memory`, so a broken
+memory package lists both as failed to load.
 
 ### Architecture
 
@@ -481,9 +521,27 @@ again is announced again. It also schedules a fresh indexing attempt at most
 every `INDEXING_RETRY_INTERVAL`, so a transient embedder outage repairs
 itself without the user re-adding the document.
 
+`doc_add` is self-timed: the whole call (fetch, parse, summary) runs under
+`DOC_ADD_DEADLINE` (180 s), with the URL fetch itself bounded by
+`TOOL_FETCH_DEADLINE`. Storage never awaits, so a call cut off before it
+stores leaves nothing behind; once stored, a document is not cancelled.
+Parsing runs in `asyncio.to_thread`, so a large PDF does not stall the
+event loop.
+
+A degraded extraction is recorded on the document (`fidelity` =
+`degraded` plus `parse_notes`, migration 017) and shown on every read:
+`doc_list` prints it under the entry, `doc_ask` and `doc_summary` return it
+as `extraction_warning`, and `doc_get_text` / `doc_get_chapter` prefix it to
+the text (`handlers_rag._extraction_warning` is the one wording; the
+Documents panel copies it in `static/documents.js`). A scanned PDF or
+binary content raises a `DocumentParseError` naming the remedy instead of
+storing garbage. Contract detail: HANDOVER.md, "Document failure
+visibility".
+
 ### Document ingestion pipeline
 
-1. Content is fetched (URL) or received (upload/paste)
+1. Content is fetched (URL, via `fetch_capped`, capped at
+   `MAX_DOCUMENT_BYTES` while streaming) or received (upload/paste)
 2. Text is extracted: `trafilatura` for HTML, `pdfplumber` for PDF, raw for text
 3. Text is chunked into overlapping segments (`DEFAULT_CHUNK_SIZE` 500 chars,
    `DEFAULT_CHUNK_OVERLAP` 100, in `tools_document/constants.py`; the size is a
@@ -691,13 +749,13 @@ ConsensusApp._init_python_tools()
 | Layer | Mechanism | Scope |
 |-------|-----------|-------|
 | **1. AST pre-analysis** | `_analyze_ast()` walks the AST before execution | Rejects blocked imports, `exec()`/`eval()`/`compile()` calls, dangerous dunder access (`__subclasses__`, `__globals__`, `__builtins__`, etc.) |
-| **2. Subprocess isolation** | Code runs in a separate process via `asyncio.create_subprocess_exec` | Process crash or OOM kill cannot affect the host |
-| **3. Restricted builtins** | `_make_safe_builtins()` removes dangerous functions | No `exec`, `eval`, `compile`, `__import__`, `breakpoint`, `getattr`, `setattr`, `delattr`, `memoryview` |
+| **2. Subprocess isolation** | Code runs in a separate process via `asyncio.create_subprocess_exec`, launched by `frozen.worker_command()`: `python -P <path>/sandbox_worker.py` (the worker is stdlib-only and imports nothing from `consensus`; `-P` keeps the package dir off its `sys.path`), or the bundled `consensus-worker` in a frozen app | Process crash or OOM kill cannot affect the host |
+| **3. Restricted builtins** | `_make_safe_builtins()` removes `BLOCKED_BUILTINS` | No `exec`, `eval`, `compile`, `__import__`, `breakpoint`, `exit`, `quit`, `input`, `help`, `globals`, `locals`, `vars`, `getattr`, `setattr`, `delattr`, `memoryview` |
 | **4. Import whitelist** | `_make_restricted_import()` only allows `ALLOWED_MODULES` | Blocks `os`, `sys`, `subprocess`, `socket`, `shutil`, `ctypes`, etc. |
 | **5. File I/O sandbox** | `_make_sandboxed_open()` restricts `open()` to temp dir; `io.open`/`io.FileIO` patched | No filesystem access outside the per-execution temp directory |
 | **6. Resource limits** | `RLIMIT_AS` (memory) and `RLIMIT_CPU` (CPU time) via `resource.setrlimit()` | Dynamic: 70% of free RAM, 70% of CPU cores × 30s base. Floors: 256 MB, 10s |
 | **7. Wall-clock timeout** | `asyncio.wait_for()` with `CPU_limit × 1.5` (min 30s) | Kills runaway processes even if RLIMIT_CPU isn't reached |
-| **8. macOS sandbox-exec** | Optional Seatbelt profile denying network; writes allowed only under the per-run sandbox dir (passed to the worker as `TMPDIR` and `MPLCONFIGDIR`, named in the profile by its resolved `/private/var/...` path, #97); no file reads or listings under `SEATBELT_PRIVATE_ROOTS` except `worker_read_paths()` (never the parent's cwd, nor an entry that is or contains `$HOME` or a root) and the run dir, re-allowed with `file-read-data` because a later `file-read*` does not override that deny; `stat` allowed everywhere (#163) | OS-level enforcement on macOS; graceful fallback on other platforms |
+| **8. macOS sandbox-exec** | Optional Seatbelt profile denying network; writes allowed only under the per-run sandbox dir (the worker's `TMPDIR`, `MPLCONFIGDIR` and cwd, named in the profile by its resolved `/private/var/...` path, #97); no file reads or listings under `SEATBELT_PRIVATE_ROOTS` (`/Users`, `/Volumes`, the temp roots, and Homebrew's `/opt/homebrew/var` and `/usr/local/var`, #166) except `worker_read_paths()` (interpreter prefixes, `sys.path[1:]`, editable-install and `.pth` paths — so a package installed since startup imports —, a frozen bundle's `Contents`; never the parent's cwd or `sys.path[0]`, nor an entry that is or contains `$HOME` or a root) and the run dir, re-allowed with `file-read-data` because a later `file-read*` does not override that deny; `stat` allowed everywhere (#163). A run dir the profile cannot quote refuses the run | OS-level enforcement on macOS; graceful fallback on other platforms. Contract detail: HANDOVER.md, "Sandbox worker files" |
 
 ### Tools
 
@@ -761,14 +819,13 @@ To add a custom tool:
 2. Create a provider and register the tool:
    ```python
    provider = PythonToolProvider("my_provider")
-   provider.register_tool(
-       handler=my_handler,
-       definition=ToolDefinition(
+   provider.register(
+       ToolDefinition(
            name="my_tool",
            description="Does something useful",
            parameters={"type": "object", "properties": {...}, "required": [...]},
-           provider_name="my_provider"
-       )
+       ),
+       my_handler,
    )
    ```
 
@@ -777,7 +834,34 @@ To add a custom tool:
    self.tool_registry.register_provider(provider)
    ```
 
+   A package that may fail to import or construct should instead get its
+   own `_init_*_tools()` that calls `_load_tool_package(label, build)`, an
+   `*_available` flag, and an entry in `get_state()["tool_load_failures"]`
+   (see below).
+
 4. Assign the tool to entities via the UI or database
+
+5. Word the handler's catch-all with `error_text.public_error()`, never
+   `str(exc)`.
+
+---
+
+## Tool packages that fail to load
+
+`ConsensusApp` sets `memory_available`, `documents_available`,
+`images_available` and `python_tools_available` in its `_init_*_tools()`.
+All four go through `_load_tool_package(label, build)`, which catches
+`Exception` from the package's import and construction only, logs it as a
+warning and returns `False`, so a broken install is reported rather than
+crashing startup. The DB record (`add_tool_provider`) comes before
+registration and is not caught, so a DB fault propagates instead of
+leaving live tools behind a "failed to load" flag (#102).
+
+`get_state()["tool_load_failures"]` lists the labels (`Memory`,
+`Document`, `Image`, `Python execution`) of the packages whose flag is
+`False`; `static/profiles.js` `_toolLoadNotice()` shows them above the
+profile tool list, because their tools would otherwise just be absent (#96).
+A new tool package adds its flag to that list.
 
 ---
 

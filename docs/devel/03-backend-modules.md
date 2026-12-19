@@ -28,10 +28,12 @@ to keep file sizes manageable:
   moderator message submission), `turns.py` (AI generation, turn
   completion, reassignment), `method_switch.py` (the Triage handoff and
   its recovery path), `conclusion.py` (mediation, final synthesis) and
-  `helpers.py` (pass detection, error description, cost, turn order).
+  `helpers.py` (pass detection, error classification and description,
+  `post_notice`, `save_method_state`, cost, turn order).
   The package re-exports the public API, so
   `from consensus.app_discussion_flow import complete_turn` works unchanged
-- `app_discussion_state.py` — discussion state management
+- `app_discussion_state.py` — load (`discussion_from_db`), pause, resume,
+  reopen, continue, export, delete/restore, reset
 
 These modules contain standalone functions that `ConsensusApp` delegates to.
 
@@ -62,36 +64,59 @@ class ConsensusApp(MCPExpertsMixin, CatalogMixin, DiscussionMixin, HistoryMixin,
         self._event_listeners = {}      # lightweight event emitter
         self._mcp_providers = {}        # active MCP server connections
         self._pending_user_inputs = {}  # ask_user futures awaiting the human
+        self.memory_available = False   # ... and documents_/images_/
+                                        # python_tools_available: set by _init_*_tools
         self._init_builtin_tools()      # web search; consult_expert / list_available_experts
         self._init_interactive_tools()  # ask_user
-        self._init_memory_tools()       # memory tools (if sqlite-vec installed)
+        self._init_memory_tools()       # memory tools
         self._init_document_tools()     # document RAG
         self._init_image_tools()        # image tools
         self._init_python_tools()       # execute_python, install_python_package
-        self._load_mcp_config()         # load MCP servers from config files
+        self._load_mcp_config()         # load MCP servers from config files (mcp_config.py)
 ```
+
+**Tool packages that fail to load (#96):** the four `_init_*_tools` methods
+go through `_load_tool_package(label, build)`, which catches an exception
+from the package's import and construction only, logs it, and leaves the
+matching `*_available` flag `False`. `get_state()["tool_load_failures"]`
+lists those labels and the Profiles tab shows them, so a broken install is
+reported rather than crashing startup or silently dropping tools. The
+pricing cache refreshes in a background thread when stale; lookups never
+download inline (see `HANDOVER.md`, "Pricing downloads").
 
 **Update callback:** `set_update_callback(callback)` registers a function
 that receives the full state dict whenever something changes. The desktop
 bridge uses this to push state to the webview via `evaluate_js`. The web
 server doesn't use it -- it returns state in each HTTP response instead.
 
-**Event emitter:** `on(event, handler)` and `emit(event, data)` provide a
-lightweight pub/sub system for real-time notifications. Used by the SSE
-endpoint to forward `tool_progress` events to connected browsers.
+**Event emitter:** `on(event, handler)`, `off(event, handler)` and
+`emit(event, data)` provide a lightweight pub/sub system for real-time
+notifications. Two events exist: `tool_progress` (tool-loop and expert
+progress) and `user_input_request` (`ask_user` and
+`install_python_package` approval). The SSE endpoint and the desktop bridge
+forward both to the frontend.
+
+**Shutdown:** `shutdown()` closes every MCP provider connection; the web
+server calls it on cleanup.
 
 **`get_state()`** assembles the complete frontend state:
-```python
-def get_state(self):
-    state = self.discussion.to_dict()
-    state["providers"] = self.get_providers()
-    state["saved_entities"] = self.db.get_entities()
-    state["prompts"] = self.db.get_prompts()
-    state["discussions_history"] = self.db.get_discussions()
-    state["mcp_servers"] = self.get_mcp_servers()
-    state["experts"] = self.get_expert_definitions()
-    return state
-```
+`self.discussion.to_dict()` plus:
+
+| Key | Contents |
+|-----|----------|
+| `providers`, `saved_entities`, `prompts`, `discussions_history` | Catalog data for the setup tabs (provider keys stripped, see BYOK) |
+| `tool_providers`, `mcp_servers`, `experts` | Registered tool providers, MCP servers, expert definitions |
+| `discussion_images` | Images of the discussion (or those pending during setup) |
+| `member_context_configs`, `embedding_available` | Per-member context strategy and whether semantic context can work |
+| `tool_load_failures` | Labels of tool packages that failed to load (#96) |
+| `track_evidence_phase` | Whether the current phase tracks evidence (gates "Attach evidence") |
+| `current_input_spec` | Form spec for a human speaker in a structured phase (#57), else `None` |
+| `panel_advisory` | Same-model panel warning for methods that assume independent estimators |
+| `pending_method_switch` | A blocked Triage handoff awaiting the recovery dialog |
+| `pending_user_input` | An open `ask_user` request (so a reload can show it again) |
+
+Lifecycle methods whose result the frontend passes to `onStateUpdate()`
+return `get_state()`, never `discussion.to_dict()`, which lacks these keys.
 
 ### Method groups
 
@@ -103,13 +128,14 @@ def get_state(self):
 | **Discussion setup** | `add_to_discussion`, `remove_from_discussion`, `set_moderator`, `set_participant_role`, `set_topic`, `set_cost_limit`, `list_discussion_methods`, `set_discussion_method`, `recommend_method`, `set_default_context_strategy`, `set_member_context_strategy` |
 | **Discussion lifecycle** | `start_discussion`, `submit_human_message`, `submit_human_structured_message`, `submit_moderator_message`, `generate_ai_turn`, `complete_turn`, `reassign_turn`, `retry_method_switch`, `continue_discussion`, `mediate`, `conclude_discussion`, `pause_discussion`, `resume_discussion`, `reopen_discussion` |
 | **Interactive input** | `submit_user_input`, `cancel_user_input` (answers to an AI's `ask_user` call) |
-| **Tool management** | `list_available_tools`, `get_entity_tools`, `assign_tool_to_entity`, `remove_entity_tool`, `set_discussion_tool_override` |
+| **Tool management** | `list_available_tools` (async), `get_entity_tools`, `assign_tool_to_entity`, `remove_entity_tool`, `set_discussion_tool_override` |
 | **MCP server management** | `add_mcp_server`, `get_mcp_servers`, `update_mcp_server`, `delete_mcp_server`, `test_mcp_connection`, `connect_mcp_server` |
 | **Expert definitions** | `save_expert_definition`, `get_expert_definitions`, `consult_expert` |
 | **Document management** | `add_document`, `add_document_from_url`, `get_discussion_documents`, `remove_document`, `delete_document` |
 | **Image management** | `add_image`, `add_image_from_url`, `get_discussion_images`, `remove_discussion_image`, `get_image_data`, `delete_image` |
 | **Cost tracking** | Automatic via `PricingCache` during message generation |
 | **Events** | `on`, `off`, `emit` — lightweight pub/sub for real-time updates |
+| **Lifecycle of the app** | `set_update_callback`, `shutdown` |
 | **BYOK** | `set_request_api_keys`, `clear_request_api_keys`, `resolve_provider_api_key` |
 | **History / export** | `load_discussion`, `get_export_data`, `delete_discussions`, `restore_discussion`, `reset` |
 
@@ -126,16 +152,27 @@ all deactivated profiles for the reactivation UI.
 
 ### Pause and resume
 
-- `pause_discussion()` -- sets status to `paused`, logs a system message,
-  persists turn state. Participants can be added/removed while paused.
-- `resume_discussion()` -- restores status to `active`, logs a system message,
-  re-establishes turn continuity.
-- `reopen_discussion()` -- transitions a `concluded` discussion back to
-  `active` for further turns.
+- `pause_discussion()` -- cancels pending `ask_user` requests, sets status to
+  `paused` and posts a `-- Discussion paused --` system message. A paused
+  discussion still records free-text human messages (issue #60) but does not
+  advance the turn.
+- `resume_discussion()` -- restores status to `active` and posts a system
+  message; if the round or cost budget is exhausted it raises both
+  (`_increase_budgets`) so the discussion can go on.
+- `reopen_discussion()` -- moves a `concluded` discussion to `paused` (with
+  raised budgets), so participants can be managed before resuming.
+- `continue_discussion(content)` -- reopens a `concluded` discussion as
+  `active` with a new human contribution.
+
+Participants can be added or removed, and roles changed, in a started
+discussion; every such change goes through
+`app_discussion_rotation.update_rotation()` (see `HANDOVER.md`, "Speaking
+rotation after start").
 
 ### BYOK (Bring Your Own Key)
 
-In multi-user mode, API keys are provided per-request:
+In web mode, API keys can be provided per-request (essential in multi-user
+deployments, where the server holds no keys):
 - `set_request_api_keys(keys_dict)` -- stores keys in a `contextvars.ContextVar`
   (request-scoped, no cross-request leakage)
 - `clear_request_api_keys()` -- clears the context var after the request
@@ -210,8 +247,11 @@ The call is checked against the method's signature before it runs, so a
 missing key, an unconvertible or overflowing number, or a keyword argument a
 fixed-signature method does not take is a 400 (`Invalid arguments for
 <method>: ...`; a `**kwargs` method such as `update_provider` ignores unknown
-keys); an exception raised inside the method is a 500 carrying its message. A body that is not a JSON object is a 400; an
-unknown method is a 404. `tests/test_server_api.py` pins every entry's
+keys); an exception raised inside the method is logged and is a 500 whose
+error names only the exception class (`error_text.public_error`, #92 -- the
+message may hold a credentialed URL or a file path). A body that is not a
+JSON object is a 400; an unknown method is a 404; a `--multi-user` server at
+session capacity answers 503. `tests/test_server_api.py` pins every entry's
 forwarded arguments, and its `DISPATCH` must name exactly the table's keys.
 
 If a handler returns a coroutine (e.g., `generate_ai_turn`), it is awaited.
@@ -273,7 +313,8 @@ For full auth endpoint reference, see [Authentication](11-authentication.md).
 `GET /api/events` provides a Server-Sent Events stream for real-time updates:
 - Content-Type: `text/event-stream`
 - Emits `tool_progress` (MCP/tool progress) and `user_input_request`
-  (ask_user) events
+  (ask_user, package-install approval) events, and in `--multi-user` a final
+  `session_expired` event once the session has been evicted
 - Keepalive comments every `SSE_KEEPALIVE_SECONDS` (30 s)
 - Queue-based event dispatch per connected client
 - Graceful cleanup on client disconnect
@@ -305,7 +346,9 @@ The auth package (`constants`, `models`, `passwords`, `database`, `oauth`,
 - `User` — dataclass with `to_dict()` (excludes `password_hash`)
 
 **Security highlights:**
-- PBKDF2-SHA256 with 600k iterations for password hashing
+- PBKDF2-SHA256 with 600k iterations for password hashing; the hash records
+  its cost (`pbkdf2_sha256$<iterations>$<salt>$<hash>`) and is upgraded on
+  login when the configured cost rises. Hashing runs off the event loop
 - `hmac.compare_digest()` for timing-safe password verification
 - `secrets.token_urlsafe(32)` for token generation
 - SHA-256 hashed token storage
@@ -335,10 +378,12 @@ deployments.
 
 | Method | Purpose |
 |--------|---------|
-| `get_app(session_id)` | Returns the `ConsensusApp` for a session (creates if new), or `None` if at capacity |
+| `get_app(session_id)` | Async. Returns the `ConsensusApp` for a session (creates if new), or `None` if at capacity |
+| `lookup(session_id, touch=True)` | Returns an existing session's app without creating one (memory/document/image routes and SSE) |
 | `is_valid_session_id(sid)` | Validates session ID format |
-| `start_cleanup_loop()` | Starts the periodic background cleanup task |
-| `close_all()` | Closes all sessions and stops the cleanup loop |
+| `active_count` | Property: number of live sessions (reported by `/health`) |
+| `start_cleanup_loop()` | Starts the periodic background cleanup task (`CLEANUP_INTERVAL`, 300 s) |
+| `stop()` | Async. Stops the cleanup loop and closes every session's app |
 
 ---
 
@@ -376,6 +421,8 @@ def _run_async(self, coro):
 
 **Push-based updates:** `_push_state()` calls `window.evaluate_js()` to
 invoke `onStateUpdate(state)` in the frontend whenever state changes.
+`tool_progress` and `user_input_request` events are pushed the same way to
+`window.onToolProgress` / `window.onUserInputRequest`.
 
 **Tool bridge methods:** `DesktopBridge` includes methods for tool management:
 `list_tools()`, `get_entity_tools()`, `assign_tool()`, `remove_tool()`,
@@ -395,7 +442,14 @@ consult) are wrapped in `_run_async()`.
 
 **Image bridge methods:** `upload_image()` (opens a file picker for
 PNG/JPEG/GIF/WebP), `add_image_from_url()`, `get_discussion_images()`,
-`remove_image()`, `delete_image()`.
+`remove_image()`, `delete_image()`, and `get_image_data_url()` (a base64
+data URL, since the webview cannot fetch `/api/images/file/...`).
+
+**Other bridge methods:** `get_memory_config()`, `save_memory_config()`,
+`test_memory_connection()` (the web mode's `/api/memory/*` routes),
+`get_export_data()` and `save_file()` (native save dialog for exports), and
+`open_evaluation()` (starts the evaluation UI on a local port and opens it in
+the browser).
 
 **`launch_desktop()`** (`desktop/launcher.py`) creates the pywebview window (1280x800, min 900x600)
 pointing at `static/index.html`, wires up the bridge, and starts the webview
@@ -403,12 +457,48 @@ event loop.
 
 ---
 
+## Shared helper modules
+
+Small modules several packages rely on. The contracts each one carries are
+in `HANDOVER.md`; keep them when you touch a caller.
+
+| Module | What it provides |
+|--------|------------------|
+| `error_text.py` | `public_error(summary, exc)` -- the text a catch-all shows a model, transcript or browser: `"<summary> (<ExceptionClass>)"` (plus `, HTTP <code>` for an `httpx.HTTPStatusError`), never the exception's message, which may hold a credentialed URL or a file path. `PublicMessageError` marks an error we word ourselves (e.g. `ConfigurationError`, `MemoryUnavailableError`); it shows as `"<summary>: <message>"`. Log the full exception, show this (#92) |
+| `background.py` | `spawn_background(coro, description)` -- fire-and-forget asyncio task that keeps a strong reference and logs its exception. Use it for every background pass (document embedding, memory indexing) |
+| `dbkey.py` | `scoped_key(db, row_id)` -> `(db_path, row_id)`. Process-global bookkeeping (in-flight markers, failure records) must be keyed by it: in `--multi-user` every session's first row is id 1 |
+| `http_fetch.py` | `fetch_capped(url, *, max_bytes, timeout, guard, deadline, ...)` -- the one URL-fetch policy: retries transient faults (timeouts, DNS, 408/425/429, most 5xx) with exponential backoff, honours `Retry-After` up to `FETCH_MAX_RETRY_AFTER`, enforces a streaming size cap and an optional total deadline, and runs `guard` on every redirect hop. `require_public_host(url)` is the SSRF guard (all document, image and `fetch_webpage` fetches pass it, in every mode); `redact_url()` strips query and userinfo for logs. Raises `FetchRejected` / `FetchTooLarge` / `FetchUnavailable` (all `FetchError`) |
+| `http_pinning.py` | `pinned_transport(pins)` -- an httpx transport whose connections go only to the addresses the guard checked, so DNS rebinding cannot reach an internal host; TLS still verifies the hostname. Not used when an env/system proxy is configured (#102) |
+| `ai_response.py` | Pure parsing of completion bodies; `AIResponseFormatError` types a provider's unusable HTTP 200 body at the parse site |
+| `structured_output.py` / `structured_input.py` | Forced tool-call generation for structured phases (bounded validation retries; non-tool-capable models rejected at setup) / the form spec (`current_input_spec`) for a human in such a phase |
+| `evidence.py` | Evidence-tracked phases (#28): classifies each turn as grounded (tool-sourced or inline citation) or reasoning-based, logs it in `method_state["evidence_log"]` and annotates, never rejects |
+| `token_utils.py` | `estimate_tokens()` and friends (chars/4) for the `token_window` context strategy |
+| `mcp_config.py` | Loads MCP server definitions from JSON/TOML config files at startup and merges them into the `mcp_servers` table |
+| `frozen.py` | `is_frozen()` and `worker_command()` -- how to launch `sandbox_worker.py` from a checkout or a PyInstaller bundle |
+
+### Failed turns and notices
+
+`app_discussion_flow.helpers.classify_flow_error(exc)` sorts every flow
+failure into `provider`, `config` or `internal` (only `internal` asks the user
+to file a bug). A failed AI turn posts a transcript notice through
+`helpers.post_notice()` (the in-memory message first, then a guarded DB
+write) and returns `skipped`, `error`, `error_kind` and, if the notice could
+not be saved, `notice_unsaved`. `conclude_discussion` returns
+`conclusion_error` and still concludes. Add new failure modes to the
+classifier, not to the notice wording. Details: `HANDOVER.md`, "Flow error
+visibility".
+
+---
+
 ## `__main__.py` -- Entry Point
 
-Parses command-line arguments (`--web`, `--host`, `--port`, `--multi-user`,
-`--debug`), calls `load_env()` to load `~/.consensus/.env`, and dispatches to
-either `launch_web(host, port, multi_user)` or `launch_desktop()`. Prints a
-helpful error if the required optional dependency is not installed.
+Calls `load_env()` to load `~/.consensus/.env` and `setup_logging()`, parses
+command-line arguments (`--web`, `--host`, `--port`, `--multi-user`,
+`--debug`), and dispatches to either `launch_web(host, port, multi_user)` or
+`launch_desktop(debug)`. Prints a helpful error if `aiohttp` or `pywebview`
+cannot be imported (a broken install; both are regular dependencies).
+`consensus-mcp` is a separate entry point (`mcp_server:main`, see
+[MCP Server](14-mcp-server.md)).
 
 ---
 

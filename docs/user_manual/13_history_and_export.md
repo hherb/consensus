@@ -6,24 +6,27 @@ The **History** tab lets you review, resume, and export past discussions.
 
 The history list shows all past discussions with:
 - **Topic** — The discussion question/topic
-- **Date** — When the discussion was created
-- **Status** — Active, Paused, or Concluded
+- **Date** — When the discussion was started ("Not started" for one that never began)
+- **Status** — active, paused, or concluded
 
 ## Resuming Discussions
 
 ### Active or Paused Discussions
 
-Click **Resume** (or **View**) on any active or paused discussion to return to the live discussion view. The discussion continues exactly where you left off.
+Click **Resume** on any active or paused discussion to return to the live discussion view. The discussion continues exactly where you left off.
 
 ### Concluded Discussions
 
-Click **Resume** on a concluded discussion to reopen it. The moderator generates a new synthesis acknowledging the continuation, and participants can take additional turns. This is useful when new information emerges or the group needs to revisit a conclusion.
+A concluded discussion has two buttons:
+
+- **View** opens it in the discussion view.
+- **Resume** reopens it. The discussion is set to **paused**, a "-- Discussion reopened --" marker is added to the transcript, and its round limit and budget (if set) are raised by another multiple of the original — so a discussion that stopped at its limit does not stop again at once. You can then add or remove participants and click **Resume** in the discussion view to continue. This is useful when new information emerges or the group needs to revisit a conclusion.
 
 You can also type a message in the chat area of a concluded discussion to continue informally — see [Chapter 7](07_human_participation.md).
 
 ## Exporting Discussions
 
-Click the **Export** dropdown on any discussion (in the history list or in the discussion header) and choose a format:
+Click the **Export ▾** dropdown on any discussion (in the history list or in the discussion header) and choose a format:
 
 ### JSON Export
 
@@ -57,6 +60,6 @@ Best for: formal documentation, reports, offline archiving.
 
 - Select discussions using the checkboxes in the history list
 - Use **Select All** to check all discussions
-- Click **"Delete selected"** to soft-delete
+- Click **"Delete selected (N)"** (it appears once at least one discussion is checked) to soft-delete
 
-Deleted discussions enter a 7-day recovery window. An **Undo** toast notification appears for 6 seconds after deletion, allowing immediate recovery.
+An **Undo** toast notification appears for 6 seconds after deletion, allowing immediate recovery. Deleted discussions are hidden from the list at once and permanently purged when Consensus next starts more than 7 days later; there is no UI to restore them after the toast is gone.

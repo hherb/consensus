@@ -24,11 +24,19 @@ trigger full AI-moderated discussions programmatically.
 
 ## Prerequisites
 
-1. **Consensus installed** with its entry point available on `$PATH`:
+1. **Consensus installed** with its entry point available on `$PATH`. From
+   PyPI (the distribution is named `consensus-app`; the commands stay
+   `consensus` and `consensus-mcp`):
+
+   ```bash
+   uv tool install consensus-app
+   ```
+
+   or from a source checkout (all features are default dependencies):
 
    ```bash
    cd /path/to/consensus
-   uv pip install -e ".[all]"
+   uv pip install -e .
    ```
 
    Verify:
@@ -40,16 +48,19 @@ trigger full AI-moderated discussions programmatically.
 
 2. **At least one AI entity configured** in Consensus (with a working provider
    and API key). The MCP server reuses your existing Consensus database — it
-   needs configured entities to run discussions.
+   needs configured entities to run discussions. It loads API keys from
+   `~/.consensus/.env` at startup, like the app does.
 
 3. **Ollama running** (optional, for semantic search). If Ollama is not
    available, the list/read tools still work — only the four semantic search
-   tools will return graceful error messages.
+   tools fail, each with an error result (`Error: Embedding service
+   unavailable: …`).
 
    ```bash
    ollama serve
-   # Make sure you have an embedding model pulled:
-   ollama pull nomic-embed-text
+   # Pull the embedding model Consensus uses by default
+   # (configurable in the app's Settings tab):
+   ollama pull nomic-embed-text-v2-moe
    ```
 
 ---
@@ -94,16 +105,10 @@ integration automatically.
 
 ### Option B: User-level (available in all projects)
 
-Edit your Claude Code settings file at `~/.claude/settings.json`:
+Register the server once for your user with the Claude Code CLI:
 
-```json
-{
-  "mcpServers": {
-    "consensus": {
-      "command": "consensus-mcp"
-    }
-  }
-}
+```bash
+claude mcp add --scope user consensus -- consensus-mcp
 ```
 
 ### Using an absolute path
@@ -197,8 +202,16 @@ This searches the agent's stored memories semantically.
 > GraphQL. Use entities 2, 5, and 7."
 
 This creates a real discussion in Consensus with your configured AI entities,
-runs it to conclusion, and returns the synthesis. It is subject to a default
-$1.00 cost limit (configurable via the `cost_limit` parameter).
+runs it to conclusion, and returns the synthesis. It defaults to 3 rounds
+(`max_rounds`) and a $1.00 cost limit (`cost_limit`), and the turn loop is
+cut off after 10 minutes. With no `entity_ids` it picks the first three AI
+entities (never the "Claude Code Agent" entity). Human entities are
+rejected.
+
+The result is JSON. Before trusting its `conclusion`, check `turn_errors`
+(turns that were skipped), `error` (why the run stopped early; empty when it
+finished) and `conclusion_error` (a failed synthesis). `stop_reason` says
+how a finished run ended (`max_rounds`, `cost_limit` or `method_complete`).
 
 ### Querying documents
 
@@ -218,6 +231,8 @@ The MCP server reads from and writes to your existing Consensus database:
 | Linux | `~/.local/share/consensus/consensus.db` |
 | Windows | `%APPDATA%/consensus/consensus.db` |
 
+On Linux, `$XDG_DATA_HOME/consensus/` is used when `XDG_DATA_HOME` is set.
+
 This is the same database used by the Consensus desktop and web apps. Any
 discussions, entities, memories, or documents you have there are immediately
 accessible via the MCP server.
@@ -232,17 +247,27 @@ accessible via the MCP server.
 - Check your config JSON is valid (no trailing commas)
 - Restart Claude Code after config changes
 
+### A tool call comes back as an error
+
+A call the server rejects is an MCP result with `isError: true` and text
+starting with `Error:`, such as a missing record or an argument that does
+not match the tool's schema (`discussion_id must be an integer`). Numeric
+strings such as `"5"` are accepted where a number is expected. An unknown
+tool name is a JSON-RPC error. An unexpected fault names only the exception
+class; the full traceback is in the server's stderr log.
+
 ### Semantic search returns errors
 
 - Ensure Ollama is running: `curl http://localhost:11434/api/tags`
-- Pull an embedding model: `ollama pull nomic-embed-text`
+- Pull the embedding model: `ollama pull nomic-embed-text-v2-moe`
 - The five list/read tools work without Ollama — only the four search tools
   require it
 
-### "No AI entities available"
+### "Need at least 2 AI entities configured"
 
-The `run_discussion` tool needs at least one AI entity with a configured
-provider and API key. Open Consensus (desktop or web) and set up your entities
+When you name no `entity_ids`, `run_discussion` needs at least two AI
+entities (besides the "Claude Code Agent" entity) with a configured provider
+and API key. Open Consensus (desktop or web) and set up your entities
 first.
 
 ### Permission or path errors
@@ -269,11 +294,11 @@ You should see a JSON response with server capabilities printed to stdout.
 - **Memory isolation**: The agent can only delete its own memories, never those
   of other entities. This is hardcoded and enforced at both the application and
   database layers.
-- **Cost limits**: `run_discussion` defaults to a $1.00 cost cap. Set
-  `cost_limit` explicitly if you need more.
-- **No credentials stored**: The MCP server does not handle API keys directly —
-  it uses the providers already configured in your Consensus database (which
-  reference environment variables, not raw keys).
+- **Cost limits**: `run_discussion` defaults to a $1.00 cost cap and a
+  10-minute turn loop. Set `cost_limit` explicitly if you need more.
+- **No credentials stored**: The MCP server does not store API keys — it
+  uses the providers already configured in your Consensus database, which
+  reference environment variables (or `~/.consensus/.env`), not raw keys.
 - **Read/write scope**: The server has full read access to your Consensus data
   and can create memories, knowledge triples, and discussions. It cannot delete
   discussions, modify entities, or change provider configurations.

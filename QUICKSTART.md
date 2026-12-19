@@ -97,17 +97,17 @@ The app creates a SQLite database on first run. No manual database setup is need
 - Linux: `~/.local/share/consensus/consensus.db`
 - Windows: `%APPDATA%/consensus/consensus.db`
 
-### 1. Add a provider
+### 1. Check your provider
 
-Go to **Providers** tab and add an API endpoint:
+The **Providers** tab comes pre-filled with common endpoints — Ollama (Local), Anthropic, DeepSeek, Google Gemini, Groq, Kimi (Moonshot), Mistral, OpenAI, OpenRouter, xAI (Grok) and Zhipu AI (GLM). Edit one, or click **+ Add Provider** for any other OpenAI-compatible endpoint:
 
-| Field       | Example (Ollama)               | Example (OpenAI)                    |
-|-------------|--------------------------------|-------------------------------------|
-| Name        | `Ollama Local`                 | `OpenAI`                            |
-| Base URL    | `http://localhost:11434/v1`    | `https://api.openai.com/v1`         |
-| API Key Env | *(leave empty)*                | `OPENAI_API_KEY`                    |
+| Field                  | Example (Ollama)               | Example (OpenAI)                    |
+|------------------------|--------------------------------|-------------------------------------|
+| Name                   | `Ollama (Local)`               | `OpenAI`                            |
+| Base URL               | `http://localhost:11434/v1`    | `https://api.openai.com/v1`         |
+| API Key Variable Name  | *(leave empty)*                | `OPENAI_API_KEY`                    |
 
-The **API Key Env** field is the name of an environment variable containing your API key. Set it before launching:
+The **API Key Variable Name** field is the name of an environment variable containing your API key. Set it before launching:
 
 ```bash
 export OPENAI_API_KEY="sk-..."
@@ -154,8 +154,9 @@ See [Chapter 5 of the user manual](docs/user_manual/05_discussion_methods.md) fo
 
 ### 3c. Attach images or documents (optional)
 
-- **Images:** Upload or paste a URL in the Images panel. Vision-capable models see them directly; others can use the `describe_image` tool.
-- **Documents:** Upload PDFs, HTML, Markdown, or plain text. AI participants can search, quote, and answer questions about document content via RAG tools.
+- **Images:** Upload or paste a URL in the **Reference Images** card of the New Discussion tab. Vision-capable models see them directly; others can use the `describe_image` tool.
+- **Documents:** Upload PDFs, HTML, Markdown, or UTF-8 plain text, or add one by URL, in the **Reference Documents** card. AI participants can search, quote, and answer questions about document content via RAG tools. Scanned (image-only) PDFs are rejected — run OCR on them first — and a page whose text could only be roughly extracted is flagged with a warning. Add participants first, so an AI can write each document's summary.
+- URLs pointing at private or internal addresses (`localhost`, intranet hosts) are refused, for documents and images alike.
 
 ### 4. Discuss
 
@@ -177,30 +178,32 @@ AI participants can use tools during their turns. Assign tools per-entity in the
 |------|----------|-------------|
 | **web_search** | `BRAVE_SEARCH_API_KEY` env var (falls back to DuckDuckGo) | Search the web for current information |
 | **fetch_webpage** | — | Extract content from a URL |
-| **describe_image** | A vision-capable model in the discussion | Get AI-generated description of an attached image |
+| **describe_image** | The caller's or the moderator's model must accept images | Get AI-generated description of an attached image |
 | **list_images** | — | List images attached to the discussion |
 | **add_image_url** | — | Add an image from a URL mid-discussion |
 | **ask_user** | A human user present | Pause and request input from the human user mid-turn |
-| **doc_add** / **doc_ask** | — | Ingest and query reference documents via RAG |
-| **doc_list** / **doc_summary** / **doc_get_sections** / **doc_get_chapter** / **doc_get_text** / **doc_get_length** | — | Browse and summarise documents by section or character range |
+| **doc_add** / **doc_ask** | Embedding model (Ollama) for `doc_ask` | Ingest and query reference documents via RAG |
+| **doc_list** / **doc_summary** / **doc_get_sections** / **doc_get_chapter** / **doc_get_text** / **doc_get_length** | — (library search via `doc_list` needs embeddings) | Browse and summarise documents by section or character range |
 | **execute_python** | — | Run Python in a sandboxed subprocess (calculations, data analysis) |
 | **install_python_package** | Your approval at run time | Install a missing PyPI package |
-| **consult_expert** | An expert entity configured | Get specialist analysis from an expert entity |
+| **consult_expert** / **list_available_experts** | An expert entity configured | Get specialist analysis from an expert entity (not yet usable, see below) |
 
 Memory and knowledge-graph tools are covered in the next section.
 
 ### MCP servers (external tools)
 
-Connect [Model Context Protocol](https://modelcontextprotocol.io/) servers to give AI participants access to external capabilities (databases, APIs, code execution, etc.).
+You can register [Model Context Protocol](https://modelcontextprotocol.io/) servers:
 
 1. Go to **Providers → MCP Servers**
-2. Add a server (stdio command or HTTP URL)
-3. Click **Test** to verify connectivity
-4. Assign MCP tools to entities in the **Profiles** tab
+2. Click **+ Add MCP Server** and add a server (stdio command or HTTP URL)
+3. Click **Test** to verify connectivity and see the server's tools
 
-MCP servers can also be auto-loaded from a config file. The app searches these paths on startup:
+> **Not yet available:** registered servers are not connected while a discussion runs, so their tools do not show up in the Profiles tab and experts backed by them cannot be consulted yet. See [Chapter 15 of the user manual](docs/user_manual/15_mcp_integration.md).
+
+MCP servers can also be auto-loaded from a config file. The app searches these paths on startup and uses the first one found:
+- the file named by the `CONSENSUS_MCP_CONFIG` environment variable
 - `./mcp_servers.json` (current directory)
-- `~/.consensus/mcp_servers.json`
+- `~/.consensus/mcp_servers.json` or `~/.consensus/mcp_servers.toml`
 - Platform data dir (e.g. `~/Library/Application Support/consensus/mcp_servers.json` on macOS)
 
 ## Exporting Discussions
@@ -215,7 +218,7 @@ Exports include per-message AI metadata (model, tokens, latency, cost) and tool 
 
 ## Cost Tracking
 
-Message costs are calculated automatically using OpenRouter pricing data. Per-message costs appear in the discussion view, and total cost is shown in exports. The pricing cache refreshes weekly.
+Message costs are calculated automatically using OpenRouter pricing data. Per-message costs appear in the discussion view, the running total (and budget, $1.00 by default) in the discussion header, and the total in HTML exports. The pricing catalogue is downloaded in the background and refreshed weekly, so the first messages of a new model may show no cost; local models have no price.
 
 ## Enabling Institutional Memory (Optional)
 
@@ -243,15 +246,16 @@ Models **choose autonomously** when to use memory tools — no manual prompting 
 - After contributing, they store key insights for future reference
 - They build a knowledge graph of conceptual relationships as they discuss
 
-You can configure the embedding endpoint and model in the **Settings** tab under "Memory Configuration".
+You can configure the embedding endpoint and model in the **Memory** tab (click **Test Connection** to check it). The endpoint must speak Ollama's embeddings API.
 
 ## Authentication (multi-user mode)
 
 When running with `--multi-user`, users must register and log in:
 
 - **Email/password** registration with secure PBKDF2-SHA256 hashing
-- **OAuth** sign-in via GitHub, Google, LinkedIn, or Apple (configure via environment variables — see `docs/devel/programmer-manual.md`)
-- Each user gets an isolated database — no data is shared between users
+- **OAuth** sign-in via GitHub, Google, LinkedIn, or Apple (configure via environment variables — see [Chapter 14 of the user manual](docs/user_manual/14_multi_user_and_auth.md))
+- Each browser session gets an isolated database — no data is shared between users. The database is deleted after 24 hours of inactivity and is not tied to the account, so export what you want to keep
+- Behind a reverse proxy, set `CONSENSUS_ALLOWED_ORIGINS` (and `CONSENSUS_BASE_URL` for OAuth) to your public URL — see [DEPLOYMENT.md](DEPLOYMENT.md)
 - **BYOK:** Users provide their own API keys via the browser UI. Keys are stored in `sessionStorage` and sent per-request — never persisted on the server.
 
 ## Tips
@@ -293,7 +297,7 @@ consensus --web
 consensus --web --host 0.0.0.0
 ```
 
-**"Failed to fetch pricing from OpenRouter"** — Non-fatal warning. Pricing data is used for cost tracking only. Check your network/DNS if you need cost estimates.
+**"Failed to fetch pricing from OpenRouter"** — Non-fatal warning. Pricing data is used for cost tracking and for model capability checks (vision, tool support, context length); the download runs in the background and never blocks the app. Check your network/DNS if you need cost estimates.
 
 **Blank window in desktop mode** — Usually caused by WebKit failing to use GPU-accelerated rendering (common on DGX, VMs, containers, or when the user lacks GPU permissions). The app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` automatically on Linux, but if you still see a blank window try:
 ```bash

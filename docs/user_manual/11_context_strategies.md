@@ -17,7 +17,7 @@ Context strategies let you find the right balance for each participant and discu
 
 ## Available Strategies
 
-### Full History (`full`)
+### Full history (`full`)
 
 Sends the complete discussion history to the participant. Every message from the start of the discussion is included.
 
@@ -25,7 +25,7 @@ Sends the complete discussion history to the participant. Every message from the
 **Cons:** Cost grows linearly with discussion length. Will eventually exceed the model's context window for long discussions.
 **Best for:** Short discussions (under ~30 messages) or when completeness is critical.
 
-### Sliding Window (`sliding_window`) — Default
+### Sliding window (`sliding_window`) — Default
 
 Sends only the last N messages, where N is the configured window size (default: 20).
 
@@ -33,7 +33,7 @@ Sends only the last N messages, where N is the configured window size (default: 
 **Cons:** Earlier turns are invisible to the model.
 **Best for:** Most discussions. The default choice.
 
-### Summary + Recent (`summary`)
+### Summary + recent (`summary`)
 
 Sends moderator summaries (storyboard entries) for older turns, plus the last N messages in full. This gives the model a compressed view of early discussion plus full detail on recent turns.
 
@@ -48,29 +48,29 @@ Uses embedding-based retrieval to select the most relevant messages from the ent
 **Pros:** Dynamically selects the most relevant context regardless of when it was said.
 **Cons:** Requires an embedding service. Slightly higher latency for the retrieval step. May miss context that's relevant but not semantically similar to current discussion.
 **Best for:** Long discussions where specific earlier points need to be recalled, and you have an embedding service running.
-**Requires:** Embedding endpoint configured in the Memory tab. Shows as disabled in the UI when not configured.
+**Requires:** Embedding endpoint configured in the Memory tab. Shows as disabled ("Semantic (RAG) — no embeddings") in the UI when not configured. Messages are indexed lazily in the background; until the first ones are indexed, or if the embedding service fails during the discussion, the participant falls back to the sliding window instead of losing its context.
 
-### Token-Aware (Auto) (`token_window`)
+### Token-aware (auto) (`token_window`)
 
 Dynamically fills the available token budget based on the model's known context length and reserved output tokens. Loads messages from most recent backward until the budget is full.
 
 **Pros:** Automatically adapts to each model's capabilities. No manual window size tuning needed.
-**Cons:** Requires known context length data (fetched from OpenRouter pricing cache). Falls back to sliding window if context length is unknown.
+**Cons:** Requires known context length data (from the OpenRouter model catalogue, see [Chapter 16](16_cost_tracking.md)). Falls back to sliding window if context length is unknown — e.g. for local models, or before the catalogue has finished downloading.
 **Best for:** Mixed-model discussions where different participants have different context limits.
 
 ## Configuring Context Strategies
 
 ### Discussion-Level Default
 
-In the **Discussion Settings** card during setup:
-1. Select the **Default Context Strategy** from the dropdown
-2. Set the **Context Window Size** (applies to sliding_window, summary, and semantic strategies)
+In the **New Discussion** tab, in the settings row below the roster (next to Max rounds, Budget and Method):
+1. Select the default strategy from the **Context** dropdown
+2. Set the **Window** size (shown for Sliding window, Summary + recent and Semantic (RAG); hidden for Full history and Token-aware (auto))
 
 These defaults apply to all participants unless individually overridden.
 
 ### Per-Entity Override
 
-In the discussion roster, each entity has a context strategy selector. Use this to give specific participants different strategies. For example:
+In the **In This Discussion** roster, each entity has its own context strategy dropdown, with a window size box next to it for the strategies that use one. Use this to give specific participants different strategies. For example:
 - Give the moderator `full` history (so it can write comprehensive summaries)
 - Give regular participants `sliding_window` with a window of 10 (to save costs)
 - Give a research-focused participant `semantic` (so it can recall relevant earlier points)
@@ -81,4 +81,4 @@ The window size (3–200) determines:
 - For `sliding_window`: How many recent messages to include
 - For `summary`: How many recent messages to include alongside summaries
 - For `semantic`: The total number of messages to include (split between recency floor and semantic retrieval)
-- For `token_window`: Used as fallback if model context length is unknown
+- For `token_window`: Used for the sliding-window fallback if the model's context length is unknown (the box is hidden for this strategy, so the last value set — 20 by default — applies)
