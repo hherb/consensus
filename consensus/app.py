@@ -13,6 +13,7 @@ from .app_api import (
 )
 from .app_api.request_keys import _request_api_keys_var
 from .config import get_db_path
+from .multi_user_policy import server_key_allowed
 from .tools import PythonToolProvider, ToolDefinition, ToolProvider, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,16 @@ class ConsensusApp(
     resolution, the event emitter and ``get_state``.
     """
 
-    def __init__(self, db_path: str = "") -> None:
+    def __init__(self, db_path: str = "", multi_user: bool = False) -> None:
+        """Open the database and build the moderator and tool registry.
+
+        Args:
+            db_path: SQLite file; the platform default when empty.
+            multi_user: True for a ``--multi-user`` session app. Visitors
+                share this process, its environment and ``.env``, so
+                ``multi_user_policy`` limits server keys and MCP servers.
+        """
+        self.multi_user = multi_user
         self.db = Database(db_path or get_db_path())
         self._refresh_pricing_if_needed()
         self.db.purge_deleted_discussions()
@@ -211,18 +221,38 @@ class ConsensusApp(
                 env_var = provider.get("api_key_env") or ""
         return self.resolve_provider_api_key(provider_id, env_var)
 
+    def _server_key_ok(self, provider: dict) -> bool:
+        """Return True if *provider* may draw on a server (environment) key.
+
+        Always True outside ``--multi-user``. There, only an unmodified
+        seeded provider qualifies (``multi_user_policy.server_key_allowed``),
+        so a visitor cannot send the operator's key to a host of their
+        choosing, or read an arbitrary environment variable as a "key".
+        """
+        if not self.multi_user:
+            return True
+        return server_key_allowed(provider.get("base_url") or "",
+                                  provider.get("api_key_env") or "")
+
     def resolve_provider_api_key(self, provider_id: int,
                                  env_var: str) -> str:
         """Resolve API key for a provider: BYOK first, then env var.
 
         Order of precedence:
         1. Per-request BYOK key (from browser)
-        2. Environment variable (from server config / .env file)
+        2. Environment variable (from server config / .env file) — in
+           ``--multi-user`` only for a provider :meth:`_server_key_ok`
+           accepts, read from the provider's own row, never from *env_var*.
         """
         # Check BYOK keys first (from contextvars, request-scoped)
         byok_key = _request_api_keys_var.get({}).get(str(provider_id), "")
         if byok_key:
             return byok_key
+        if self.multi_user:
+            provider = self.db.get_provider(provider_id) if provider_id else None
+            if not provider or not self._server_key_ok(provider):
+                return ""
+            return resolve_api_key(provider.get("api_key_env") or "")
         # Fall back to env-based resolution (original behavior)
         return resolve_api_key(env_var or "")
 

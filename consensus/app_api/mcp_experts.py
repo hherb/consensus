@@ -11,7 +11,11 @@ import time
 
 import httpx
 
+from ..http_fetch import FetchError, require_public_host
 from ..models import Message, MessageRole
+from ..multi_user_policy import (
+    MCP_TRANSPORT_STDIO, STDIO_MCP_REFUSED, check_mcp_transport,
+)
 from ..tools import ToolContext, ToolResult
 from ..error_text import public_error
 
@@ -23,8 +27,33 @@ class MCPExpertsMixin:
     """MCP server management, expert definitions and expert consultation.
 
     Expects the host class to provide: db, discussion, tool_registry,
-    _mcp_providers, _notify(), emit().
+    multi_user, _mcp_providers, _notify(), emit().
     """
+
+    async def _mcp_server_refusal(self, server: dict) -> str:
+        """Return why this deployment will not reach *server*, or "".
+
+        Outside ``--multi-user`` nothing is refused. There, a stdio server
+        (a command this process would run) is refused outright and an HTTP
+        server must resolve to public addresses only (the same SSRF guard
+        document and image fetches use).
+
+        Args:
+            server: The ``mcp_servers`` row.
+
+        Returns:
+            A user-facing reason, or "" when the server may be reached.
+        """
+        if not self.multi_user:
+            return ""
+        transport = server.get("transport") or MCP_TRANSPORT_STDIO
+        if transport == MCP_TRANSPORT_STDIO:
+            return STDIO_MCP_REFUSED
+        try:
+            await asyncio.to_thread(require_public_host, server.get("url", ""))
+        except FetchError as e:
+            return str(e)  # FetchError messages are user-facing and redacted
+        return ""
 
     # ------------------------------------------------------------------
     # MCP Server Management
@@ -34,7 +63,13 @@ class MCPExpertsMixin:
                        args: list | None = None, env: dict | None = None,
                        transport: str = "stdio", url: str = "",
                        headers: dict | None = None) -> dict | None:
-        """Register an MCP server and return its record."""
+        """Register an MCP server and return its record.
+
+        Raises:
+            PolicyError: In ``--multi-user``, *transport* is stdio.
+        """
+        if self.multi_user:
+            check_mcp_transport(transport)
         server_id = self.db.add_mcp_server(
             name, description, command, args, env,
             transport=transport, url=url, headers=headers,
@@ -47,7 +82,17 @@ class MCPExpertsMixin:
         return self.db.get_mcp_servers()
 
     def update_mcp_server(self, server_id: int, **kwargs) -> None:
-        """Update an MCP server's configuration."""
+        """Update an MCP server's configuration.
+
+        Raises:
+            PolicyError: In ``--multi-user``, the server is a stdio one (its
+                command must not be editable by a visitor either).
+        """
+        if self.multi_user:
+            server = self.db.get_mcp_server(server_id)
+            if server:
+                check_mcp_transport(
+                    str(kwargs.get("transport") or server.get("transport") or ""))
         self.db.update_mcp_server(server_id, **kwargs)
         self._notify()
 
@@ -81,6 +126,9 @@ class MCPExpertsMixin:
         server = self.db.get_mcp_server(server_id)
         if not server:
             return {"success": False, "error": "Server not found"}
+        refusal = await self._mcp_server_refusal(server)
+        if refusal:
+            return {"success": False, "error": refusal}
 
         provider = self._create_mcp_provider(server)
 
@@ -114,6 +162,11 @@ class MCPExpertsMixin:
         """Connect to an MCP server and register it as a tool provider."""
         server = self.db.get_mcp_server(server_id)
         if not server or not server["enabled"]:
+            return False
+        refusal = await self._mcp_server_refusal(server)
+        if refusal:
+            logger.warning("MCP server %r not connected: %s",
+                           server["name"], refusal)
             return False
 
         provider = self._create_mcp_provider(server)
