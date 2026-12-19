@@ -12,6 +12,7 @@ import time
 import httpx
 
 from ..http_fetch import FetchError, require_public_host
+from .constants import MCP_RECONNECT_INTERVAL_SECONDS
 from ..models import Message, MessageRole
 from ..multi_user_policy import (
     MCP_TRANSPORT_STDIO, STDIO_MCP_REFUSED, check_mcp_transport,
@@ -27,7 +28,14 @@ class MCPExpertsMixin:
     """MCP server management, expert definitions and expert consultation.
 
     Expects the host class to provide: db, discussion, tool_registry,
-    multi_user, _mcp_providers, _notify(), emit().
+    multi_user, _mcp_providers, _mcp_errors, _mcp_failed_at, _mcp_stale,
+    _mcp_connect_lock, _notify(), emit().
+
+    Registered servers are connected lazily by
+    :meth:`_ensure_mcp_servers_connected`, which every path that needs MCP
+    tools awaits first (starting a discussion, an AI turn, listing tools,
+    listing or consulting experts). Before it existed nothing connected a
+    server outside Test, so experts were always "unavailable".
     """
 
     async def _mcp_server_refusal(self, server: dict) -> str:
@@ -77,10 +85,6 @@ class MCPExpertsMixin:
         self._notify()
         return self.db.get_mcp_server(server_id)
 
-    def get_mcp_servers(self) -> list[dict]:
-        """Return all registered MCP servers."""
-        return self.db.get_mcp_servers()
-
     def update_mcp_server(self, server_id: int, **kwargs) -> None:
         """Update an MCP server's configuration.
 
@@ -94,15 +98,79 @@ class MCPExpertsMixin:
                 check_mcp_transport(
                     str(kwargs.get("transport") or server.get("transport") or ""))
         self.db.update_mcp_server(server_id, **kwargs)
+        # Sync (the desktop bridge calls it off the event loop), so the live
+        # connection is dropped by the next _ensure_mcp_servers_connected,
+        # which reconnects with the new settings at once if still enabled.
+        self._mcp_stale.add(server_id)
+        self._mcp_failed_at.pop(server_id, None)
         self._notify()
 
     async def delete_mcp_server(self, server_id: int) -> None:
         """Delete an MCP server, closing any active connection."""
-        if server_id in self._mcp_providers:
-            await self._mcp_providers[server_id].close()
-            del self._mcp_providers[server_id]
+        await self._disconnect_mcp_server(server_id)
         self.db.delete_mcp_server(server_id)
         self._notify()
+
+    def get_mcp_servers(self) -> list[dict]:
+        """Return all registered MCP servers with their connection state.
+
+        Each row gains ``connected`` (bool) and ``connection_error`` (the
+        last failure's user-facing reason, "" when none).
+        """
+        return self._mcp_servers_with_state()
+
+    def _mcp_servers_with_state(self) -> list[dict]:
+        """``get_mcp_servers`` for ``get_state`` (not a second API call)."""
+        return [self._with_connection_state(s) for s in self.db.get_mcp_servers()]
+
+    def _with_connection_state(self, server: dict) -> dict:
+        """Return *server* plus ``connected`` and ``connection_error``."""
+        sid = server["id"]
+        return {**server,
+                "connected": sid in self._mcp_providers,
+                "connection_error": self._mcp_errors.get(sid, "")}
+
+    async def _disconnect_mcp_server(self, server_id: int) -> None:
+        """Close *server_id*'s connection and drop its tools from the registry."""
+        provider = self._mcp_providers.pop(server_id, None)
+        if provider is None:
+            return
+        self.tool_registry.unregister_provider(provider.name)
+        try:
+            await provider.close()
+        except Exception:
+            logger.warning("Error closing MCP server %r", provider.name,
+                           exc_info=True)
+
+    async def _ensure_mcp_servers_connected(self) -> None:
+        """Connect every enabled MCP server that is not connected yet.
+
+        Drops connections whose server was edited since (``_mcp_stale``) or
+        has been disabled, and skips a server that failed less than
+        ``MCP_RECONNECT_INTERVAL_SECONDS`` ago. Cheap when all is connected:
+        one SELECT and a dict lookup per server. A failure is logged and kept
+        in ``connection_error`` for the MCP panel; it never raises.
+        """
+        async with self._mcp_connect_lock:
+            enabled = {s["id"] for s in self.db.get_mcp_servers(enabled_only=True)}
+            for sid in list(self._mcp_providers):
+                if sid in self._mcp_stale or sid not in enabled:
+                    await self._disconnect_mcp_server(sid)
+            self._mcp_stale.clear()
+            now = time.monotonic()
+            changed = False
+            for sid in sorted(enabled - set(self._mcp_providers)):
+                failed_at = self._mcp_failed_at.get(sid)
+                if (failed_at is not None
+                        and now - failed_at < MCP_RECONNECT_INTERVAL_SECONDS):
+                    continue
+                if await self.connect_mcp_server(sid):
+                    self._mcp_failed_at.pop(sid, None)
+                else:
+                    self._mcp_failed_at[sid] = now
+                changed = True
+            if changed:
+                self._notify()
 
     @staticmethod
     def _create_mcp_provider(server: dict):
@@ -141,6 +209,9 @@ class MCPExpertsMixin:
                         else "Failed to connect"}
             tools = await provider.list_tools()
             tool_info = [{"name": t.name, "description": t.description} for t in tools]
+            # It works now: let the next _ensure_mcp_servers_connected retry
+            # at once rather than wait out an earlier failure.
+            self._mcp_failed_at.pop(server_id, None)
             return {"success": True, "tools": tool_info}
         except (OSError, RuntimeError, httpx.HTTPError) as e:
             # Expected faults (timeout, dropped pipe, JSON-RPC error); a bare
@@ -159,20 +230,37 @@ class MCPExpertsMixin:
             await provider.close()
 
     async def connect_mcp_server(self, server_id: int) -> bool:
-        """Connect to an MCP server and register it as a tool provider."""
+        """Connect to an MCP server and register it as a tool provider.
+
+        Already connected is success, without a second launch. A failure's
+        reason is kept in ``_mcp_errors`` for the MCP panel.
+
+        Returns:
+            True when the server is connected and its tools registered.
+        """
         server = self.db.get_mcp_server(server_id)
         if not server or not server["enabled"]:
             return False
+        if server_id in self._mcp_providers:
+            return True
         refusal = await self._mcp_server_refusal(server)
         if refusal:
             logger.warning("MCP server %r not connected: %s",
                            server["name"], refusal)
+            self._mcp_errors[server_id] = refusal
             return False
 
         provider = self._create_mcp_provider(server)
 
         if not await provider.connect():
+            reason = getattr(provider, "last_error", "") or ""
+            logger.warning("MCP server %r failed to connect: %s",
+                           server["name"], reason or "no reason given")
+            self._mcp_errors[server_id] = (
+                f"Failed to connect: {reason}" if reason else "Failed to connect")
+            await provider.close()
             return False
+        self._mcp_errors.pop(server_id, None)
         self._mcp_providers[server_id] = provider
         self.tool_registry.register_provider(provider)
         return True
@@ -202,6 +290,7 @@ class MCPExpertsMixin:
 
     async def _handle_list_experts(self, args: dict, context: ToolContext) -> ToolResult:
         """Tool handler: list available specialist experts."""
+        await self._ensure_mcp_servers_connected()
         entities = self.db.get_entities()
         experts = [e for e in entities if e.get("entity_type") == "expert"]
         if not experts:
@@ -219,6 +308,7 @@ class MCPExpertsMixin:
 
     async def _handle_consult_expert(self, args: dict, context: ToolContext) -> ToolResult:
         """Tool handler: consult a specialist expert via its MCP server."""
+        await self._ensure_mcp_servers_connected()
         expert_name = args.get("expert_name", "")
         query = args.get("query", "")
 
