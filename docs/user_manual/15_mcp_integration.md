@@ -18,8 +18,8 @@ For MCP servers that run as local processes:
 |-------|-------------|---------|
 | **Name** | A friendly name | "File System Tools" |
 | **Description** | What this server provides | "Access to local file system" |
-| **Command** | The executable to run | `npx`, `python`, `node` |
-| **Arguments** | Command arguments (comma-separated) | `-y, @modelcontextprotocol/server-filesystem, /path` |
+| **Command** | The executable to run | `npx`, `python`, `uvx` |
+| **Arguments (comma-separated)** | Command arguments | `-y, @modelcontextprotocol/server-filesystem, /path` |
 | **Environment Variables** | KEY=VALUE pairs (one per line) | `HOME=/Users/me` |
 
 #### HTTP Transport (Remote Server)
@@ -30,17 +30,23 @@ For MCP servers accessible over the network:
 |-------|-------------|---------|
 | **Name** | A friendly name | "Remote Research Tools" |
 | **Description** | What this server provides | "Academic paper search" |
-| **Server URL** | The HTTP endpoint | `https://mcp.example.com/sse` |
+| **Server URL** | The HTTP endpoint (Streamable HTTP) | `https://mcp.example.com/mcp` |
 | **HTTP Headers** | KEY=VALUE pairs (one per line) | `Authorization=Bearer token123` |
+
+Each server in the list has **Test**, **Enable**/**Disable**, **Edit** and **Delete** buttons. **Test** connects to the server and lists the tools it offers.
+
+> **Current limitation:** registering an MCP server stores its configuration and lets you test it, but Consensus does not yet connect registered servers while a discussion runs. Their tools therefore do not appear in the Profiles tool list, and an expert backed by one reports that its server is "not available" (see below).
 
 ### MCP Configuration Files
 
-MCP servers can also be loaded from configuration files. Consensus checks these locations:
+MCP servers can also be loaded from a configuration file at startup. Consensus checks these locations in order and uses **only the first file it finds**:
 
-1. Path specified in `CONSENSUS_MCP_CONFIG` environment variable
+1. Path specified in the `CONSENSUS_MCP_CONFIG` environment variable
 2. `./mcp_servers.json` in the current directory
-3. `~/.consensus/` directory
-4. Platform data directory
+3. `~/.consensus/mcp_servers.json`, then `~/.consensus/mcp_servers.toml`
+4. `mcp_servers.json`, then `mcp_servers.toml`, in the platform data directory
+
+A JSON file holds `{"mcp_servers": [ ... ]}`; a TOML file uses `[[mcp_servers]]` tables. Each entry needs a `name` and either a `command` (stdio, with optional `args` and `env`) or a `url` (HTTP, with optional `headers`); `description` and `enabled` are optional. Servers not yet in the database are added, and changed ones are updated.
 
 ### Expert Entities
 
@@ -48,13 +54,11 @@ Expert entities are a special integration of MCP. An expert is an AI entity back
 
 **Creating an expert is not yet possible through the UI.** The entity Type dropdown offers only Human and AI, and no screen currently calls the expert-definition API. The capability is fully implemented server-side — an expert is an entity linked to one tool on a registered MCP server via `save_expert_definition(entity_id, mcp_server_id, tool_name, …)`, exposed on both the desktop bridge and the REST API — but for now you must call it directly rather than clicking through the app.
 
-Once an expert exists, everything else works normally: it appears in discussion state, and both AI participants and humans can consult it.
-
-During discussions, experts can be consulted in two ways:
-- AI participants can invoke experts through tool calls
+Once an expert exists, it appears in discussion state and can be consulted in two ways:
+- AI participants can call `list_available_experts` to see which experts exist (each marked *ready* or *unavailable*) and `consult_expert` to ask one
 - Human users can click the **"Consult Expert"** button in the chat
 
-Experts process queries using their MCP tools and return a response, then step back from the discussion.
+A consultation sends the query to the expert's MCP tool; a successful answer is added to the discussion as the expert's message. Because registered MCP servers are not yet connected at run time (see the limitation above), consultations currently end with "MCP server for '<expert>' is not available".
 
 ## Consensus as MCP Server
 
@@ -64,6 +68,8 @@ The `consensus-mcp` entry point exposes Consensus as an MCP server over stdio, a
 consensus-mcp
 ```
 
+It uses the same database as the desktop app and single-user web mode (the platform data directory), and registers its own agent entity, **"Claude Code Agent"**, whose memories it stores.
+
 ### Available Tools
 
 **Read-only tools:**
@@ -72,12 +78,12 @@ consensus-mcp
 |------|-------------|
 | `list_discussions` | List discussions, optionally filtered by status |
 | `read_discussion` | Get a full discussion transcript with messages and storyboard |
-| `list_entities` | List all saved entity profiles |
-| `list_documents` | List all documents in the library |
-| `read_document` | Read a document's full text or a specific section |
+| `list_entities` | List saved entity profiles, optionally filtered by type |
+| `list_documents` | List all documents in the library, with each one's extraction fidelity and notes |
+| `read_document` | Read a document's full text or a specific section (prefixed with a warning if the extraction was degraded) |
 | `search_discussions` | Semantic search across all past discussion messages |
-| `search_memories` | Search an entity's persistent memories |
-| `search_documents` | Semantic search over all documents |
+| `search_memories` | Search an entity's persistent memories (default: the agent's own) |
+| `search_documents` | Semantic search over all documents (hits from a degraded extraction are tagged) |
 | `query_knowledge_graph` | Search or traverse the knowledge graph |
 
 **Write tools:**
@@ -88,6 +94,29 @@ consensus-mcp
 | `delete_memory` | Delete a memory (own memories only) |
 | `assert_knowledge` | Add a knowledge graph triple |
 | `run_discussion` | Run a full automated discussion and return the conclusion |
+
+The search tools need the embedding service configured in the Memory tab (see [Chapter 10](10_institutional_memory.md)); the list and read tools work without it.
+
+### Arguments and Errors
+
+- **Arguments are checked** against each tool's input schema before the tool runs: a missing required argument or a value of the wrong type is rejected with a message naming it. Numbers sent as strings (`"5"`) are accepted, and an explicit `null` for an optional argument counts as "not given".
+- **A tool that fails returns an error result** (`isError: true`, text starting `Error:`) rather than a protocol error, so the calling agent sees what went wrong. Unexpected failures name only the kind of error, never internal details such as file paths. An unknown tool name or malformed parameters are JSON-RPC errors.
+
+### `run_discussion`
+
+`run_discussion` takes a `topic` and optionally `entity_ids` (AI entities; if omitted, up to three are picked automatically), `moderator_id`, `max_rounds` (default 3) and `cost_limit` in USD (default 1.00). It runs the AI turns (for at most 10 minutes), concludes the discussion, and returns JSON with:
+
+| Field | Meaning |
+|-------|---------|
+| `discussion_id`, `topic`, `participants` | What was run |
+| `conclusion` | The moderator's final synthesis (empty if none was produced) |
+| `conclusion_error` | Why the conclusion failed, if it did |
+| `error` | Why the run stopped early (a failed turn, a timeout, …), if it did |
+| `turn_errors` | Turns that failed and were skipped, as `"<name>: <error>"` |
+| `stop_reason` | `max_rounds`, `cost_limit` or `method_complete` when the run ended normally |
+| `total_messages`, `total_cost`, `rounds_completed` | Run statistics |
+
+Check `error`, `turn_errors` and `conclusion_error` before relying on `conclusion`: the discussion is concluded even when the run stopped early.
 
 ### Using with Claude Code
 

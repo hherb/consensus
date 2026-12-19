@@ -20,17 +20,23 @@ uv pip install -e .
 python -m consensus            # desktop mode (default)
 python -m consensus --web      # web server mode (single-user)
 python -m consensus --web --multi-user  # multi-user mode (public deployment)
-python -m consensus --web --port 8080 --debug
+python -m consensus --web --port 8080
+python -m consensus --debug    # --debug is passed to pywebview (desktop mode only)
 
-# CLI entry point
-consensus                      # via pyproject.toml [project.scripts]
+# CLI entry points (pyproject.toml [project.scripts])
+consensus                      # same as python -m consensus
+consensus-mcp                  # Consensus as an MCP server (stdio)
+
+# Evaluation framework (single-user web mode also serves it at /eval/)
+python -m consensus.evaluation run|score|list
 ```
 
 Tests live in `tests/` (see HANDOVER.md for the current count — it is recorded
 in one place on purpose, because copies of the figure go stale). `pytest`,
 `pytest-asyncio` and `ruff` are in the `dev` dependency group, which `uv run`
 syncs automatically. `tests/test_lint.py` fails on any `ruff --select F`
-finding in `consensus/` (issue #86). There is no CI pipeline or formatter.
+finding in `consensus/` (issue #86). There is no CI test pipeline or formatter;
+the repo-local `/finalcheck` skill (`.claude/skills/`) is the pre-merge pass.
 
 ## Architecture
 
@@ -85,6 +91,14 @@ ConsensusApp (app.py) — orchestrator, state management, event emitter
 - `tools_image/` — Image tool provider package (`constants`, `storage` (files, resize, ingestion), `fetch` (URL fetch via `http_fetch`, guarded on every redirect hop), `vision` (`is_vision_capable`, multimodal blocks — raster types only, vision LLM call), `schemas`, `handlers`, `provider`)
 - `http_fetch.py` — `fetch_capped()`: the one URL-fetch policy (retry with backoff on transient faults incl. DNS failures, 408/425/429 and 5xx other than 501/505; other non-2xx permanent; `Retry-After` honoured up to `FETCH_MAX_RETRY_AFTER`; optional total `deadline`; streaming size cap; per-hop `guard`) used by document and image ingestion and `fetch_webpage`; `require_public_host()` is the SSRF guard all three pass, in every mode (#98), and returns the addresses it checked; `redact_url()` strips query/userinfo for logs (#88, #89)
 - `http_pinning.py` — `pinned_transport()`: a guarded fetch connects only to the addresses the guard checked, so DNS rebinding cannot reach an internal host; TLS still verifies the name; skipped when an env/system proxy is set for any scheme (#102)
+- `tools.py` — tool framework: `ToolProvider` ABC, `PythonToolProvider`, `ToolRegistry` (access control: private/shared/moderator-only), the tool execution loop's timeouts (`SELF_TIMED_TOOL_NAMES` for tools that budget themselves, e.g. `doc_add`); `tools_builtin.py` — web search (Brave, DuckDuckGo fallback) and `fetch_webpage`
+- `ai_response.py` — pure parsing of OpenAI-compatible responses; raises `AIResponseFormatError` at the parse site so a gateway's HTTP-200 HTML body is reported as a provider fault, not our bug (#74)
+- `structured_input.py` — builds `current_input_spec`, the schema-driven form a human gets in a structured phase (#57)
+- `evidence.py` — evidence-tracked phases (#28): classifies each turn as grounded (cited) or reasoning-based in code, annotates, never blocks
+- `token_utils.py` — chars/4 token estimation for context budgeting
+- `mcp_config.py` (MCP server definitions from JSON/TOML) and `mcp_http_client.py` (MCP Streamable HTTP transport)
+- `frozen.py` — PyInstaller bundle helpers; `worker_command()` launches the sandbox worker (`python -P sandbox_worker.py`, or the bundled `consensus-worker`)
+- `evaluation/` — evaluation framework (cases, conditions, runner, LLM-judge scorer, report) with its own `EvalDatabase`; CLI `python -m consensus.evaluation`, UI at `/eval/` in single-user web mode only (never mounted in `--multi-user`)
 - `tools_ask_user.py` — Interactive user-input tool: AI pauses mid-turn, frontend shows input bubble, user response fed back via `asyncio.Future`
 - `tools_python/` — Sandboxed Python code execution tool provider package (`constants`, `schemas`, `execution`, `install`, `provider`): `execute_python` runs code in a subprocess with AST pre-analysis, restricted builtins/imports, resource limits (dynamic: 70% of free RAM, 70% of CPU cores), and optional macOS `sandbox-exec`. `install_python_package` lets participants request PyPI package installation with user approval via the ask_user event pattern. Allowed modules include stdlib (math, json, re, etc.) plus scientific/ML libraries (numpy, scipy, pandas, torch, hypercomplex, etc.)
 - `sandbox_worker.py` — Standalone subprocess entry point for sandboxed code execution. Applies `RLIMIT_AS`/`RLIMIT_CPU`, restricts builtins, whitelists imports, sandboxes `open()` to a temp directory, patches `io.open`/`io.FileIO`, captures stdout/stderr + last expression value (REPL-like), outputs JSON results
@@ -93,7 +107,7 @@ ConsensusApp (app.py) — orchestrator, state management, event emitter
 - `methods/` — Discussion method subpackage: `base.py` (`DiscussionMethod` ABC; re-exports `phase_types`), `phase_types.py` (`Phase`, `ProcessedResponse`, `OutputToolSpec`, `LINEAR_NEXT`), `phase_handler.py` (`PhaseHandler` ABC), `parsing.py` (shared parsing utilities), `recommender.py` (`MethodRecommender` — LLM-based method classification engine), 18 method classes including `triage.py` (Guided Triage meta-method), `nominal_group.py` (Nominal Group Technique), `decision_matrix.py` (Weighted Decision Matrix / MCDA), `double_crux.py` (Double Crux disagreement resolution) and `tree_of_thoughts.py` (Tree of Thoughts iterative parallel exploration), `phases/` subpackage with 68 composable handler implementations + 15 helper modules
 - `db/` — Database subpackage with domain-specific mixins: `providers.py`, `entities.py`, `discussions.py`, `messages.py`, `prompts.py`, `tools.py`, `mcp.py`, `memory.py`, `documents.py`
 
-**Database schema (SQLite, 15+ tables + auth):** `providers`, `entities` (types: human/ai/expert), `prompts`, `discussions` (includes `default_context_strategy`, `default_context_window_size`), `discussion_members` (includes `context_strategy`, `context_window_size` for per-entity context loading), `messages` (includes `cost` column), `storyboard_entries`, `model_pricing`, `mcp_servers`, `expert_definitions`, `tool_providers`, `entity_tools`, `discussion_tool_overrides`, `documents` (includes `summary_status`, `fidelity`, `parse_notes`), `document_chunks`, `document_chunk_embeddings`, `discussion_documents`, `images`, `discussion_images`, `message_images`. Auth tables (in separate `auth.db` for multi-user): `users`, `auth_tokens`, `user_oauth_identities`, `oauth_states`. Seeded with default moderator/participant prompt templates on first run.
+**Database schema (SQLite, 25+ tables + auth):** `providers`, `entities` (types: human/ai/expert), `prompts`, `discussions` (includes `default_context_strategy`, `default_context_window_size`), `discussion_members` (includes `context_strategy`, `context_window_size` for per-entity context loading), `messages` (includes `cost` column), `storyboard_entries`, `model_pricing`, `mcp_servers`, `expert_definitions`, `tool_providers`, `entity_tools`, `discussion_tool_overrides`, `documents` (includes `summary_status`, `fidelity`, `parse_notes`), `document_chunks`, `document_chunk_embeddings`, `discussion_documents`, `images`, `discussion_images`, `message_images`, institutional memory (`entity_memories`, `entity_memory_embeddings`, `message_embeddings`, `kg_nodes`, `kg_edges`, `kg_node_embeddings`, `memory_config`). The evaluation framework keeps its own tables (`cases`, `conditions`, `eval_runs`, `eval_run_scores`, …) in `EvalDatabase`. Auth tables (in separate `auth.db` for multi-user): `users`, `auth_tokens`, `user_oauth_identities`, `oauth_states`. Seeded with default moderator/participant prompt templates on first run.
 
 **Migrations:** Numbered SQL files in `consensus/migrations/` (e.g. `007_images.sql`) are auto-discovered and applied by `migrator.py`. The migrator uses regex `^(\d{3})_.*\.sql$` to find files, tracks applied versions in a `migrations` table, and applies each migration exactly once in version order. New migrations only need to be added as files — no registration required.
 

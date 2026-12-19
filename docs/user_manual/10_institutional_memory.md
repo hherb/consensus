@@ -10,7 +10,7 @@ The memory system has three components:
 2. **Discussion Search** — Semantic search across all past discussion messages
 3. **Knowledge Graph** — Structured triples (subject → relation → object) for factual knowledge
 
-All three require an **embedding service** to be configured.
+All three rely on an **embedding service** for their semantic search (looking up a knowledge-graph node's direct neighbours by exact name is the one operation that does not).
 
 ## Configuring the Embedding Service
 
@@ -18,18 +18,24 @@ Navigate to the **Memory** tab in the setup interface.
 
 | Field | Description | Default |
 |-------|-------------|---------|
-| **Embedding Endpoint URL** | The API endpoint for generating embeddings | `http://localhost:11434` |
+| **Embedding Endpoint** | The base URL of the embedding service | `http://localhost:11434` |
 | **Embedding Model** | The model name to use | `nomic-embed-text-v2-moe:latest` |
 
-The default configuration works with a local [Ollama](https://ollama.ai) instance. Install Ollama, then pull the embedding model:
+Click **Save** to store the settings. The default configuration works with a local [Ollama](https://ollama.com) instance. Install Ollama, then pull the embedding model:
 
 ```bash
 ollama pull nomic-embed-text-v2-moe
 ```
 
-Click **"Test Connection"** to verify the embedding service is working. If the test fails, check that Ollama (or your chosen embedding service) is running and the model is available.
+Click **"Test Connection"** to verify the embedding service is working. On success it reports `Connected. Embedding dim: <N>`. If the test fails, check that Ollama is running and the model is available.
 
-Any OpenAI-compatible embedding endpoint will work — you can use OpenAI's API, a local server, or any other compatible service.
+The embedding client speaks **Ollama's embeddings API** (`POST <endpoint>/api/embeddings`), so the endpoint must be an Ollama server or another service that implements that API. An OpenAI-style `/v1/embeddings` endpoint is not supported.
+
+### When the Embedding Service Is Unavailable
+
+Discussions continue without memory; the memory tools return an error the AI participant can read and report. The message names the endpoint (with any credentials in the URL removed) and the kind of failure, but not the raw error text — for example `Cannot connect to embedding service at http://localhost:11434 (ConnectError)` or `Embedding request to http://localhost:11434 failed (HTTPStatusError, HTTP 404)`. Timeouts and server errors are retried with backoff before the tool gives up.
+
+If the memory tools could not be loaded at all (a broken installation), the Memory tab says **"Memory tools failed to load; see the application log for the cause."** instead of showing the settings, and the Profiles tab shows a matching notice above the tool list.
 
 ## Personal Memories
 
@@ -52,7 +58,7 @@ In a later discussion, the same entity can recall this memory by searching for "
 
 The `discussion_search` tool allows AI participants to search semantically across all past discussion messages. This is different from personal memories — it searches the actual conversation content from all discussions.
 
-Results include the matching passage, the discussion topic, and context around the match. An optional topic filter narrows results to discussions about a specific subject.
+Results include the discussion topic and the start of each matching message (up to 300 characters). An optional topic filter narrows results to discussions whose topic contains the given text.
 
 ## Knowledge Graph
 
@@ -61,8 +67,8 @@ The knowledge graph stores structured relationships between concepts:
 - **Assert** — Add a triple: subject → relation → object (with optional evidence)
   - Example: "gene therapy" → "shows promise for" → "sickle cell disease" (evidence: "2024 Vertex trial results")
 - **Query** — Two modes:
-  - **Search** — Semantic search over subjects and objects
-  - **Neighbors** — Given an exact node, return all connected edges
+  - **Search** (default) — Semantic search over subjects and objects
+  - **Neighbors** — Given an exact node name, return all connected edges
 
 Relations are free-text, but common ones include: supports, contradicts, implies, causes, is-a, part-of.
 
@@ -78,4 +84,4 @@ For one-off discussions, memory tools are not necessary.
 
 ## Memory in the UI
 
-The **Memory** tab shows the embedding service configuration. The semantic strategy option in context strategies (see [Chapter 11](11_context_strategies.md)) also shows as disabled when no embedding endpoint is configured, since it depends on the same embedding infrastructure.
+The **Memory** tab shows the embedding service configuration. The semantic strategy option in context strategies (see [Chapter 11](11_context_strategies.md)) also shows as disabled ("Semantic (RAG) — no embeddings") when no embedding endpoint is configured, since it depends on the same embedding infrastructure. Document Q&A and library search (see [Chapter 9](09_documents_and_images.md)) use the same service too.

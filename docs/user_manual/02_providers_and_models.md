@@ -26,10 +26,12 @@ Navigate to the **Providers** tab in the setup interface.
 |-------|-------------|---------|
 | **Name** | A friendly name for this provider | "OpenAI", "Local Ollama" |
 | **Base URL** | The API base URL (without `/chat/completions`) | `https://api.openai.com/v1` |
-| **API Key Variable** | The environment variable name that holds the key | `OPENAI_API_KEY` |
-| **API Key** | The actual API key value | `sk-...` |
+| **API Key Variable Name** | The environment variable name that holds the key | `OPENAI_API_KEY` |
+| **API Key** | The actual API key value (when editing, leave blank to keep the current key) | `sk-...` |
 
 3. Click **Save**
+
+Name and Base URL are required. Each provider in the list shows its key status: **Session key set** (a browser-only key, see below), **Server key configured**, or **Not set**.
 
 ### Common Provider Configurations
 
@@ -57,8 +59,8 @@ Navigate to the **Providers** tab in the setup interface.
 
 How your API key is stored depends on the mode:
 
-- **Desktop mode:** Keys are saved to `~/.consensus/.env` with restricted file permissions (0600). They persist across sessions.
-- **Web mode (BYOK):** Click the **"Set Key"** button next to any provider to enter your key. It is stored in your browser's `sessionStorage` only — it is never sent to the server for storage, and disappears when you close the tab.
+- **API Key field in the provider form (any mode):** The key is saved on the machine running Consensus, in `~/.consensus/.env` (readable by its owner only). It persists across restarts. In web mode that is the *server's* file, so the key is used for everyone who reaches that server.
+- **Web mode (BYOK):** Click the **"Set Key"** button next to any provider to enter your own key. It is stored in your browser's `sessionStorage` only — it is sent along with each request but never stored on the server, and disappears when you close the tab. Open the same dialog again to replace the key or click **Remove Key**. The Set Key button does not appear in desktop mode.
 - **Environment variables:** You can also set keys as environment variables before launching. The variable name you configure in the provider form tells Consensus where to look.
 
 ## Model Discovery
@@ -67,8 +69,12 @@ Once a provider is saved, its models become available when creating AI profiles.
 
 ## Editing and Deleting Providers
 
-- Click on any provider in the list to edit its settings
+- Click **Edit** next to a provider to change its settings
 - Use the **Delete** button to remove a provider (this does not delete entities that reference it — they will simply fail to generate until reassigned)
+
+## MCP Servers
+
+The Providers tab also holds an **MCP Servers** card, where you register external MCP (Model Context Protocol) servers that back expert tools. See [Chapter 15](15_mcp_integration.md).
 
 ## Next Steps
 

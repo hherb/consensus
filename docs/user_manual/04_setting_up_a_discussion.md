@@ -16,9 +16,9 @@ The topic text is shown to all participants and used by the moderator to guide t
 
 ### Adding Participants
 
-The left side of the setup shows your saved profiles. By default, the 6 most recently used profiles appear. Use the search box to find others, or click **"+ Create New Profile"** to make a new one on the spot.
+The **Discussion Participants** card lists your saved profiles. When you have more than 6, only the 6 most recently used appear and a search box lets you find the others. Click **"+ Create New Profile"** to make a new one on the spot.
 
-Click a profile to add it to the **Discussion Roster** on the right.
+Click a profile to add it to the **In This Discussion** list below.
 
 ### Minimum Requirements
 
@@ -26,7 +26,7 @@ A discussion needs:
 - **At least 2 participants** (any combination of human and AI)
 - **Exactly 1 moderator** (assigned from the roster)
 
-The **Start Discussion** button remains disabled until these conditions are met.
+The **Start Discussion** button remains disabled until these conditions are met, and its label tells you what is missing: *Need at least 2 participants*, *Designate a moderator*, or *Enter a topic*.
 
 ### Assigning Roles
 
@@ -34,10 +34,11 @@ Each entity in the roster has controls:
 
 | Control | What it does |
 |---------|-------------|
-| **Set Moderator** | Designates this entity as the discussion moderator |
-| **Set Devil's Advocate** | (AI only) Gives this entity a specialised prompt to challenge assumptions and identify weaknesses |
+| **Set Mod** | Designates this entity as the discussion moderator (marked **MOD**) |
+| **Set DA** / **Unset DA** | (AI only, not the moderator) Makes this entity the devil's advocate (marked **DA**): it gets a specialised prompt to challenge assumptions and identify weaknesses, always speaks last in each round, and has the web, memory and document tools added to its profile. Only one devil's advocate is allowed — setting a new one reverts the previous one |
+| **Court role** | (Court of Law method only, replaces Set DA) Choose Prosecutor, Plaintiff, Defense, or No role — see [Chapter 5](05_discussion_methods.md#court-of-law) |
 | **Remove** | Removes the entity from the roster |
-| **Context Strategy** | Per-entity override for how much history this participant sees (see [Chapter 11](11_context_strategies.md)) |
+| **Context strategy** and **window** | Per-entity override for how much history this participant sees (see [Chapter 11](11_context_strategies.md)) |
 
 ## Discussion Settings
 
@@ -49,7 +50,7 @@ The settings card below the roster controls the discussion parameters:
 
 ### Max Rounds
 
-The maximum number of complete rounds through all participants. Set to **0** for unlimited rounds. The discussion can always be concluded manually regardless of this setting.
+The maximum number of complete rounds through all participants (up to 50). Set to **0** for unlimited rounds. When the limit is reached the discussion concludes automatically; it can always be concluded manually earlier.
 
 ### Budget
 
@@ -61,19 +62,26 @@ Select an analytical framework from the dropdown. Each method structures the dis
 
 When you select a method, a description appears below the dropdown explaining how it works. See [Chapter 5](05_discussion_methods.md) for details on all 18 methods.
 
+**Most structured methods need tool-capable models.** Every method except Open Discussion, Premortem Analysis, Red Team / Blue Team, Guided Triage and Court of Law has phases whose answers must be machine-readable, and Consensus collects those through the model's native tool calling. When you click Start Discussion, Consensus checks every AI member (the moderator included) against the model capability data it downloads from OpenRouter. If a model is known *not* to support tool calls, the discussion does not start and an error names each offending participant and model — assign a tool-capable model or pick another method. Models with no capability data (local models, for example) are allowed through. If that data is still downloading when you click Start (typically just after launch), the check waits up to about 15 seconds for it before deciding.
+
+**Same-model warning.** Delphi Method and Belief State Diffusion assume independent estimators. If all or most of your AI participants use the same model, a ⚠ warning appears under the method description (and again when the discussion starts), because a shared model's apparent convergence is largely the model agreeing with itself. Consider mixing models or providers.
+
 ### Method Recommendation
 
 Not sure which method to use? The **method recommendation panel** helps:
 
-1. Select the type of answer you're looking for (explore perspectives, make a decision, forecast, identify risks, test a hypothesis, resolve a disagreement, or other)
+1. Select the type of answer you're looking for (explore perspectives, make a decision, forecast, identify risks, test a hypothesis, resolve a disagreement, or something else)
 2. Click **"Suggest Method"**
-3. An LLM analyses your topic and answer type, then returns ranked recommendations with confidence scores and reasoning
+3. An LLM analyses your topic and answer type, then returns ranked recommendations with a match percentage and reasoning
+4. Click a recommendation to select that method
+
+If one of your participants' models is known to lack tool support, methods that need it are moved to the bottom of the list and marked *"⚠ Requires tool-capable models — … lacks tool support"*. They are never hidden.
 
 Alternatively, select the **Guided Triage** method — it conducts this analysis interactively as the first phase of the discussion itself.
 
 ### Context Strategy Defaults
 
-Set the default context strategy and window size for all participants. Individual participants can override these in the roster. See [Chapter 11](11_context_strategies.md) for an explanation of each strategy.
+The **Context** dropdown sets the default strategy for all participants — Full history, Sliding window (the default), Summary + recent, Semantic (RAG), or Token-aware (auto) — and **Window** sets how many recent messages are included (3–200, default 20). Semantic is unavailable until an embedding service is configured. Individual participants can override these in the roster. See [Chapter 11](11_context_strategies.md) for an explanation of each strategy.
 
 ## Reference Materials
 
@@ -81,19 +89,21 @@ Set the default context strategy and window size for all participants. Individua
 
 Attach documents that participants can reference during the discussion:
 
-- **Upload File** — Select a PDF, HTML, or text file from your computer
+- **+ Upload File** — Select a PDF, HTML, Markdown, or plain-text file from your computer (up to 50 MB)
 - **Add URL** — Paste a URL to a web page, PDF, or text document
 
-Documents are ingested, chunked, and made searchable. AI participants with document tools enabled can query them during the discussion. See [Chapter 9](09_documents_and_images.md).
+Documents are ingested, chunked, and made searchable. AI participants with document tools enabled can query them during the discussion. If the text could only be partly extracted, or its summary could not be generated, the confirmation and the document's entry say so with a warning. See [Chapter 9](09_documents_and_images.md).
 
 ### Images
 
 Attach images for visual reference:
 
-- **Upload Image** — PNG, JPEG, GIF, WebP, or SVG (max 20 MB)
-- **Add URL** — Paste a URL to an image
+- **+ Upload Image** — PNG, JPEG, GIF, or WebP (max 20 MB)
+- **Add URL** — Paste a URL to an image (SVG is also accepted this way)
 
-Vision-capable AI models (GPT-4o, Claude 3+, Gemini) receive images directly as visual content. Non-vision models can use the image description tool. See [Chapter 9](09_documents_and_images.md).
+Vision-capable AI models (GPT-4o, Claude 3+, Gemini) receive PNG, JPEG, GIF and WebP images directly as visual content; SVG images are stored and shown but never sent to a model as an image. Non-vision models can use the image description tool. See [Chapter 9](09_documents_and_images.md).
+
+**URL limits.** Consensus refuses to fetch any URL whose host resolves to a private or internal address (localhost, your local network, cloud metadata addresses and the like), in every mode, including redirects. Use **Upload** for files that live on such a host.
 
 ## Starting the Discussion
 
