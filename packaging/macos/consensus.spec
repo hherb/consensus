@@ -17,6 +17,7 @@ REPO_ROOT = SPEC_DIR.parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 import consensus  # noqa: E402  (version for the bundle metadata)
+from consensus.sandbox_worker import ALLOWED_MODULES  # noqa: E402
 
 datas = [
     (str(REPO_ROOT / "consensus" / "static"), "consensus/static"),
@@ -47,11 +48,14 @@ app_a = Analysis(
 # The worker imports user-requested modules dynamically; bundle the
 # scientific stack that ships with the app so sandboxed code can use it.
 # PIL needs collect_submodules: its __init__ imports nothing eagerly, so
-# "PIL" alone would leave PIL.Image out of the worker's archive.
+# "PIL" alone would leave PIL.Image out of the worker's archive. The
+# whitelisted stdlib modules are named too: the worker's own imports pull in
+# most of them, not all (v2.0.0 shipped without uuid).
 worker_a = Analysis(
     [str(SPEC_DIR / "launch_worker.py")],
     pathex=[str(REPO_ROOT)],
-    hiddenimports=["numpy"] + collect_submodules("PIL"),
+    hiddenimports=(sorted(ALLOWED_MODULES & sys.stdlib_module_names)
+                   + ["numpy"] + collect_submodules("PIL")),
 )
 
 app_pyz = PYZ(app_a.pure)
