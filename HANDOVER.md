@@ -1,12 +1,10 @@
 # HANDOVER
 
-_Last updated: 2026-12-25. `main` is at **v2.0.0** (released 2026-07-20)
-plus everything merged since (git history; contracts below). The
-2026-12-18 docs refresh (#171), the fixes for the code bugs it found (#172,
-#175, #176) and the docs for those fixes (#177) are merged; #169 is fixed
-(PR #178). The suite is at **4710 passed, 1 skipped** on macOS (4699
-passed, 12 skipped expected on Linux, where the Seatbelt tests are among
-the skips)._
+_Last updated: 2026-12-26. `main` is at **v2.0.0** (released 2026-07-20)
+plus everything merged since (git history; contracts below), up to PR #178
+(#169); #179 is fixed on `fix/sandbox-traceback-paths-179`. The suite is at
+**4723 passed, 1 skipped** on macOS (4712 passed, 12 skipped expected on
+Linux, where the Seatbelt tests are among the skips)._
 
 Briefs the next session on what is open and the conventions to keep;
 per-PR detail lives in git history and `docs/superpowers/`.
@@ -19,8 +17,8 @@ per-PR detail lives in git history and `docs/superpowers/`.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4710 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
-| Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18, after PR #62). Code bugs that audit found are under Open work |
+| Tests | 4723 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
 
@@ -210,7 +208,7 @@ once stored, a document is not cancelled, #162),
 `tests/test_app_characterization.py` (`failed_provider_record`); each new
 branch was mutation-checked.
 
-## Sandbox worker files (#97, #163, #166, #169 — keep this contract)
+## Sandbox worker files (#97, #163, #166, #169, #179 — keep this contract)
 
 The handler's per-run dir is the worker's `TMPDIR`, `MPLCONFIGDIR` and `cwd`
 (its `os.getcwd()` fails in an unreadable dir). The Seatbelt profile names
@@ -245,6 +243,14 @@ the host's `sys.path[0]`, one a frozen worker's bundle lacks, and a
 hand-raised error. A dotted name is not checked. Not covered: an editable
 install made by hand while the app runs — its finder is in neither the
 profile nor the host until a restart.
+**No host path reaches the model by our doing** (#179): `_format_error` drops
+the worker's own frames from the whole exception chain, and
+`sandbox_worker.shorten_paths` cuts every `sys.path` entry from tracebacks,
+captured stderr and a crashed worker's output (repo owner's call: library
+frames stay, shortened). New worker text for the model goes through it; only a
+crashed worker's output is logged, unshortened. It is hygiene, not a barrier:
+user code can still print `numpy.__file__`. Tests:
+`tests/test_tools_python_host_paths.py`.
 Checked on macOS 27 with the scientific stack, torch and a locally built
 frozen worker; `site.getsitepackages()` exists in a PyInstaller 6.22 frozen
 app (probe build); joblib still runs serially (no POSIX semaphores). The
@@ -364,10 +370,6 @@ update every doc naming the old file *and* the content beside the name.
 
 ### Left over from the 2026-12-18 docs audit (no issue filed yet)
 
-The audit's other findings were fixed in #172 (multi-user server keys and
-stdio MCP), #175 (provider edit, Devil's Advocate prompt task, Suggest
-Method, Linux Seatbelt tests) and #176 (MCP servers connect on demand).
-
 - **A user-created prompt never replaces a default** for the same
   role/target/task: `get_prompt_by_task` orders by `is_default DESC`. Possibly
   intended; ask the repo owner.
@@ -399,8 +401,7 @@ Method, Linux Seatbelt tests) and #176 (MCP servers connect on demand).
 - Packaging: `make_icns.sh` needs Pillow on system python3; icons blur at
   16–32 px.
 - No JS test harness: UI-only behaviour (Attach-evidence button, SSE reopen,
-  the #96 tool-load notice, the #81 Documents-panel warnings) is verified by
-  reading only.
+  the #96 and #81 notices) is verified by reading only.
 
 ### Open GitHub issues
 

@@ -112,7 +112,7 @@ Execute Python code in a secure, sandboxed subprocess. Designed for calculations
 The result contains these parts, in this order, each only when it has content (or `(no output)` if none do):
 
 1. **`[description]`** — the `description` argument, if given
-2. **Error** — full traceback if the code raises (including `SystemExit`; output printed before it is kept)
+2. **Error** — traceback if the code raises (including `SystemExit`; output printed before it is kept), without the runner's own frames and with library paths shortened (`numpy/linalg/_linalg.py`), so it does not show where things are installed on the host
 3. **Output** — anything written to stdout via `print()`
 4. **Result** — the `repr()` of the last expression value (REPL-like behavior, similar to a Jupyter cell)
 5. **Warnings** — anything written to stderr, shown only when there is no error

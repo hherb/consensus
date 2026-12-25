@@ -262,6 +262,45 @@ def _extract_last_expr(code: str) -> tuple[Union[str, CodeType], Optional[str]]:
     return compile(tree, "<sandbox>", "exec"), capture_var
 
 
+def shorten_paths(text: str) -> str:
+    """Cut the host's install directories out of *text* (issue #179).
+
+    ``<venv>/lib/python3.12/site-packages/numpy/x.py`` becomes
+    ``numpy/x.py``: enough to debug with, without the account name an
+    install directory often holds.
+
+    Args:
+        text: A traceback, a warning, or a crashed worker's stderr.
+
+    Returns:
+        *text* with every ``sys.path`` entry, and this script's own
+        directory, removed from the front of the paths in it.
+    """
+    # shortcut: a package an editable install maps from outside sys.path keeps
+    # its full path; add the finder's MAPPING if a whitelisted one ever is.
+    entries = {p.rstrip(os.sep) for p in sys.path if os.path.isabs(p)}
+    entries.add(os.path.dirname(os.path.abspath(__file__)))
+    # Longest first: site-packages lies inside the stdlib directory. The root
+    # directory is "" here and must not match.
+    for entry in sorted(filter(None, entries), key=len, reverse=True):
+        text = text.replace(entry + os.sep, "")
+    return text
+
+
+def _format_error() -> str:
+    """Format the exception being handled without this worker's own frames."""
+    top = traceback.TracebackException(*sys.exc_info(), compact=True)
+    # Not __file__: a frozen worker's frames are named by a relative path.
+    own_file = _format_error.__code__.co_filename
+    # A loop, not recursion: user code decides how long the chain is.
+    pending = [top]
+    while pending:
+        exc = pending.pop()
+        exc.stack[:] = [f for f in exc.stack if f.filename != own_file]
+        pending += filter(None, (exc.__cause__, exc.__context__, *(exc.exceptions or ())))
+    return shorten_paths("".join(top.format()))
+
+
 def execute_code(code: str) -> dict[str, Any]:
     """Execute Python code in a restricted environment.
 
@@ -330,12 +369,12 @@ def execute_code(code: str) -> dict[str, Any]:
         except BaseException:
             # BaseException so SystemExit/KeyboardInterrupt raised by user code
             # still produce a JSON result instead of losing captured output.
-            result["error"] = traceback.format_exc()
+            result["error"] = _format_error()
         finally:
             sys.stdout = old_stdout
             sys.stderr = old_stderr
             result["stdout"] = captured_stdout.getvalue()
-            result["stderr"] = captured_stderr.getvalue()
+            result["stderr"] = shorten_paths(captured_stderr.getvalue())
 
     finally:
         # Restore io module to prevent leaking sandbox restrictions.  The

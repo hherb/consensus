@@ -17,6 +17,7 @@ from typing import Iterable, Optional
 
 from ..error_text import public_error
 from ..frozen import is_frozen, worker_command
+from ..sandbox_worker import shorten_paths
 from ..tools import ToolContext, ToolResult
 from .constants import (
     BLOCKED_ATTRS, BLOCKED_BUILTINS, BLOCKED_MODULES, FALLBACK_CPU_LIMIT_SECONDS,
@@ -444,7 +445,8 @@ async def execute_python_handler(
                 )
             elif process.returncode == -24 or "SIGXCPU" in error_msg:
                 error_msg = "Code execution exceeded the CPU time limit."
-            return ToolResult(content=f"Execution error: {error_msg}", is_error=True)
+            return ToolResult(content=f"Execution error: {shorten_paths(error_msg)}",
+                              is_error=True)
 
         # Parse JSON result from worker
         try:
@@ -452,14 +454,14 @@ async def execute_python_handler(
         except json.JSONDecodeError:
             # Worker produced non-JSON output (crash or unexpected behavior)
             logger.warning(
-                "Sandbox worker returned non-JSON output (exit code %s)",
-                process.returncode,
+                "Sandbox worker returned non-JSON output (exit code %s): %s",
+                process.returncode, stderr_str[:WORKER_DIAGNOSTIC_MAX_CHARS],
             )
             return ToolResult(
                 content=(
                     "Execution error: unexpected worker output\n"
-                    f"{stdout_str[:WORKER_DIAGNOSTIC_MAX_CHARS]}\n"
-                    f"{stderr_str[:WORKER_DIAGNOSTIC_MAX_CHARS]}"
+                    f"{shorten_paths(stdout_str)[:WORKER_DIAGNOSTIC_MAX_CHARS]}\n"
+                    f"{shorten_paths(stderr_str)[:WORKER_DIAGNOSTIC_MAX_CHARS]}"
                 ).rstrip(),
                 is_error=True,
             )
