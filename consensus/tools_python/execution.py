@@ -1,4 +1,4 @@
-"""``execute_python``: AST pre-analysis, sandboxed worker launch, result formatting."""
+"""``execute_python``: AST pre-analysis, the Seatbelt profile, sandboxed worker launch."""
 
 import ast
 import asyncio
@@ -20,10 +20,11 @@ from ..frozen import is_frozen, worker_command
 from ..tools import ToolContext, ToolResult
 from .constants import (
     BLOCKED_ATTRS, BLOCKED_BUILTINS, BLOCKED_MODULES, FALLBACK_CPU_LIMIT_SECONDS,
-    MIN_WALL_TIMEOUT_SECONDS, PYTHON_MAX_OUTPUT, SEATBELT_PRIVATE_ROOTS,
+    MIN_WALL_TIMEOUT_SECONDS, SEATBELT_PRIVATE_ROOTS,
     SEATBELT_UNSAFE_PATH_CHARS, WALL_TIMEOUT_MULTIPLIER,
     WORKER_DIAGNOSTIC_MAX_CHARS,
 )
+from .result import format_result
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,30 @@ def worker_read_paths() -> list[str]:
         logger.warning("Sandbox profile will not re-allow reads under %r: it "
                        "covers the home directory or a user-data root", path)
     return sorted(real - broad)
+
+
+def hidden_path_entries() -> list[str]:
+    """Return the ``sys.path`` entries the worker searches but may not read.
+
+    The worker's path is the parent's ``sys.path[1:]`` (see
+    ``worker_read_paths``). The profile hides an entry under a
+    ``SEATBELT_PRIVATE_ROOTS`` root that no re-allowed directory holds: the
+    launch directory when it is on ``PYTHONPATH``, or an entry that is or
+    contains ``$HOME``. A module there fails to import in the worker with a
+    plain ``ModuleNotFoundError`` (``result.blocked_import``, issue #169).
+
+    Returns:
+        The entries, as ``sys.path`` spells them.
+    """
+    readable = worker_read_paths()
+
+    def inside(path: str, roots: Iterable[str]) -> bool:
+        """Return True if *path* is one of *roots* or lies under one."""
+        return any(_is_same_or_ancestor(root, path) for root in roots)
+
+    return [entry for entry in sys.path[1:]
+            if entry and inside(os.path.realpath(entry), SEATBELT_PRIVATE_ROOTS)
+            and not inside(os.path.realpath(entry), readable)]
 
 
 def pth_paths(site_dir: str) -> list[str]:
@@ -440,60 +465,10 @@ async def execute_python_handler(
             )
 
         # Format output
-        return _format_result(result_data, description)
+        return format_result(result_data, description,
+                             hidden_dirs=hidden_path_entries if sandbox_cmd else None)
 
     finally:
         # Covers timeout and cancellation alike: never leave the worker running.
         await kill_if_running(process)
         shutil.rmtree(sandbox_dir, ignore_errors=True)
-
-
-def _format_result(result_data: dict, description: str) -> ToolResult:
-    """Format worker output into a ToolResult.
-
-    Args:
-        result_data: Parsed JSON from the sandbox worker.
-        description: Optional description of what the code does.
-
-    Returns:
-        Formatted ToolResult.
-    """
-    parts: list[str] = []
-
-    # Add description if provided
-    if description:
-        parts.append(f"[{description}]")
-
-    # Check for execution errors
-    error = result_data.get("error")
-    if error:
-        parts.append(f"Error:\n{error}")
-
-    # Add stdout output
-    stdout = result_data.get("stdout", "")
-    if stdout:
-        parts.append(f"Output:\n{stdout}")
-
-    # Add last expression value
-    last_expr = result_data.get("last_expr")
-    if last_expr is not None:
-        parts.append(f"Result: {last_expr}")
-
-    # Add stderr if present (warnings, etc.)
-    stderr = result_data.get("stderr", "")
-    if stderr and not error:
-        parts.append(f"Warnings:\n{stderr}")
-
-    content = "\n\n".join(parts) if parts else "(no output)"
-
-    # Truncate if too long
-    if len(content) > PYTHON_MAX_OUTPUT:
-        content = content[:PYTHON_MAX_OUTPUT] + f"\n\n[Output truncated at {PYTHON_MAX_OUTPUT} characters]"
-
-    is_error = bool(error)
-    metadata = {}
-    if description:
-        metadata["description"] = description
-
-    return ToolResult(content=content, is_error=is_error, metadata=metadata)
-

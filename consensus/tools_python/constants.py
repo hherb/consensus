@@ -29,6 +29,10 @@ SEATBELT_PRIVATE_ROOTS: tuple[str, ...] = (
 )
 # Characters that would end or escape a string in a Seatbelt profile.
 SEATBELT_UNSAFE_PATH_CHARS = frozenset('"\\')
+# The last line of a worker traceback for a failed import of a top-level
+# module; group 1 is its name (issue #169).
+MISSING_MODULE_RE = re.compile(
+    r"^ModuleNotFoundError: No module named '([^'.]+)'\s*\Z", re.MULTILINE)
 # Regex for valid PyPI package names (PEP 508)
 PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")
 

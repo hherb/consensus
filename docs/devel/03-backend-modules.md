@@ -82,7 +82,7 @@ matching `*_available` flag `False`. `get_state()["tool_load_failures"]`
 lists those labels and the Profiles tab shows them, so a broken install is
 reported rather than crashing startup or silently dropping tools. The
 pricing cache refreshes in a background thread when stale; lookups never
-download inline (see `HANDOVER.md`, "Pricing downloads").
+download inline (see [contracts.md](contracts.md), "Pricing downloads").
 
 **Update callback:** `set_update_callback(callback)` registers a function
 that receives the full state dict whenever something changes. The desktop
