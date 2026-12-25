@@ -718,7 +718,7 @@ these tools, allowing them to manage their own timeout internally.
 ## Sandboxed Python Code Execution
 
 Defined in the `tools_python/` package (`constants`, `schemas`, `execution`,
-`install`, `provider`) and `sandbox_worker.py`. Created via
+`result`, `install`, `provider`) and `sandbox_worker.py`. Created via
 `create_python_provider(app)` and registered in
 `ConsensusApp._init_python_tools()`. No optional dependencies required — uses
 only Python stdlib.
@@ -755,7 +755,7 @@ ConsensusApp._init_python_tools()
 | **5. File I/O sandbox** | `_make_sandboxed_open()` restricts `open()` to temp dir; `io.open`/`io.FileIO` patched | No filesystem access outside the per-execution temp directory |
 | **6. Resource limits** | `RLIMIT_AS` (memory) and `RLIMIT_CPU` (CPU time) via `resource.setrlimit()` | Dynamic: 70% of free RAM, 70% of CPU cores × 30s base. Floors: 256 MB, 10s |
 | **7. Wall-clock timeout** | `asyncio.wait_for()` with `CPU_limit × 1.5` (min 30s) | Kills runaway processes even if RLIMIT_CPU isn't reached |
-| **8. macOS sandbox-exec** | Optional Seatbelt profile denying network; writes allowed only under the per-run sandbox dir (the worker's `TMPDIR`, `MPLCONFIGDIR` and cwd, named in the profile by its resolved `/private/var/...` path, #97); no file reads or listings under `SEATBELT_PRIVATE_ROOTS` (`/Users`, `/Volumes`, the temp roots, and Homebrew's `/opt/homebrew/var` and `/usr/local/var`, #166) except `worker_read_paths()` (interpreter prefixes, `sys.path[1:]`, editable-install and `.pth` paths — so a package installed since startup imports —, a frozen bundle's `Contents`; never the parent's cwd or `sys.path[0]`, nor an entry that is or contains `$HOME` or a root) and the run dir, re-allowed with `file-read-data` because a later `file-read*` does not override that deny; `stat` allowed everywhere (#163). A run dir the profile cannot quote refuses the run | OS-level enforcement on macOS; graceful fallback on other platforms. Contract detail: HANDOVER.md, "Sandbox worker files" |
+| **8. macOS sandbox-exec** | Optional Seatbelt profile denying network; writes allowed only under the per-run sandbox dir (the worker's `TMPDIR`, `MPLCONFIGDIR` and cwd, named in the profile by its resolved `/private/var/...` path, #97); no file reads or listings under `SEATBELT_PRIVATE_ROOTS` (`/Users`, `/Volumes`, the temp roots, and Homebrew's `/opt/homebrew/var` and `/usr/local/var`, #166) except `worker_read_paths()` (interpreter prefixes, `sys.path[1:]`, editable-install and `.pth` paths — so a package installed since startup imports —, a frozen bundle's `Contents`; never the parent's cwd or `sys.path[0]`, nor an entry that is or contains `$HOME` or a root) and the run dir, re-allowed with `file-read-data` because a later `file-read*` does not override that deny; `stat` allowed everywhere (#163). A run dir the profile cannot quote refuses the run. An import the profile blocks ends in `ModuleNotFoundError`; when the host finds that module, `result.blocked_import` adds a note that it is a sandbox fault, not a missing package, and logs where the module is (#169) | OS-level enforcement on macOS; graceful fallback on other platforms. Contract detail: HANDOVER.md, "Sandbox worker files" |
 
 ### Tools
 

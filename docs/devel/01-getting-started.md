@@ -159,7 +159,7 @@ consensus/
   tools_memory/            Institutional memory tool provider package (constants,
                            embedding, schemas, handlers, handlers_kg, provider)
   tools_python/            Sandboxed Python execution package (constants, schemas,
-                           execution, install, provider)
+                           execution, result, install, provider)
   sandbox_worker.py        Subprocess entry point for sandboxed code (stdlib only)
   frozen.py                PyInstaller helpers (is_frozen, worker_command)
   mcp_client.py            MCPToolProvider — JSON-RPC 2.0 over stdio to MCP servers

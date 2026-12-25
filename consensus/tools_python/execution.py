@@ -20,10 +20,11 @@ from ..frozen import is_frozen, worker_command
 from ..tools import ToolContext, ToolResult
 from .constants import (
     BLOCKED_ATTRS, BLOCKED_BUILTINS, BLOCKED_MODULES, FALLBACK_CPU_LIMIT_SECONDS,
-    MIN_WALL_TIMEOUT_SECONDS, PYTHON_MAX_OUTPUT, SEATBELT_PRIVATE_ROOTS,
+    MIN_WALL_TIMEOUT_SECONDS, SEATBELT_PRIVATE_ROOTS,
     SEATBELT_UNSAFE_PATH_CHARS, WALL_TIMEOUT_MULTIPLIER,
     WORKER_DIAGNOSTIC_MAX_CHARS,
 )
+from .result import format_result
 
 logger = logging.getLogger(__name__)
 
@@ -440,60 +441,9 @@ async def execute_python_handler(
             )
 
         # Format output
-        return _format_result(result_data, description)
+        return format_result(result_data, description, sandboxed=bool(sandbox_cmd))
 
     finally:
         # Covers timeout and cancellation alike: never leave the worker running.
         await kill_if_running(process)
         shutil.rmtree(sandbox_dir, ignore_errors=True)
-
-
-def _format_result(result_data: dict, description: str) -> ToolResult:
-    """Format worker output into a ToolResult.
-
-    Args:
-        result_data: Parsed JSON from the sandbox worker.
-        description: Optional description of what the code does.
-
-    Returns:
-        Formatted ToolResult.
-    """
-    parts: list[str] = []
-
-    # Add description if provided
-    if description:
-        parts.append(f"[{description}]")
-
-    # Check for execution errors
-    error = result_data.get("error")
-    if error:
-        parts.append(f"Error:\n{error}")
-
-    # Add stdout output
-    stdout = result_data.get("stdout", "")
-    if stdout:
-        parts.append(f"Output:\n{stdout}")
-
-    # Add last expression value
-    last_expr = result_data.get("last_expr")
-    if last_expr is not None:
-        parts.append(f"Result: {last_expr}")
-
-    # Add stderr if present (warnings, etc.)
-    stderr = result_data.get("stderr", "")
-    if stderr and not error:
-        parts.append(f"Warnings:\n{stderr}")
-
-    content = "\n\n".join(parts) if parts else "(no output)"
-
-    # Truncate if too long
-    if len(content) > PYTHON_MAX_OUTPUT:
-        content = content[:PYTHON_MAX_OUTPUT] + f"\n\n[Output truncated at {PYTHON_MAX_OUTPUT} characters]"
-
-    is_error = bool(error)
-    metadata = {}
-    if description:
-        metadata["description"] = description
-
-    return ToolResult(content=content, is_error=is_error, metadata=metadata)
-

@@ -20,7 +20,7 @@ from consensus import tools_python
 EXPECTED_PUBLIC_API = {"create_python_provider"}
 
 # Leaf-first; each must import on its own (a cycle would fail only at runtime).
-SUBMODULES = ["constants", "schemas", "execution", "install", "provider"]
+SUBMODULES = ["constants", "schemas", "result", "execution", "install", "provider"]
 
 PACKAGE_ROOT = Path(tools_python.__file__).parent
 
@@ -89,6 +89,6 @@ def test_no_submodule_imports_the_package_facade():
 
 def test_moved_code_logs_under_the_old_logger_name():
     """Child loggers propagate, so ``caplog`` on ``consensus.tools_python`` still works."""
-    for name in ("execution", "install"):
+    for name in ("execution", "result", "install"):
         module = __import__(f"consensus.tools_python.{name}", fromlist=["logger"])
         assert module.logger.name == f"consensus.tools_python.{name}"

@@ -15,9 +15,10 @@ Also provides an install_python_package tool that lets participants
 request library installation with user approval.
 
 The package is split by concern (issue #61): ``constants``, ``schemas``,
-``execution`` (``execute_python``), ``install`` (``install_python_package``)
-and ``provider``. Production code imports only the name below; tests import
-private helpers from their submodule.
+``execution`` (``execute_python``), ``result`` (worker output to
+``ToolResult``), ``install`` (``install_python_package``) and ``provider``.
+Production code imports only the name below; tests import private helpers
+from their submodule.
 """
 
 from .provider import create_python_provider
