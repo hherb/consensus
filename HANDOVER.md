@@ -1,11 +1,12 @@
 # HANDOVER
 
-_Last updated: 2026-12-20. `main` is at **v2.0.0** (released 2026-07-20)
+_Last updated: 2026-12-25. `main` is at **v2.0.0** (released 2026-07-20)
 plus everything merged since (git history; contracts below). The
-2026-12-18 docs refresh (#171) and the fixes for the code bugs it found
-(#172, #175, #176) are merged; this branch updates the docs that described
-those bugs. The suite is at **4683 passed, 11 skipped** on Linux; the
-Seatbelt tests that need macOS are among the skips._
+2026-12-18 docs refresh (#171), the fixes for the code bugs it found (#172,
+#175, #176) and the docs for those fixes (#177) are merged; this branch
+closes #169. The suite is at **4704 passed, 1 skipped** on macOS (4693
+passed, 12 skipped expected on Linux, where the Seatbelt tests are among
+the skips)._
 
 Briefs the next session on what is open and the conventions to keep;
 per-PR detail lives in git history and `docs/superpowers/`.
@@ -18,7 +19,7 @@ per-PR detail lives in git history and `docs/superpowers/`.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4683 passed, 11 skipped on Linux (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4704 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18, after PR #62). Code bugs that audit found are under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -209,7 +210,7 @@ once stored, a document is not cancelled, #162),
 `tests/test_app_characterization.py` (`failed_provider_record`); each new
 branch was mutation-checked.
 
-## Sandbox worker files (#97, #163, #166 — keep this contract)
+## Sandbox worker files (#97, #163, #166, #169 — keep this contract)
 
 The handler's per-run dir is the worker's `TMPDIR`, `MPLCONFIGDIR` and `cwd`
 (its `os.getcwd()` fails in an unreadable dir). The Seatbelt profile names
@@ -232,11 +233,20 @@ from an uninstalled checkout too, and `-P` keeps the package dir off its
 `.env`), and so does any entry that is or contains `$HOME` or a root (logged).
 A run dir the profile cannot quote refuses the run; a worker the profile
 blocks returns a worded error and logs the traceback (it holds host paths).
-A blocked import inside user code still reads as `ModuleNotFoundError` (#169).
+A blocked import inside user code ends in `ModuleNotFoundError` (the import
+system reads an unlistable directory as empty), so under the profile
+`result.format_result` asks the host: when `result.blocked_import` finds the
+top-level module there, the result gains a "not a missing package" note and
+the log an ERROR with the module's location (a host path, so log only, #169).
+A dotted name is not checked (`find_spec` would import its parent into the
+server). Not covered: an editable install made by hand while the app runs —
+its finder is in neither the profile nor the host until a restart.
 Checked on macOS 27 with the scientific stack, torch and a locally built
-frozen worker; joblib still runs serially (no POSIX semaphores). Tests:
-`tests/test_tools_python_seatbelt.py` (real `sandbox-exec`, skipped off
-macOS; each wiring mutation-checked, the #166 ones too).
+frozen worker; `site.getsitepackages()` exists in a PyInstaller 6.22 frozen
+app (probe build); joblib still runs serially (no POSIX semaphores). Tests:
+`tests/test_tools_python_seatbelt.py`, `tests/test_tools_python_blocked_import.py`
+(real `sandbox-exec`, skipped off macOS; each wiring mutation-checked, the
+#166 and #169 ones too).
 
 ## Speaking rotation after start (#104 — keep this contract)
 
@@ -298,51 +308,12 @@ announced and saved the switch.) Tests:
 `tests/test_method_state_save_failure.py` (mutation-checked for every site
 but the retry's blocked re-pause, whose record is JSON-safe).
 
-## Tool packages that fail to load (#96 — keep this contract)
+## Authentication, web server, tool loading, pricing
 
-`ConsensusApp` sets `memory_available`, `documents_available`,
-`images_available` and `python_tools_available` in its `_init_*_tools`;
-`get_state()["tool_load_failures"]` lists the labels of those that are
-`False`, and `static/profiles.js` `_toolLoadNotice()` renders it above the
-profile tool list (their tools are otherwise just absent). A new tool
-package adds its flag to that tuple. All four `_init_*_tools` go through
-`_load_tool_package`, which catches `Exception` from import and construction
-only, so a faulty package is listed rather than crashing startup. The DB
-record comes before registration and is not caught (#102), so a DB fault
-propagates rather than leaving live tools behind a "failed to load" flag.
-Document tools import `tools_memory`, so a broken memory package lists both.
-Tests: `tests/test_app_characterization.py` (`tool_package` / `tool_load` /
-`tool_provider`).
-
-## Pricing downloads (#115, #118 — keep this contract)
-
-`PricingCache` lookups (`calculate_cost_with_refresh`, `has_input_modality`,
-`get_context_length`, `supports_tools`) are reached from the event loop.
-`SessionManager` also builds a `ConsensusApp`, with an empty pricing table,
-inside a request handler for every new `--multi-user` visitor. So **no lookup
-downloads inline.** Startup with a stale cache or one with no capability data
-(empty, or from before migration 014), and a lookup of an unknown model, call
-`refresh_in_background()`, which runs at most one download thread per cache
-(per `ConsensusApp`). The lookup that triggered it returns `None`; later
-lookups see the data. A model counts as tried only once a download starts for
-it. `refresh()` goes through `http_fetch.fetch_capped` (retry/backoff) inside
-`asyncio.run` in that thread; it returns `False` on a fetch failure, an
-unreadable or empty catalogue, or a DB failure; malformed entries are skipped.
-
-**The tool-capability gate waits for the download in flight** (#118):
-`ConsensusApp.start_discussion` (**async**; desktop wraps it in
-`_run_async`) and `recommend_method` first `await
-pricing.wait_for_refresh()` (at most `CAPABILITY_WAIT_SECONDS`, 15 s),
-for starts the gate applies to (`method_needs_tools`) plus Triage. An
-unknown model in a populated cache still passes on its first setup. Tests:
-`tests/test_pricing_background.py`, `_capability_wait.py` (**join the
-download thread before closing the DB** — otherwise it segfaults).
-
-## Authentication and web server
-
-The `auth/` and `server/` contracts live in
+The `auth/` and `server/` contracts, tool packages that fail to load (#96)
+and pricing downloads (#115, #118) live in
 [`docs/devel/contracts.md`](docs/devel/contracts.md); read it before
-touching either package.
+touching `auth/`, `server/`, `ConsensusApp._init_*_tools` or `pricing.py`.
 
 ## Open work
 

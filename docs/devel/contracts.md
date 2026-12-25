@@ -1,9 +1,10 @@
-# Contracts to keep: authentication and web server
+# Contracts to keep: authentication, web server, tool loading, pricing
 
-Moved verbatim from `HANDOVER.md` (2026-11-25) to keep the handover short.
-Each rule was found by a characterization net during the #61 split or in
-the follow-up issues named; keep them when touching `consensus/auth/` or
-`consensus/server/`.
+Moved verbatim from `HANDOVER.md` (2026-11-25; the last two sections on
+2026-12-25) to keep the handover short. Each rule was found by a
+characterization net during the #61 split or in the follow-up issues named;
+keep them when touching `consensus/auth/`, `consensus/server/`,
+`ConsensusApp._init_*_tools` or `consensus/pricing.py`.
 
 ## Authentication (`auth/`, #61 slice 15 — keep these contracts)
 
@@ -161,3 +162,43 @@ middleware through aiohttp's `TestClient` (sessions and SSE in
   `tests/test_server_facade.py` pins `__all__`, the one consumer
   (`__main__.py`) and every route → handler. **A new route goes in
   `app_factory.py` and that table; a new dispatch entry in `DISPATCH`.**
+
+## Tool packages that fail to load (#96 — keep this contract)
+
+`ConsensusApp` sets `memory_available`, `documents_available`,
+`images_available` and `python_tools_available` in its `_init_*_tools`;
+`get_state()["tool_load_failures"]` lists the labels of those that are
+`False`, and `static/profiles.js` `_toolLoadNotice()` renders it above the
+profile tool list (their tools are otherwise just absent). A new tool
+package adds its flag to that tuple. All four `_init_*_tools` go through
+`_load_tool_package`, which catches `Exception` from import and construction
+only, so a faulty package is listed rather than crashing startup. The DB
+record comes before registration and is not caught (#102), so a DB fault
+propagates rather than leaving live tools behind a "failed to load" flag.
+Document tools import `tools_memory`, so a broken memory package lists both.
+Tests: `tests/test_app_characterization.py` (`tool_package` / `tool_load` /
+`tool_provider`).
+
+## Pricing downloads (#115, #118 — keep this contract)
+
+`PricingCache` lookups (`calculate_cost_with_refresh`, `has_input_modality`,
+`get_context_length`, `supports_tools`) are reached from the event loop.
+`SessionManager` also builds a `ConsensusApp`, with an empty pricing table,
+inside a request handler for every new `--multi-user` visitor. So **no lookup
+downloads inline.** Startup with a stale cache or one with no capability data
+(empty, or from before migration 014), and a lookup of an unknown model, call
+`refresh_in_background()`, which runs at most one download thread per cache
+(per `ConsensusApp`). The lookup that triggered it returns `None`; later
+lookups see the data. A model counts as tried only once a download starts for
+it. `refresh()` goes through `http_fetch.fetch_capped` (retry/backoff) inside
+`asyncio.run` in that thread; it returns `False` on a fetch failure, an
+unreadable or empty catalogue, or a DB failure; malformed entries are skipped.
+
+**The tool-capability gate waits for the download in flight** (#118):
+`ConsensusApp.start_discussion` (**async**; desktop wraps it in
+`_run_async`) and `recommend_method` first `await
+pricing.wait_for_refresh()` (at most `CAPABILITY_WAIT_SECONDS`, 15 s),
+for starts the gate applies to (`method_needs_tools`) plus Triage. An
+unknown model in a populated cache still passes on its first setup. Tests:
+`tests/test_pricing_background.py`, `_capability_wait.py` (**join the
+download thread before closing the DB** — otherwise it segfaults).
