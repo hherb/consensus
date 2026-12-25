@@ -1,4 +1,4 @@
-"""``execute_python``: AST pre-analysis, sandboxed worker launch, result formatting."""
+"""``execute_python``: AST pre-analysis, the Seatbelt profile, sandboxed worker launch."""
 
 import ast
 import asyncio
@@ -155,6 +155,30 @@ def worker_read_paths() -> list[str]:
         logger.warning("Sandbox profile will not re-allow reads under %r: it "
                        "covers the home directory or a user-data root", path)
     return sorted(real - broad)
+
+
+def hidden_path_entries() -> list[str]:
+    """Return the ``sys.path`` entries the worker searches but may not read.
+
+    The worker's path is the parent's ``sys.path[1:]`` (see
+    ``worker_read_paths``). The profile hides an entry under a
+    ``SEATBELT_PRIVATE_ROOTS`` root that no re-allowed directory holds: the
+    launch directory when it is on ``PYTHONPATH``, or an entry that is or
+    contains ``$HOME``. A module there fails to import in the worker with a
+    plain ``ModuleNotFoundError`` (``result.blocked_import``, issue #169).
+
+    Returns:
+        The entries, as ``sys.path`` spells them.
+    """
+    readable = worker_read_paths()
+
+    def inside(path: str, roots: Iterable[str]) -> bool:
+        """Return True if *path* is one of *roots* or lies under one."""
+        return any(_is_same_or_ancestor(root, path) for root in roots)
+
+    return [entry for entry in sys.path[1:]
+            if entry and inside(os.path.realpath(entry), SEATBELT_PRIVATE_ROOTS)
+            and not inside(os.path.realpath(entry), readable)]
 
 
 def pth_paths(site_dir: str) -> list[str]:
@@ -441,7 +465,8 @@ async def execute_python_handler(
             )
 
         # Format output
-        return format_result(result_data, description, sandboxed=bool(sandbox_cmd))
+        return format_result(result_data, description,
+                             hidden_dirs=hidden_path_entries if sandbox_cmd else None)
 
     finally:
         # Covers timeout and cancellation alike: never leave the worker running.

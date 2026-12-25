@@ -3,8 +3,8 @@
 _Last updated: 2026-12-25. `main` is at **v2.0.0** (released 2026-07-20)
 plus everything merged since (git history; contracts below). The
 2026-12-18 docs refresh (#171), the fixes for the code bugs it found (#172,
-#175, #176) and the docs for those fixes (#177) are merged; this branch
-closes #169. The suite is at **4704 passed, 1 skipped** on macOS (4693
+#175, #176) and the docs for those fixes (#177) are merged; #169 is fixed
+(PR #178). The suite is at **4710 passed, 1 skipped** on macOS (4699
 passed, 12 skipped expected on Linux, where the Seatbelt tests are among
 the skips)._
 
@@ -19,7 +19,7 @@ per-PR detail lives in git history and `docs/superpowers/`.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4704 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4710 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18, after PR #62). Code bugs that audit found are under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -235,18 +235,25 @@ A run dir the profile cannot quote refuses the run; a worker the profile
 blocks returns a worded error and logs the traceback (it holds host paths).
 A blocked import inside user code ends in `ModuleNotFoundError` (the import
 system reads an unlistable directory as empty), so under the profile
-`result.format_result` asks the host: when `result.blocked_import` finds the
-top-level module there, the result gains a "not a missing package" note and
-the log an ERROR with the module's location (a host path, so log only, #169).
-A dotted name is not checked (`find_spec` would import its parent into the
-server). Not covered: an editable install made by hand while the app runs —
-its finder is in neither the profile nor the host until a restart.
+`result.blocked_import` looks, from the host, for the top-level module in
+`hidden_path_entries()`: the `sys.path[1:]` entries under a root that
+nothing re-allows (the cwd on `PYTHONPATH`, an entry that covers `$HOME`).
+A hit adds a "not a missing package" note to the result and an ERROR with
+the module's location to the log (a host path, so log only, #169). **Search
+only those entries**: "the host finds it" alone also fires for a module on
+the host's `sys.path[0]`, one a frozen worker's bundle lacks, and a
+hand-raised error. A dotted name is not checked. Not covered: an editable
+install made by hand while the app runs — its finder is in neither the
+profile nor the host until a restart.
 Checked on macOS 27 with the scientific stack, torch and a locally built
 frozen worker; `site.getsitepackages()` exists in a PyInstaller 6.22 frozen
-app (probe build); joblib still runs serially (no POSIX semaphores). Tests:
-`tests/test_tools_python_seatbelt.py`, `tests/test_tools_python_blocked_import.py`
-(real `sandbox-exec`, skipped off macOS; each wiring mutation-checked, the
-#166 and #169 ones too).
+app (probe build); joblib still runs serially (no POSIX semaphores). The
+frozen worker has its own archive: `consensus.spec` names every whitelisted
+stdlib module for it (v2.0.0 shipped without `uuid`; fixed from the next
+DMG, checked with a worker-only probe build). Tests:
+`tests/test_tools_python_seatbelt.py` (real `sandbox-exec`, skipped off
+macOS) and `tests/test_tools_python_blocked_import.py` (fake worker, plus
+one real-Seatbelt run); each wiring mutation-checked, #166 and #169 too.
 
 ## Speaking rotation after start (#104 — keep this contract)
 
