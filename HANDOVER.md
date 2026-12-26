@@ -2,9 +2,9 @@
 
 _Last updated: 2026-12-26. `main` is at **v2.0.0** (released 2026-07-20)
 plus everything merged since (git history; contracts below), up to PR #178
-(#169); #179 is fixed on `fix/sandbox-traceback-paths-179`. The suite is at
-**4723 passed, 1 skipped** on macOS (4712 passed, 12 skipped expected on
-Linux, where the Seatbelt tests are among the skips)._
+(#169); #179 is fixed (PR #180). The suite is at **4730 passed, 1 skipped**
+on macOS (4719 passed, 12 skipped expected on Linux, where the Seatbelt
+tests are among the skips)._
 
 Briefs the next session on what is open and the conventions to keep;
 per-PR detail lives in git history and `docs/superpowers/`.
@@ -17,7 +17,7 @@ per-PR detail lives in git history and `docs/superpowers/`.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4723 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4730 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -245,21 +245,21 @@ install made by hand while the app runs — its finder is in neither the
 profile nor the host until a restart.
 **No host path reaches the model by our doing** (#179): `_format_error` drops
 the worker's own frames from the whole exception chain, and
-`sandbox_worker.shorten_paths` cuts every `sys.path` entry from tracebacks,
-captured stderr and a crashed worker's output (repo owner's call: library
-frames stay, shortened). New worker text for the model goes through it; only a
-crashed worker's output is logged, unshortened. It is hygiene, not a barrier:
-user code can still print `numpy.__file__`. Tests:
-`tests/test_tools_python_host_paths.py`.
-Checked on macOS 27 with the scientific stack, torch and a locally built
-frozen worker; `site.getsitepackages()` exists in a PyInstaller 6.22 frozen
-app (probe build); joblib still runs serially (no POSIX semaphores). The
-frozen worker has its own archive: `consensus.spec` names every whitelisted
-stdlib module for it (v2.0.0 shipped without `uuid`; fixed from the next
-DMG, checked with a worker-only probe build). Tests:
+`sandbox_worker.shorten_paths` cuts every `sys.path` entry and interpreter
+prefix from tracebacks, captured stderr and a crashed worker's output (repo
+owner's call: library frames stay, shortened). New worker text for the model
+goes through it; only a crashed worker's output is logged, with full paths.
+It is hygiene, not a barrier: user code can still print `numpy.__file__`.
+Not checked in a frozen build. Tests: `tests/test_tools_python_host_paths.py`.
+The rest was checked on macOS 27 with the scientific stack, torch and a
+locally built frozen worker; `site.getsitepackages()` exists in a PyInstaller
+6.22 frozen app (probe build); joblib still runs serially (no POSIX
+semaphores). The frozen worker has its own archive: `consensus.spec` names
+every whitelisted stdlib module for it (v2.0.0 shipped without `uuid`; fixed
+from the next DMG, checked with a worker-only probe build). Tests:
 `tests/test_tools_python_seatbelt.py` (real `sandbox-exec`, skipped off
-macOS) and `tests/test_tools_python_blocked_import.py` (fake worker, plus
-one real-Seatbelt run); each wiring mutation-checked, #166 and #169 too.
+macOS) and `tests/test_tools_python_blocked_import.py` (fake worker, plus one
+real-Seatbelt run); each wiring mutation-checked, #166 and #169 too.
 
 ## Speaking rotation after start (#104 — keep this contract)
 

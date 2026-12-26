@@ -1,19 +1,21 @@
 """What ``execute_python`` returns does not say where things live on the host (#179).
 
 The worker's own traceback frames are dropped, and library paths are cut to
-the part after their ``sys.path`` entry, in tracebacks, captured warnings and
-the stderr of a crashed worker.
+the part after their ``sys.path`` entry or interpreter prefix, in tracebacks,
+captured warnings and the output of a crashed worker.
 """
 
 import asyncio
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
 from consensus import sandbox_worker
 from consensus.sandbox_worker import execute_code, shorten_paths
 from consensus.tools_python import create_python_provider
+from consensus.tools_python.constants import WORKER_DIAGNOSTIC_MAX_CHARS
 
 from .test_tools_python_failures import CTX, FakeProc, FakeSpawner
 
@@ -75,6 +77,27 @@ def test_a_very_long_exception_chain_still_gives_a_result():
     assert "ValueError: 2999" in execute_code(code)["error"]
 
 
+def test_a_frozen_workers_frames_are_dropped():
+    """PyInstaller names frames by a relative path; ``__file__`` is absolute."""
+    source = Path(WORKER).read_text(encoding="utf-8")
+    worker = {"__name__": "frozen_worker", "__file__": WORKER}
+    exec(compile(source, "consensus/sandbox_worker.py", "exec"), worker)
+    assert "sandbox_worker" not in worker["execute_code"]("import pillow")["error"]
+
+
+def test_code_that_parses_but_does_not_compile_is_a_user_error():
+    error = execute_code("if 1:\n    return\nprint(1)")["error"]
+    assert "SyntaxError: 'return' outside function" in error
+    assert "sandbox_worker" not in error
+
+
+def test_a_result_that_cannot_be_shown_says_so():
+    result = execute_code("print('hi')\n10**5000")
+    assert result["stdout"] == "hi\n"
+    assert "ValueError: Exceeds the limit" in result["error"]
+    assert "last expression" in result["error"]
+
+
 # --- library paths ---
 
 
@@ -94,6 +117,27 @@ def test_the_longest_path_entry_wins(monkeypatch):
     assert shorten_paths(text) == "numpy/x.py json/y.py /etc/passwd ./a"
 
 
+def test_only_whole_paths_are_cut(monkeypatch):
+    monkeypatch.setattr(sys, "path", ["/app"])
+    text = "/srv/app/x.py /app2/x.py http://h/app/x /app.old/x"
+    assert shorten_paths(text) == text
+    assert shorten_paths("'/app' file:///app/x.py (/app/y.py)") == "'' x.py (y.py)"
+
+
+def test_interpreter_prefixes_are_cut(monkeypatch):
+    monkeypatch.setattr(sys, "prefix", "/home/me/venv")
+    assert shorten_paths("/home/me/venv/bin/python: can't open file") == (
+        "bin/python: can't open file")
+    # dyld also tries, and names, each path below this one.
+    assert shorten_paths("'/System/Volumes/Preboot/Cryptexes/OS/home/me/venv/lib/a.dylib'"
+                         ) == "'lib/a.dylib'"
+
+
+def test_a_path_entry_that_is_not_a_string_does_not_lose_the_run(monkeypatch):
+    monkeypatch.setattr(sys, "path", [*sys.path, 1, b"/x", Path("/y")])
+    assert execute_code("print('kept')\n5")["last_expr"] == "5"
+
+
 # --- through the tool ---
 
 
@@ -104,7 +148,7 @@ async def test_the_real_worker_shows_no_host_path():
     assert STDLIB not in content
 
 
-@pytest.mark.parametrize("returncode,stdout", [(1, b""), (0, b"not json")])
+@pytest.mark.parametrize("returncode,stdout", [(1, b""), (0, f"not json {WORKER}".encode())])
 async def test_a_crashed_worker_shows_no_host_path(monkeypatch, caplog, returncode, stdout):
     stderr = f'File "{WORKER}", line 1, in main\nOSError: bad'.encode()
     monkeypatch.setattr(asyncio, "create_subprocess_exec", FakeSpawner(
@@ -113,3 +157,15 @@ async def test_a_crashed_worker_shows_no_host_path(monkeypatch, caplog, returnco
     assert 'File "sandbox_worker.py", line 1, in main\nOSError: bad' in content
     assert os.path.dirname(WORKER) not in content
     assert WORKER in caplog.text, "the log keeps the full path"
+    assert stdout.decode() in caplog.text
+
+
+async def test_a_long_crash_keeps_its_last_line_and_no_cut_path(monkeypatch, caplog):
+    stdout = " " * (WORKER_DIAGNOSTIC_MAX_CHARS - 20) + WORKER
+    stderr = "x" * WORKER_DIAGNOSTIC_MAX_CHARS + "\nOSError: bad"
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", FakeSpawner(
+        FakeProc(returncode=1, stdout=stdout.encode(), stderr=stderr.encode())))
+    content = await _run("1")
+    assert content.endswith("OSError: bad")
+    assert WORKER[:20] not in content
+    assert "OSError: bad" in caplog.text

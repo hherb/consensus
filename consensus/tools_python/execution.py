@@ -384,8 +384,7 @@ async def execute_python_handler(
                 stderr=asyncio.subprocess.PIPE,
                 env=worker_env,
                 # The worker calls os.getcwd(), which fails in a directory the
-                # profile cannot read; it is also the sys.path[0] of a
-                # non-frozen (python -m) worker.
+                # profile cannot read.
                 cwd=sandbox_dir,
             )
         except Exception as e:
@@ -420,14 +419,14 @@ async def execute_python_handler(
             # Worker crashed without producing output
             logger.warning(
                 "Sandbox worker exited with code %s and no output: %s",
-                process.returncode, stderr_str[:WORKER_DIAGNOSTIC_MAX_CHARS],
+                process.returncode, stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:],
             )
             error_msg = stderr_str.strip() or f"Process exited with code {process.returncode}"
             if sandbox_cmd and "Operation not permitted" in error_msg:
                 # The profile stopped the worker loading its own files; the
                 # traceback holds host paths, so it stays in the log (#163).
                 logger.error("Seatbelt profile blocked the sandbox worker: %s",
-                             stderr_str[:WORKER_DIAGNOSTIC_MAX_CHARS])
+                             stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:])
                 error_msg = (
                     "The macOS sandbox stopped the code runner from loading "
                     "its own files. This is a server configuration problem, "
@@ -454,14 +453,15 @@ async def execute_python_handler(
         except json.JSONDecodeError:
             # Worker produced non-JSON output (crash or unexpected behavior)
             logger.warning(
-                "Sandbox worker returned non-JSON output (exit code %s): %s",
-                process.returncode, stderr_str[:WORKER_DIAGNOSTIC_MAX_CHARS],
+                "Sandbox worker returned non-JSON output (exit code %s): %s\n%s",
+                process.returncode, stdout_str[:WORKER_DIAGNOSTIC_MAX_CHARS],
+                stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:],
             )
             return ToolResult(
                 content=(
                     "Execution error: unexpected worker output\n"
                     f"{shorten_paths(stdout_str)[:WORKER_DIAGNOSTIC_MAX_CHARS]}\n"
-                    f"{shorten_paths(stderr_str)[:WORKER_DIAGNOSTIC_MAX_CHARS]}"
+                    f"{shorten_paths(stderr_str)[-WORKER_DIAGNOSTIC_MAX_CHARS:]}"
                 ).rstrip(),
                 is_error=True,
             )

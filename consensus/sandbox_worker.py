@@ -8,7 +8,7 @@ JSON results to stdout.
 Security layers applied:
 1. Resource limits (RLIMIT_AS for memory, RLIMIT_CPU for CPU time)
 2. Restricted builtins (dangerous functions removed)
-3. Whitelisted imports (only safe stdlib modules allowed)
+3. Whitelisted imports (safe stdlib modules and scientific libraries)
 4. Sandboxed file I/O (open() only allows paths inside temp directory)
 """
 
@@ -17,6 +17,7 @@ import io
 import json
 import multiprocessing
 import os
+import re
 import sys
 import tempfile
 import traceback
@@ -270,21 +271,29 @@ def shorten_paths(text: str) -> str:
     install directory often holds.
 
     Args:
-        text: A traceback, a warning, or a crashed worker's stderr.
+        text: A traceback, a warning, or a crashed worker's output.
 
     Returns:
-        *text* with every ``sys.path`` entry, and this script's own
-        directory, removed from the front of the paths in it.
+        *text* with every absolute ``sys.path`` entry, the interpreter's
+        prefixes and this script's own directory removed from the front of
+        the paths in it.
     """
     # shortcut: a package an editable install maps from outside sys.path keeps
     # its full path; add the finder's MAPPING if a whitelisted one ever is.
-    entries = {p.rstrip(os.sep) for p in sys.path if os.path.isabs(p)}
-    entries.add(os.path.dirname(os.path.abspath(__file__)))
-    # Longest first: site-packages lies inside the stdlib directory. The root
-    # directory is "" here and must not match.
-    for entry in sorted(filter(None, entries), key=len, reverse=True):
-        text = text.replace(entry + os.sep, "")
-    return text
+    dirs = (*sys.path, sys.prefix, sys.base_prefix, sys.exec_prefix,
+            sys.base_exec_prefix, os.path.dirname(os.path.abspath(__file__)))
+    # User code can put anything on sys.path; only strings are searched.
+    entries = {d.rstrip(os.sep) for d in dirs if isinstance(d, str) and os.path.isabs(d)}
+    # Longest first: one entry can lie inside another. The root directory is
+    # "" here and must not match.
+    longest_first = sorted(filter(None, entries), key=len, reverse=True)
+    # Whole paths only: /app must not match in /srv/app/x or /app2. An entry
+    # may follow file://, or a directory macOS puts before a resolved path.
+    return re.sub(
+        r"(?<![\w.\-/])(?:file://|/private|/System/Volumes/Preboot/Cryptexes/OS)?"
+        rf"(?:{'|'.join(map(re.escape, longest_first))})"
+        rf"(?:{re.escape(os.sep)}|(?![\w.\-]))",
+        "", text)
 
 
 def _format_error() -> str:
@@ -337,9 +346,6 @@ def execute_code(code: str) -> dict[str, Any]:
         # Prepare execution namespace
         exec_globals: dict[str, Any] = {"__builtins__": safe_builtins}
 
-        # Process last expression for REPL-like behavior
-        compiled_or_code, capture_var = _extract_last_expr(code)
-
         # Redirect stdout/stderr
         old_stdout, old_stderr = sys.stdout, sys.stderr
         captured_stdout = io.StringIO()
@@ -353,6 +359,8 @@ def execute_code(code: str) -> dict[str, Any]:
             os.chdir(sandbox_dir)
 
             try:
+                # Process last expression for REPL-like behavior
+                compiled_or_code, capture_var = _extract_last_expr(code)
                 if isinstance(compiled_or_code, str):
                     exec(compile(compiled_or_code, "<sandbox>", "exec"), exec_globals)
                 else:
@@ -362,7 +370,13 @@ def execute_code(code: str) -> dict[str, Any]:
                 if capture_var and capture_var in exec_globals:
                     value = exec_globals[capture_var]
                     if value is not None:
-                        result["last_expr"] = repr(value)
+                        try:
+                            result["last_expr"] = repr(value)
+                        except Exception as e:
+                            # Only this worker's frame would say so.
+                            e.add_note("The code ran; showing the value of its "
+                                       "last expression failed.")
+                            raise
             finally:
                 os.chdir(old_cwd)
 
