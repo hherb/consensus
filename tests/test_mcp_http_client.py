@@ -6,7 +6,9 @@ import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from consensus.mcp_http_client import MCPHTTPToolProvider
+from consensus.mcp_http_client import (
+    MCPHTTPToolProvider, connection_error_text,
+)
 from consensus.tools import ToolContext
 
 
@@ -144,7 +146,7 @@ async def test_execute_failure_does_not_echo_the_server_url(caplog):
     (401, "HTTP 401"),
     # h11 quotes the offending header, credential included.
     (httpx.LocalProtocolError("Illegal header value b'Bearer s3cret'"),
-     "LocalProtocolError"),
+     "LocalProtocolError (details in the application log)"),
 ])
 @pytest.mark.asyncio
 async def test_connect_failure_reason_carries_no_credential(
@@ -163,6 +165,11 @@ async def test_connect_failure_reason_carries_no_credential(
     assert await provider.connect() is False
     assert provider.last_error == reason
     assert "s3cret" in caplog.text
+
+
+def test_a_dropped_pipe_keeps_its_text():
+    assert connection_error_text(BrokenPipeError(32, "Broken pipe")) == (
+        "[Errno 32] Broken pipe")
 
 
 @pytest.mark.asyncio

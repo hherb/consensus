@@ -47,8 +47,8 @@ DEFAULT_PROVIDERS: tuple[tuple[str, str, str], ...] = (
     ("Zhipu AI (GLM)", "https://open.bigmodel.cn/api/paas/v4", "ZHIPU_API_KEY"),
 )
 
-#: MCP transport that launches a local process.
-MCP_TRANSPORT_STDIO = "stdio"
+#: The one MCP transport that launches no local process.
+MCP_TRANSPORT_HTTP = "http"
 
 SERVER_KEY_WRITE_REFUSED = (
     "On this shared server, API keys are not saved on the server. "
@@ -162,7 +162,8 @@ def check_mcp_transport(transport: str) -> None:
         transport: The server record's transport (``"stdio"`` or ``"http"``).
 
     Raises:
-        PolicyError: *transport* launches a process.
+        PolicyError: *transport* launches a process, as every value but
+            ``"http"`` does (``_create_mcp_provider``).
     """
-    if (transport or MCP_TRANSPORT_STDIO) == MCP_TRANSPORT_STDIO:
+    if transport != MCP_TRANSPORT_HTTP:
         raise PolicyError(STDIO_MCP_REFUSED)

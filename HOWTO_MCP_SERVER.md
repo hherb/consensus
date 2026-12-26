@@ -253,10 +253,11 @@ A call the server rejects is an MCP result with `isError: true` and text
 starting with `Error:`, such as a missing record or an argument that does
 not match the tool's schema (`discussion_id must be an integer`). Numeric
 strings such as `"5"` are accepted where a number is expected. An argument
-the tool does not declare, a `null` id (omit it instead) and a `limit` below 1
-are rejected too. An unknown tool name is a JSON-RPC error. An unexpected
-fault names only the exception class; the full traceback is in the server's
-stderr log.
+the tool does not declare, a `null` id (omit it instead), a `limit` below 1
+and a negative `max_rounds` or `cost_limit` are rejected too. An unknown tool
+name is a JSON-RPC error. An unexpected fault names only the exception class,
+followed by "(details in the application log)": for `consensus-mcp` that is
+its stderr output, which holds the full traceback, not `consensus.log`.
 
 ### Semantic search returns errors
 

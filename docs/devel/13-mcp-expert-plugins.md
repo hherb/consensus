@@ -82,11 +82,12 @@ relaunched every turn; an edit or a successful Test clears the wait.
 `shutdown` use. `get_mcp_servers` rows carry `connected` and
 `connection_error`, which the MCP panel shows.
 
-In `--multi-user` (`app.multi_user`), `_mcp_server_refusal()` refuses a
-stdio server outright (a command this process would run) and runs the
-`require_public_host` SSRF guard on an HTTP server's URL; `add_mcp_server`
-and `update_mcp_server` refuse stdio too (`multi_user_policy`). The HTTP
-check is check-then-connect, so DNS rebinding keeps a small window.
+In `--multi-user` (`app.multi_user`), `_mcp_server_refusal()` refuses every
+transport but `http` outright (any other value launches a local command) and
+runs the `require_public_host` SSRF guard on an HTTP server's URL;
+`add_mcp_server` and `update_mcp_server` refuse the same transports
+(`multi_user_policy`). The HTTP check is check-then-connect, so DNS
+rebinding keeps a small window.
 
 ---
 
@@ -146,13 +147,14 @@ All communication uses newline-delimited JSON over stdin/stdout:
 Both providers log an unexpected failure of `tools/call` and return
 `public_error(f"MCP tool {tool_name} failed", exc)` as an error
 `ToolResult` — the exception class (and HTTP status), never its message,
-which may carry a credentialed URL (#92). A failed connection's reason
+which may carry a credentialed URL (#92). An HTTP server's failed connection
 (`last_error`, shown in the MCP panel) and the expected faults of
 `test_mcp_connection()` go through `mcp_http_client.connection_error_text`:
-an `httpx` error is its HTTP status (`HTTP 401`) or class name, because its
-message may quote the server URL or a header (#160), while a JSON-RPC error
-and a stdio server's missing binary keep their text. Anything else in
-`test_mcp_connection()` goes through `public_error`.
+an `httpx` error is its HTTP status (`HTTP 401`), or its class name and a
+pointer to the log, because its message may quote the server URL or a header
+(#160), while a JSON-RPC error, a timeout and a dropped pipe keep their text.
+A stdio server's `last_error` is the exception's own text, such as the missing
+binary. Anything else in `test_mcp_connection()` goes through `public_error`.
 
 ### Internal mechanics
 

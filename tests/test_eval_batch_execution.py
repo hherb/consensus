@@ -136,6 +136,16 @@ class TestBatchFailures:
         assert eval_db.get_scores(good)
         assert eval_db.get_batch(batch_id)["status"] == "done"
 
+    async def test_a_run_that_cannot_start_stores_why(
+            self, eval_db, monkeypatch):
+        batch_id, (run_id,) = make_batch(eval_db)
+        monkeypatch.setattr(eval_db, "get_condition", lambda cid: None)
+        await execute_batch(eval_db, batch_id)
+        run = eval_db.get_run(run_id)
+        assert run["status"] == "error"
+        assert run["error_text"] == (
+            "EvalRunError: Case or condition not found for run")
+
     async def test_an_exception_without_text_still_names_the_error(
             self, eval_db, monkeypatch):
         """``str(httpx.ConnectTimeout(""))`` is empty; the reason is not."""

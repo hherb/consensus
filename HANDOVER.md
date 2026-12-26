@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-26. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #180 (#179);
-#146 (PR #181) and #160 are fixed on their PRs. The suite is at **4762 passed,
-1 skipped** on macOS (4751 passed, 12 skipped expected on Linux, where the
+#146 (PR #181) and #160 are fixed on their PRs. The suite is at **4769 passed,
+1 skipped** on macOS (4758 passed, 12 skipped expected on Linux, where the
 Seatbelt tests are among the skips)._
 
 What is open and the conventions to keep; per-PR detail is in git history.
@@ -16,7 +16,7 @@ What is open and the conventions to keep; per-PR detail is in git history.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4762 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4769 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -162,11 +162,14 @@ ourselves — shows as `"<summary>: <message>"`. Repo owner's call
   repo owner's call). `recommend_method`, the memory config / connection-test
   routes (web and desktop), and the unexpected-fault branches of the image /
   URL fetch and MCP connection test go through these or `public_error` too; an
-  MCP connection failure goes through `mcp_http_client.connection_error_text`
-  (httpx errors: HTTP status or class; JSON-RPC errors and a missing stdio
-  binary keep their text, #160); `RecommenderError` wraps a cause with
-  `public_error`, and the judge's own reply check is a `JudgeReplyError` (a
-  `PublicMessageError`), so its wording stays.
+  MCP HTTP connection failure goes through
+  `mcp_http_client.connection_error_text` (httpx errors: HTTP status, or class
+  and log pointer; JSON-RPC errors keep their text, #160), a stdio server's
+  `last_error` stays raw (missing binary); `describe_turn_error` names an
+  `httpx.LocalProtocolError` by class, as h11 quotes the API key it rejects;
+  `RecommenderError` wraps a cause with `public_error`, and the judge's own
+  reply check is a `JudgeReplyError` (a `PublicMessageError`), so its wording
+  stays.
 - **A bare class name is followed by `error_text.log_pointer()`** (#160, repo
   owner's call): "details in the application log", or in `--multi-user` "the
   server operator can find details in the log". The mode is the

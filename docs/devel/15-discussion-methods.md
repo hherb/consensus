@@ -379,9 +379,10 @@ participants are already on the roster it then awaits
 `pricing.wait_for_refresh()` and down-ranks (never drops) methods with
 structured phases if a participant's model is known to lack tool support
 (`downrank_incompatible_recommendations`). A failure is returned as
-`{"error": describe_flow_error(e)}` — the exception class, never its
-message, unless it is a `PublicMessageError` (#157). Exposed via the
-`recommend_method` API route and desktop bridge.
+`{"error": describe_flow_error(e)}` — for an internal error the exception
+class and a pointer to the log (#160), never its message, unless it is a
+`PublicMessageError` (#157). Exposed via the `recommend_method` API route and
+desktop bridge.
 
 **Tool-capable models:** a method with structured phases
 (`requires_structured_output()`) needs every AI participant's model to

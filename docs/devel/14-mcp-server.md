@@ -98,9 +98,9 @@ not declare is refused, and every schema says so with
 `additionalProperties: false`. It is lenient where clients are: a numeric
 string (`"5"`) is coerced for an `integer`/`number` argument, and an explicit
 `null` for an optional argument means "not given" — except for an id (a name
-ending in `_id` or `_ids`), where `null` is refused: it used to fall back to
-the agent's own entity, so a `store_memory` with an unfilled id wrote there. A
-mismatch raises `ToolError` naming every bad argument
+ending in `_id` or `_ids`), where `null` is refused: it would silently pick
+the default, so a `store_memory` with an unfilled `entity_id` would write to
+the agent's own entity. A mismatch raises `ToolError` naming every bad argument
 (`discussion_id must be an integer`). A tool definition may use only the
 keywords the validator enforces (`SUPPORTED_KEYWORDS`, pinned by a test). A
 handler raises `ToolError` (`errors.py`) for an expected failure — a value it
@@ -108,12 +108,13 @@ checks and rejects, a missing record (including an unknown node in `neighbors`
 mode), an over-long query, the embedding service down — which becomes
 `Error: <message>`, logged at WARNING without a traceback. Any other exception
 from a handler is a bug: `isError: true` with the text `describe_flow_error()`
-gives it — the exception class alone unless it is a `PublicMessageError`, never
-a message that may hold a file path or credentialed URL (#92, #157) — logged
-with its traceback, for example a document whose `sections_json` cannot be
-parsed. Any other exception during dispatch is logged and answered with
-`-32603` (`_dispatch()`), so a bug in the server cannot stop the loop. The
-codes are named in `constants.py`.
+gives it — the exception class and a pointer to the log (here this server's
+stderr, #160) unless it is a `PublicMessageError`, never a message that may
+hold a file path or credentialed URL (#92, #157) — logged with its traceback,
+for example a document whose `sections_json` cannot be parsed. Any other
+exception during dispatch is logged and answered with `-32603` (`_dispatch()`),
+so a bug in the server cannot stop the loop. The codes are named in
+`constants.py`.
 
 ## Tools
 

@@ -240,9 +240,11 @@ def describe_turn_error(e: Exception) -> str:
     which is where providers put the actionable message ("Insufficient
     balance", "tool_choice ... incompatible", ...) — so for HTTP errors
     the body is parsed (OpenAI-style ``{"error": {"message": ...}}``,
-    with raw-snippet fallback) and prefixed with the status code.  Other
-    exceptions use their message, falling back to the class name when
-    empty (golden rule 6: caught errors must reach the UI).
+    with raw-snippet fallback) and prefixed with the status code.  A
+    ``LocalProtocolError`` is named by class alone: h11 quotes the header
+    it rejects, API key included.  Other exceptions use their message,
+    falling back to the class name when empty (golden rule 6: caught
+    errors must reach the UI).
     """
     if isinstance(e, httpx.HTTPStatusError):
         body = (e.response.text or "").strip()
@@ -258,6 +260,8 @@ def describe_turn_error(e: Exception) -> str:
         prefix = f"HTTP {e.response.status_code}"
         detail = detail[:_ERROR_DETAIL_LENGTH].strip()
         return f"{prefix}: {detail}" if detail else prefix
+    if isinstance(e, httpx.LocalProtocolError):
+        return describe_internal_error(e)
     return str(e).strip() or type(e).__name__
 
 

@@ -15,7 +15,7 @@ from ..http_fetch import FetchError, require_public_host
 from .constants import MCP_RECONNECT_INTERVAL_SECONDS
 from ..models import Message, MessageRole
 from ..multi_user_policy import (
-    MCP_TRANSPORT_STDIO, STDIO_MCP_REFUSED, check_mcp_transport,
+    MCP_TRANSPORT_HTTP, STDIO_MCP_REFUSED, check_mcp_transport,
 )
 from ..tools import ToolContext, ToolResult
 from ..error_text import public_error
@@ -55,8 +55,7 @@ class MCPExpertsMixin:
         """
         if not self.multi_user:
             return ""
-        transport = server.get("transport") or MCP_TRANSPORT_STDIO
-        if transport == MCP_TRANSPORT_STDIO:
+        if server.get("transport") != MCP_TRANSPORT_HTTP:
             return STDIO_MCP_REFUSED
         try:
             await asyncio.to_thread(require_public_host, server.get("url", ""))
@@ -176,8 +175,7 @@ class MCPExpertsMixin:
     @staticmethod
     def _create_mcp_provider(server: dict):
         """Create the appropriate MCP tool provider for a server record."""
-        transport = server.get("transport", "stdio")
-        if transport == "http":
+        if server.get("transport") == MCP_TRANSPORT_HTTP:
             from ..mcp_http_client import MCPHTTPToolProvider
             return MCPHTTPToolProvider(
                 name=server["name"],
@@ -215,8 +213,7 @@ class MCPExpertsMixin:
             self._mcp_failed_at.pop(server_id, None)
             return {"success": True, "tools": tool_info}
         except (OSError, RuntimeError, httpx.HTTPError) as e:
-            # Expected faults (timeout, dropped pipe, JSON-RPC error); a bare
-            # TimeoutError has an empty str(), hence the type-name fallback.
+            # Expected faults (timeout, dropped pipe, JSON-RPC or HTTP error).
             logger.warning("MCP connection test failed for server %r: %r",
                            server["name"], e)
             return {"success": False, "error": connection_error_text(e)}

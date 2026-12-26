@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 import httpx
 
-from consensus.error_text import public_error
+from consensus.error_text import log_pointer, public_error
 from consensus.tools import ToolContext, ToolDefinition, ToolProvider, ToolResult
 
 logger = logging.getLogger(__name__)
@@ -37,15 +37,16 @@ def connection_error_text(exc: Exception) -> str:
 
     httpx quotes the request URL, and h11 a malformed header, in its
     messages; either may hold a credential, so an httpx error is named by
-    its HTTP status or class. A ``RuntimeError`` is worded by this client
-    around the server's own error, and an ``OSError`` names the missing
-    binary of a stdio server, so both keep their text.
+    its HTTP status, or by its class and a pointer to the log. A
+    ``RuntimeError`` is worded by our MCP clients around the server's own
+    error, and an ``OSError`` is a stdio server's dropped pipe or a timeout,
+    so both keep their text.
     """
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code}"
     if isinstance(exc, (OSError, RuntimeError)):
         return str(exc) or type(exc).__name__
-    return type(exc).__name__
+    return f"{type(exc).__name__} ({log_pointer()})"
 
 
 class MCPHTTPToolProvider(ToolProvider):

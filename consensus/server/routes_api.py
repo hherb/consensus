@@ -158,7 +158,8 @@ async def handle_api(request: web.Request) -> web.StreamResponse:
         "update_mcp_server": lambda: partial(app.update_mcp_server,
             data["server_id"],
             **{k: v for k, v in data.items()
-               if k in ("name", "description", "command", "args", "env", "enabled")}),
+               if k in ("name", "description", "command", "args", "env",
+                        "enabled", "transport", "url", "headers")}),
         "delete_mcp_server": lambda: partial(app.delete_mcp_server,
             data["server_id"]),
         "test_mcp_connection": lambda: partial(app.test_mcp_connection,
