@@ -14,7 +14,7 @@ import time
 
 from consensus.app import ConsensusApp
 from consensus.app_discussion_flow.helpers import describe_flow_error
-
+from consensus.error_text import PublicMessageError
 from consensus.evaluation.constants import AUTO_SCORE_FAILED_PREFIX
 from consensus.evaluation.runner_common import (
     MODERATOR_COLOR, MODERATOR_SYSTEM_PROMPT, MODERATOR_TEMPERATURE,
@@ -23,6 +23,10 @@ from consensus.evaluation.runner_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class EvalRunError(PublicMessageError):
+    """A run that cannot start; the message is ours and safe to show."""
 
 
 async def execute_batch(eval_db, batch_id: int, api_key: str = "") -> None:
@@ -92,12 +96,12 @@ async def run_case_condition_db(
     """
     run = eval_db.get_run(run_id)
     if not run:
-        raise ValueError(f"Run {run_id} not found")
+        raise EvalRunError(f"Run {run_id} not found")
 
     case = eval_db.get_case(run["case_id"])
     condition = eval_db.get_condition(run["condition_id"])
     if not case or not condition:
-        raise ValueError("Case or condition not found for run")
+        raise EvalRunError("Case or condition not found for run")
 
     provider_url = run["provider_url"]
     model = run["model"]

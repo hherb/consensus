@@ -138,3 +138,39 @@ async def test_execute_failure_does_not_echo_the_server_url(caplog):
         "MCP tool search failed (HTTPStatusError, HTTP 401)")
     assert "s3cret" in caplog.text
     await provider.close()
+
+
+@pytest.mark.parametrize("failure,reason", [
+    (401, "HTTP 401"),
+    # h11 quotes the offending header, credential included.
+    (httpx.LocalProtocolError("Illegal header value b'Bearer s3cret'"),
+     "LocalProtocolError"),
+])
+@pytest.mark.asyncio
+async def test_connect_failure_reason_carries_no_credential(
+    monkeypatch, caplog, failure, reason,
+):
+    """The reason reaches the MCP panel; url and headers may hold keys (#160)."""
+    def answer(request: httpx.Request) -> httpx.Response:
+        if isinstance(failure, Exception):
+            raise failure
+        return httpx.Response(failure, request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client)
+    provider = MCPHTTPToolProvider(
+        name="test", url="https://mcp.example/mcp?api_key=s3cret")
+    assert await provider.connect() is False
+    assert provider.last_error == reason
+    assert "s3cret" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_connect_failure_keeps_the_servers_own_error(monkeypatch):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={
+            "jsonrpc": "2.0", "id": 1, "error": {"message": "unsupported"}})))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client)
+    provider = MCPHTTPToolProvider(name="test", url="https://mcp.example/mcp")
+    assert await provider.connect() is False
+    assert "unsupported" in provider.last_error

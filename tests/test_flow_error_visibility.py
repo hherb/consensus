@@ -23,6 +23,7 @@ from consensus.app_discussion_flow.helpers import (
     describe_internal_error,
     is_provider_error,
 )
+from consensus.error_text import operator_holds_log
 from consensus.models import MessageRole
 from consensus.pricing import PricingCache
 
@@ -131,7 +132,8 @@ class TestConclusionFailureIsVisible:
 
         result = await conclude_discussion(disc, moderator, tmp_db, pricing)
 
-        assert result["conclusion_error"] == "OperationalError"
+        assert result["conclusion_error"] == (
+            "OperationalError (details in the application log)")
         assert any(m.role == MessageRole.SYSTEM
                    and "OperationalError" in m.content
                    for m in disc.messages)
@@ -236,16 +238,27 @@ class TestDescribeInternalError:
     """A bare KeyError renders as ``'positions'`` — useless on its own."""
 
     def test_names_the_exception_type(self):
-        assert describe_internal_error(KeyError("positions")) == "KeyError"
+        assert describe_internal_error(KeyError("positions")) == (
+            "KeyError (details in the application log)")
 
     def test_empty_message_uses_the_type_alone(self):
-        assert describe_internal_error(RuntimeError()) == "RuntimeError"
+        assert describe_internal_error(RuntimeError()) == (
+            "RuntimeError (details in the application log)")
 
     def test_hides_a_database_path(self):
         """A SQLite message can name a session's DB file (#157)."""
         err = sqlite3.OperationalError(
             "unable to open database file /srv/sessions/abc123.db")
-        assert describe_internal_error(err) == "OperationalError"
+        assert describe_internal_error(err) == (
+            "OperationalError (details in the application log)")
+
+    def test_points_a_multi_user_visitor_to_the_operator(self):
+        token = operator_holds_log.set(True)
+        try:
+            assert describe_internal_error(KeyError("x")) == (
+                "KeyError (the server operator can find details in the log)")
+        finally:
+            operator_holds_log.reset(token)
 
     def test_keeps_a_configuration_message(self):
         """We word it ourselves, and it names the setting to fix."""
@@ -329,7 +342,8 @@ class TestTurnErrorWording:
         assert result["error_kind"] == "internal"
         assert "API error" not in result["content"]
         assert "internal error" in result["content"]
-        assert "(KeyError)" in result["content"]
+        assert ("internal error: KeyError (details in the application log). "
+                in result["content"])
         assert "positions" not in result["content"]
 
     @pytest.mark.asyncio
@@ -370,7 +384,7 @@ class TestTurnErrorWording:
 
         assert result["skipped"] is True
         assert result["error_kind"] == "internal"
-        assert "(OperationalError)" in result["content"]
+        assert "internal error: OperationalError (" in result["content"]
         assert disc.messages[-1].content == result["content"]
 
 
@@ -439,7 +453,7 @@ class TestTurnErrorKindReachesTheCaller:
         Showing it now and losing it silently just moves the silent
         failure one reload later (golden rule 6).
         """
-        from consensus.app_discussion_flow.helpers import UNSAVED_NOTICE_SUFFIX
+        from consensus.app_discussion_flow.helpers import unsaved_notice_suffix
 
         disc = discussion_with_entities
         disc.id = tmp_db.create_discussion(disc.topic, disc.moderator_id)
@@ -452,7 +466,7 @@ class TestTurnErrorKindReachesTheCaller:
         result = await generate_ai_turn(disc, moderator, tmp_db, pricing)
 
         assert result["notice_unsaved"] is True
-        assert UNSAVED_NOTICE_SUFFIX in result["content"]
+        assert unsaved_notice_suffix() in result["content"]
 
     @pytest.mark.asyncio
     async def test_saved_notice_carries_no_unsaved_flag(
@@ -505,7 +519,8 @@ class TestSummaryFailureDetail:
             disc, moderator, tmp_db, pricing, lambda: {})
 
         assert "Summary generation failed" in result["error"]
-        assert result["error"].endswith(": KeyError")
+        assert result["error"].endswith(
+            ": KeyError (details in the application log)")
 
     @pytest.mark.asyncio
     async def test_provider_summary_failure_quotes_the_body(

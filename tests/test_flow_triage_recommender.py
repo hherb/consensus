@@ -143,7 +143,10 @@ class TestTriageRecommenderFailureIsVisible:
                 disc, moderator, tmp_db, pricing,
                 key_resolver=lambda pid, env: "key")
 
-        assert "failed.** RuntimeError" in result["content"]
+        assert ("failed.** RuntimeError (details in the application log)"
+                in result["content"])
+        # An internal fault is not the model's configuration (#160).
+        assert "if the cause is the moderator's model" in result["content"]
         assert "classifier exploded" not in result["content"]
         assert "open_discussion" in result["content"]
 

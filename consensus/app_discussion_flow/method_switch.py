@@ -51,8 +51,8 @@ RECOMMENDER_FAILURE_NOTICE = (
     "\n\n---\n\n**Automatic method recommendation failed.** {detail}\n\n"
     f"`{RECOMMENDER_FALLBACK_METHOD}` is offered as a fallback — this is a "
     "failure, not a recommendation. Please name the method you want in the "
-    "confirmation phase, or fix the moderator's model configuration and "
-    "restart the triage."
+    "confirmation phase; if the cause is the moderator's model "
+    "configuration, you can instead fix it and restart the triage."
 )
 
 #: Recorded when the triage moderator has no AI configuration at all, so

@@ -19,6 +19,7 @@ from ..multi_user_policy import (
 )
 from ..tools import ToolContext, ToolResult
 from ..error_text import public_error
+from ..mcp_http_client import connection_error_text
 
 
 logger = logging.getLogger(__name__)
@@ -216,10 +217,9 @@ class MCPExpertsMixin:
         except (OSError, RuntimeError, httpx.HTTPError) as e:
             # Expected faults (timeout, dropped pipe, JSON-RPC error); a bare
             # TimeoutError has an empty str(), hence the type-name fallback.
-            error = str(e) or type(e).__name__
-            logger.warning("MCP connection test failed for server %r: %s",
-                           server["name"], error)
-            return {"success": False, "error": error}
+            logger.warning("MCP connection test failed for server %r: %r",
+                           server["name"], e)
+            return {"success": False, "error": connection_error_text(e)}
         except Exception as e:
             # A bug in the client, not the server: keep the traceback.
             logger.exception("MCP connection test failed unexpectedly for server %r",

@@ -11,6 +11,7 @@ import inspect
 import logging
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
 from consensus.app import ConsensusApp
@@ -175,6 +176,22 @@ async def test_connection_test_names_a_silent_timeout(app):
                       return_value=FakeMCPProvider(raises=asyncio.TimeoutError())):
         result = await app.test_mcp_connection(sid)
     assert result == {"success": False, "error": "TimeoutError"}
+
+
+@pytest.mark.asyncio
+async def test_connection_test_does_not_echo_the_server_url(app, caplog):
+    """Connected, but listing the tools is refused (#160)."""
+    url = "https://mcp.example/mcp?api_key=s3cret"
+    request = httpx.Request("POST", url)
+    error = httpx.HTTPStatusError(
+        f"Client error '403 Forbidden' for url '{url}'", request=request,
+        response=httpx.Response(403, request=request))
+    sid = app.add_mcp_server("srv", "", "cmd")["id"]
+    with patch.object(ConsensusApp, "_create_mcp_provider",
+                      return_value=FakeMCPProvider(raises=error)):
+        result = await app.test_mcp_connection(sid)
+    assert result == {"success": False, "error": "HTTP 403"}
+    assert "s3cret" in caplog.text
 
 
 @pytest.mark.asyncio

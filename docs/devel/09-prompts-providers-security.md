@@ -188,15 +188,18 @@ maintain these invariants:
   `tools_image/storage.py` `_safe_image_path()` does the same for stored
   images.
 
-- **Error text never carries an exception's message.** A catch-all that
-  answers the browser, the transcript or a model (the `/api/<method>` 500,
-  tool failures, flow notices, MCP and fetch failures) shows
+- **Error text never carries an exception's message.** A catch-all that answers
+  the browser, the transcript or a model (the `/api/<method>` 500, tool
+  failures, flow notices, MCP and fetch failures) shows
   `error_text.public_error(summary, exc)` — the summary and the exception
   class, plus the HTTP status for an `httpx.HTTPStatusError` — and logs the
   full exception, because the message may hold a credentialed URL or an
   internal file path (#92, #157). Only a `PublicMessageError` (a message we
   word ourselves, such as `ConfigurationError` or `MemoryUnavailableError`)
-  keeps its text. URLs in fetch errors and logs go through
+  keeps its text. A flow error named by class alone adds
+  `error_text.log_pointer()`: "details in the application log", or in
+  `--multi-user`, where the visitor cannot open it, "the server operator can
+  find details in the log" (#160). URLs in fetch errors and logs go through
   `http_fetch.redact_url()`.
 
 - **SSRF guard on every URL fetch.** Document, image and `fetch_webpage`

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from consensus.error_text import PublicMessageError
 from consensus.evaluation import runner, runner_db
 from consensus.evaluation.cases import CASES
 from consensus.evaluation.conditions import (
@@ -114,7 +115,7 @@ class TestRunCaseCondition:
             raise RuntimeError("kaput")
         monkeypatch.setattr(runner.ConsensusApp, "set_topic", boom)
         result = await run_case_condition(CASE, PAIR, URL, "m1")
-        assert result.error == "RuntimeError"
+        assert result.error == "RuntimeError (details in the application log)"
 
     def test_to_dict(self):
         result = RunResult(CASE, PAIR)
@@ -223,13 +224,13 @@ TWO = [{"name": "A", "system_prompt": "You are A."},
 
 class TestRunCaseConditionDb:
     async def test_unknown_run_raises(self, eval_db):
-        with pytest.raises(ValueError, match="not found"):
+        with pytest.raises(PublicMessageError, match="not found"):
             await run_case_condition_db(eval_db, 999)
 
     async def test_missing_condition_raises(self, eval_db, monkeypatch):
         run_id = make_db_run(eval_db, participants=TWO)
         monkeypatch.setattr(eval_db, "get_condition", lambda cid: None)
-        with pytest.raises(ValueError, match="Case or condition"):
+        with pytest.raises(PublicMessageError, match="Case or condition"):
             await run_case_condition_db(eval_db, run_id)
 
     async def test_single_participant_is_one_direct_call(self, eval_db, llm):
@@ -375,7 +376,8 @@ class TestRunCaseConditionDb:
         run_id = make_db_run(eval_db, participants=TWO)
         await run_case_condition_db(eval_db, run_id)
         run = eval_db.get_run(run_id)
-        assert run["status"] == "error" and run["error_text"] == "RuntimeError"
+        assert run["status"] == "error" and run["error_text"] == (
+            "RuntimeError (details in the application log)")
 
 
 

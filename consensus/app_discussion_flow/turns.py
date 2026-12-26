@@ -50,7 +50,7 @@ _SKIP_NOTICES = {
         "Skipping to the next participant.*"
     ),
     ERROR_KIND_INTERNAL: (
-        "*{name}'s turn failed due to an internal error ({detail}). This "
+        "*{name}'s turn failed due to an internal error: {detail}. This "
         "is a fault in Consensus, not in the AI provider — please report "
         "it. Skipping to the next participant.*"
     ),

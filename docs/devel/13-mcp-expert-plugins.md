@@ -146,9 +146,13 @@ All communication uses newline-delimited JSON over stdin/stdout:
 Both providers log an unexpected failure of `tools/call` and return
 `public_error(f"MCP tool {tool_name} failed", exc)` as an error
 `ToolResult` — the exception class (and HTTP status), never its message,
-which may carry a credentialed URL (#92). `test_mcp_connection()` shows
-expected faults (timeout, dropped pipe, JSON-RPC error) as their own text
-and anything else through `public_error`.
+which may carry a credentialed URL (#92). A failed connection's reason
+(`last_error`, shown in the MCP panel) and the expected faults of
+`test_mcp_connection()` go through `mcp_http_client.connection_error_text`:
+an `httpx` error is its HTTP status (`HTTP 401`) or class name, because its
+message may quote the server URL or a header (#160), while a JSON-RPC error
+and a stdio server's missing binary keep their text. Anything else in
+`test_mcp_connection()` goes through `public_error`.
 
 ### Internal mechanics
 

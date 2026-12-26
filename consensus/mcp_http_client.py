@@ -32,6 +32,22 @@ MAX_RETRIES = 3
 RETRY_BACKOFF_BASE = 1.0
 
 
+def connection_error_text(exc: Exception) -> str:
+    """Return the part of a connection error that is safe to show (#160).
+
+    httpx quotes the request URL, and h11 a malformed header, in its
+    messages; either may hold a credential, so an httpx error is named by
+    its HTTP status or class. A ``RuntimeError`` is worded by this client
+    around the server's own error, and an ``OSError`` names the missing
+    binary of a stdio server, so both keep their text.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, (OSError, RuntimeError)):
+        return str(exc) or type(exc).__name__
+    return type(exc).__name__
+
+
 class MCPHTTPToolProvider(ToolProvider):
     """Tool provider that communicates with a remote MCP server over HTTP.
 
@@ -112,7 +128,7 @@ class MCPHTTPToolProvider(ToolProvider):
             return True
         except Exception as e:
             logger.exception("Failed to connect to MCP HTTP server %s", self.name)
-            self.last_error = str(e) or type(e).__name__
+            self.last_error = connection_error_text(e)
             await self.close()
             return False
 

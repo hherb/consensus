@@ -349,7 +349,8 @@ class TestRunDiscussionFlow:
         data = json.loads((await call(server, "run_discussion",
                                       {"topic": "T", "max_rounds": 1}))[0])
         # The raw text stays in the log (#157).
-        assert data["conclusion_error"] == "RuntimeError"
+        assert data["conclusion_error"] == (
+            "RuntimeError (details in the application log)")
 
 
 # ---------------------------------------------------------------------------
