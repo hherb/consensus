@@ -1,9 +1,9 @@
 # HANDOVER
 
 _Last updated: 2026-12-26. `main` is at **v2.0.0** (released 2026-07-20)
-plus everything merged since (git history; contracts below), up to PR #178
-(#169); #179 is fixed (PR #180). The suite is at **4730 passed, 1 skipped**
-on macOS (4719 passed, 12 skipped expected on Linux, where the Seatbelt
+plus everything merged since (git history; contracts below), up to PR #180
+(#179); #146 is fixed on its PR. The suite is at **4754 passed, 1 skipped**
+on macOS (4743 passed, 12 skipped expected on Linux, where the Seatbelt
 tests are among the skips)._
 
 Briefs the next session on what is open and the conventions to keep;
@@ -17,7 +17,7 @@ per-PR detail lives in git history and `docs/superpowers/`.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4730 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4754 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -340,8 +340,11 @@ tool call is an `isError` result (#121); `run_discussion` reports
 `turn_errors`, `error`, `stop_reason`; `validation.validate_arguments` checks
 every call against the tool's `inputSchema` before the handler runs and coerces
 numeric strings (`"5"`, repo owner's call, #124), so a new tool definition may
-use only its `SUPPORTED_KEYWORDS`. A new desktop bridge method goes in a mixin
-**and** in `BRIDGE_API`; moved code logs under its new module.
+use only its `SUPPORTED_KEYWORDS`. Undeclared arguments, values below `minimum`
+and a `null` for a `*_id` / `*_ids` argument (name a new one to match) are
+refused; `max_rounds` / `cost_limit` 0 = unlimited (repo owner's calls, #146).
+A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
+code logs under its new module.
 
 **Watch:** `pricing.py` (498), `app_discussion_state.py` (488) and
 `tools_document/handlers_rag.py` (484): split
@@ -410,12 +413,10 @@ update every doc naming the old file *and* the content beside the name.
   required; #80 whether to drop the chunks of the flagged
   pre-#78 `'(Empty PDF)'` documents so `doc_ask` stops answering from them
   (the rows now warn; deleting stored content was left to the repo owner);
-  #146 stricter `consensus-mcp` argument validation (unknown args, `null`
-  identity args, numeric bounds); #139 registration reveals a taken email
-  and #128 an unverified OAuth sign-up can pre-hijack an address (both want
-  an email-verification design); #160 (follow-up to #157) how MCP HTTP
-  connection errors and bare class-name notices should read.
-  Suggested next: ask the repo owner about #160 or #146, or a ⬜ roadmap item.
+  #139 registration reveals a taken email and #128 an unverified OAuth
+  sign-up can pre-hijack an address (both want an email-verification design).
+- Decided, next up: #160 (no server URL in MCP HTTP connection errors; a
+  pointer to the log after a bare class name), then a ⬜ roadmap item.
 
 ### Roadmap
 

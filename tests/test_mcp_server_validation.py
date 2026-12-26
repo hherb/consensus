@@ -25,6 +25,10 @@ SCHEMA = {
         "cost": {"type": "number"},
         "mode": {"type": "string", "enum": ["search", "neighbors"]},
         "ids": {"type": "array", "items": {"type": "integer"}},
+        "limit": {"type": "integer", "minimum": 1},
+        "budget": {"type": "number", "minimum": 0},
+        "owner_id": {"type": "integer"},
+        "member_ids": {"type": "array", "items": {"type": "integer"}},
     },
     "required": ["id"],
 }
@@ -42,8 +46,8 @@ SCHEMA = {
     ({"id": 1, "flag": False}, {"id": 1, "flag": False}),
     # An explicit null for an optional argument means "not given".
     ({"id": 1, "query": None}, {"id": 1}),
-    # Arguments the schema does not declare pass through untouched.
-    ({"id": 1, "extra": [1]}, {"id": 1, "extra": [1]}),
+    ({"id": 1, "limit": 1}, {"id": 1, "limit": 1}),
+    ({"id": 1, "budget": "0"}, {"id": 1, "budget": 0.0}),
 ])
 def test_valid_arguments_are_coerced(given, expected):
     assert validate_arguments(SCHEMA, given) == expected
@@ -79,6 +83,21 @@ def test_input_is_not_mutated():
     ({"id": "9" * 5000}, "id must be an integer"),
     ({"id": 1e300}, "id must be an integer"),
     ({"id": 1, "cost": 10**400}, "cost must be a number"),
+    # As strict as the integer pattern: float() takes both of these.
+    ({"id": 1, "cost": "1_000"}, "cost must be a number"),
+    ({"id": 1, "cost": "\u0661"}, "cost must be a number"),
+    # Below the declared minimum (issue #146), checked after coercion.
+    ({"id": 1, "limit": 0}, "limit must be at least 1"),
+    ({"id": 1, "limit": "-1"}, "limit must be at least 1"),
+    ({"id": 1, "budget": -0.01}, "budget must be at least 0"),
+    # A null id is a client that failed to fill it in, not "use the default".
+    ({"id": 1, "owner_id": None},
+     "owner_id must not be null (omit it to use the default)"),
+    ({"id": 1, "member_ids": None},
+     "member_ids must not be null (omit it to use the default)"),
+    ({"id": 1, "limt": 5},
+     "unknown argument: limt (expected one of: id, query, flag, cost, mode, "
+     "ids, limit, budget, owner_id, member_ids)"),
 ])
 def test_invalid_arguments_raise_tool_error(given, message):
     with pytest.raises(ToolError) as exc:
@@ -92,7 +111,53 @@ def test_every_problem_is_reported_at_once():
     assert str(exc.value) == "id is required; query must be a string"
 
 
+def test_unknown_argument_of_a_tool_without_arguments():
+    with pytest.raises(ToolError) as exc:
+        validate_arguments({"type": "object", "properties": {}}, {"x": 1})
+    assert str(exc.value) == "unknown argument: x (the tool takes none)"
+
+
 # -- Through the real server --------------------------------------------------
+
+
+@pytest.mark.parametrize("tool,args,message", [
+    ("list_discussions", {"limt": 5},
+     "unknown argument: limt (expected one of: status, limit)"),
+    ("list_documents", {"limit": 5},
+     "unknown argument: limit (the tool takes none)"),
+    ("list_discussions", {"limit": -1}, "limit must be at least 1"),
+    ("search_discussions", {"query": "q", "limit": 0},
+     "limit must be at least 1"),
+    ("search_memories", {"query": "q", "limit": 0},
+     "limit must be at least 1"),
+    ("search_documents", {"query": "q", "limit": 0},
+     "limit must be at least 1"),
+    ("query_knowledge_graph", {"query": "q", "limit": 0},
+     "limit must be at least 1"),
+    ("search_memories", {"query": "q", "entity_id": None},
+     "entity_id must not be null (omit it to use the default)"),
+    ("store_memory", {"content": "c", "entity_id": None},
+     "entity_id must not be null (omit it to use the default)"),
+    ("run_discussion", {"topic": "T", "moderator_id": None},
+     "moderator_id must not be null (omit it to use the default)"),
+    ("run_discussion", {"topic": "T", "entity_ids": None},
+     "entity_ids must not be null (omit it to use the default)"),
+    ("run_discussion", {"topic": "T", "max_rounds": -1},
+     "max_rounds must be at least 0"),
+    ("run_discussion", {"topic": "T", "cost_limit": -1},
+     "cost_limit must be at least 0"),
+])
+async def test_tool_rejects_a_client_mistake(server, tool, args, message):
+    """Each of these used to succeed with a silent fallback (issue #146)."""
+    text, is_error = await call(server, tool, args)
+    assert is_error
+    assert text == f"Error: {message}"
+
+
+async def test_schemas_say_that_unknown_arguments_are_refused(server):
+    for name, tool in server._tools.items():
+        schema = tool["definition"]["inputSchema"]
+        assert schema["additionalProperties"] is False, name
 
 
 async def test_mistyped_argument_is_a_warning_not_a_traceback(server, caplog):
@@ -132,7 +197,8 @@ async def test_every_advertised_schema_is_supported(server):
     from consensus.mcp_server.validation import SUPPORTED_KEYWORDS, TYPE_CHECKS
     for name, tool in server._tools.items():
         schema = tool["definition"]["inputSchema"]
-        assert set(schema) <= {"type", "properties", "required"}, name
+        assert set(schema) <= {
+            "type", "properties", "required", "additionalProperties"}, name
         assert set(schema.get("required", [])) <= set(schema["properties"]), name
         for arg, spec in schema["properties"].items():
             for s in (spec, spec.get("items", {"type": "string"})):

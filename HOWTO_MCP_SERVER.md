@@ -252,9 +252,11 @@ accessible via the MCP server.
 A call the server rejects is an MCP result with `isError: true` and text
 starting with `Error:`, such as a missing record or an argument that does
 not match the tool's schema (`discussion_id must be an integer`). Numeric
-strings such as `"5"` are accepted where a number is expected. An unknown
-tool name is a JSON-RPC error. An unexpected fault names only the exception
-class; the full traceback is in the server's stderr log.
+strings such as `"5"` are accepted where a number is expected. An argument
+the tool does not declare, a `null` id (omit it instead) and a `limit` below 1
+are rejected too. An unknown tool name is a JSON-RPC error. An unexpected
+fault names only the exception class; the full traceback is in the server's
+stderr log.
 
 ### Semantic search returns errors
 
@@ -295,7 +297,8 @@ You should see a JSON response with server capabilities printed to stdout.
   of other entities. This is hardcoded and enforced at both the application and
   database layers.
 - **Cost limits**: `run_discussion` defaults to a $1.00 cost cap and a
-  10-minute turn loop. Set `cost_limit` explicitly if you need more.
+  10-minute turn loop. Set `cost_limit` explicitly if you need more; 0 means
+  no cost cap (and `max_rounds` 0 no round cap).
 - **No credentials stored**: The MCP server does not store API keys — it
   uses the providers already configured in your Consensus database, which
   reference environment variables (or `~/.consensus/.env`), not raw keys.
