@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from consensus.app import ConsensusApp
 from consensus.app_discussion_flow.helpers import describe_flow_error
 from consensus.config import get_data_dir
+from consensus.error_text import logs_to_stderr
 
 from consensus.evaluation.cases import CASES, CaseVignette
 from consensus.evaluation.conditions import CONDITIONS, Condition
@@ -299,6 +300,7 @@ def main():
         format="%(asctime)s %(levelname)-8s %(message)s",
         datefmt="%H:%M:%S",
     )
+    logs_to_stderr.set(True)
 
     # Select cases
     if args.cases:

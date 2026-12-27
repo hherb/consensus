@@ -1,9 +1,13 @@
 """Tests for ``consensus.error_text`` — error text safe to show (#92)."""
 
+from pathlib import Path
+
 import httpx
 
+import consensus
 from consensus.error_text import (
-    PublicMessageError, log_pointer, operator_holds_log, public_error,
+    PublicMessageError, log_pointer, logs_to_stderr, operator_holds_log,
+    public_error, tool_load_failure,
 )
 
 #: Text an exception may carry that must never reach the model or the UI.
@@ -40,3 +44,28 @@ def test_log_pointer_fits_who_can_read_the_log():
             "the server operator can find details in the log")
     finally:
         operator_holds_log.reset(token)
+
+
+def test_a_program_without_a_log_file_points_at_stderr():
+    """``consensus-mcp`` and the evaluation CLIs write no log file (#183)."""
+    token = logs_to_stderr.set(True)
+    try:
+        assert log_pointer() == "details in this program's stderr output"
+    finally:
+        logs_to_stderr.reset(token)
+
+
+def test_every_program_that_logs_to_stderr_says_so():
+    """A new CLI that calls ``basicConfig`` must set ``logs_to_stderr`` too."""
+    package = Path(consensus.__file__).parent
+    silent = [
+        str(path.relative_to(package)) for path in package.rglob("*.py")
+        if "logging.basicConfig(" in (text := path.read_text(encoding="utf-8"))
+        and "logs_to_stderr.set(True)" not in text
+    ]
+    assert silent == []
+
+
+def test_tool_load_failure_names_the_package_and_the_log():
+    assert tool_load_failure("Memory") == (
+        "Memory tools failed to load (details in the application log)")

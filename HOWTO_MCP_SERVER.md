@@ -256,8 +256,8 @@ strings such as `"5"` are accepted where a number is expected. An argument
 the tool does not declare, a `null` id (omit it instead), a `limit` below 1
 and a negative `max_rounds` or `cost_limit` are rejected too. An unknown tool
 name is a JSON-RPC error. An unexpected fault names only the exception class,
-followed by "(details in the application log)": for `consensus-mcp` that is
-its stderr output, which holds the full traceback, not `consensus.log`.
+followed by "(details in this program's stderr output)": `consensus-mcp`
+writes no log file, and its stderr holds the full traceback.
 
 ### Semantic search returns errors
 

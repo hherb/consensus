@@ -12,6 +12,7 @@ import sys
 
 import pytest
 
+from consensus.error_text import log_pointer
 from consensus.evaluation import scorer
 from consensus.evaluation.eval_db import EvalDatabase
 from consensus.evaluation.report import print_report
@@ -365,6 +366,8 @@ class TestMain:
         saved = json.loads((tmp_path / "scored_results.json").read_text())
         assert saved[0]["scores"]["diagnostic_accuracy"]["correct"] is True
         assert "EVALUATION RESULTS SUMMARY" in capsys.readouterr().out
+        # The CLI writes no log file, and its errors must say so (#183).
+        assert log_pointer() == "details in this program's stderr output"
 
     def test_llm_judge_flag_judges_known_cases(self, tmp_path, monkeypatch,
                                                judge_calls):

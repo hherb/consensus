@@ -35,7 +35,7 @@ The embedding client speaks **Ollama's embeddings API** (`POST <endpoint>/api/em
 
 Discussions continue without memory; the memory tools return an error the AI participant can read and report. The message names the endpoint (with any credentials in the URL removed) and the kind of failure, but not the raw error text — for example `Cannot connect to embedding service at http://localhost:11434 (ConnectError)` or `Embedding request to http://localhost:11434 failed (HTTPStatusError, HTTP 404)`. Timeouts and server errors are retried with backoff before the tool gives up.
 
-If the memory tools could not be loaded at all (a broken installation), the Memory tab says **"Memory tools failed to load; see the application log for the cause."** instead of showing the settings, and the Profiles tab shows a matching notice above the tool list.
+If the memory tools could not be loaded at all (a broken installation), the Memory tab says **"Memory tools failed to load (details in the application log)"** instead of showing the settings, and the Profiles tab shows a matching notice above the tool list.
 
 ## Personal Memories
 

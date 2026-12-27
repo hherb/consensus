@@ -10,9 +10,16 @@ import contextvars
 import httpx
 
 #: Whether the log belongs to someone other than the reader. Set by the
-#: ``/api/`` dispatch: a ``--multi-user`` visitor cannot open the server's log.
+#: web server's middleware: a ``--multi-user`` visitor cannot open its log.
 operator_holds_log: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "operator_holds_log", default=False,
+)
+
+
+#: Whether this program has no log file: ``consensus-mcp`` and the evaluation
+#: CLIs only call ``logging.basicConfig``, which writes to stderr (#183).
+logs_to_stderr: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "logs_to_stderr", default=False,
 )
 
 
@@ -20,7 +27,18 @@ def log_pointer() -> str:
     """Say where the details of an error are, for whoever reads it (#160)."""
     if operator_holds_log.get():
         return "the server operator can find details in the log"
+    if logs_to_stderr.get():
+        return "details in this program's stderr output"
     return "details in the application log"
+
+
+def tool_load_failure(package: str) -> str:
+    """Say that a tool package failed to load and where the cause is (#96).
+
+    Args:
+        package: The package's label, e.g. "Memory" or "Document".
+    """
+    return f"{package} tools failed to load ({log_pointer()})"
 
 
 class PublicMessageError(Exception):

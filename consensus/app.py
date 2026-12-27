@@ -13,6 +13,7 @@ from .app_api import (
 )
 from .app_api.request_keys import _request_api_keys_var
 from .config import get_db_path
+from .error_text import log_pointer
 from .multi_user_policy import server_key_allowed
 from .tools import PythonToolProvider, ToolDefinition, ToolProvider, ToolRegistry
 
@@ -343,6 +344,8 @@ class ConsensusApp(
         state["embedding_available"] = self._embedding_available
         # Tool packages that failed to load (#96): their tools are simply
         # absent from list_tools, so the profile tool list says why.
+        # Where the cause is, for whoever reads the notice (#183).
+        state["log_pointer"] = log_pointer()
         state["tool_load_failures"] = [
             label for label, ok in (
                 ("Memory", self.memory_available),

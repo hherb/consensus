@@ -5,7 +5,7 @@ the memory configuration."""
 import logging
 from typing import Optional
 
-from ..error_text import public_error
+from ..error_text import public_error, tool_load_failure
 
 logger = logging.getLogger(__name__)
 
@@ -148,13 +148,13 @@ class CatalogBridgeMixin:
     def get_memory_config(self) -> dict:
         """Return memory configuration."""
         if not self._app.memory_available:
-            return {"error": "Memory tools failed to load; see the application log for the cause"}
+            return {"error": tool_load_failure("Memory")}
         return self._app.db.get_memory_config()
 
     def save_memory_config(self, data: dict) -> dict:
         """Update memory configuration keys."""
         if not self._app.memory_available:
-            return {"error": "Memory tools failed to load; see the application log for the cause"}
+            return {"error": tool_load_failure("Memory")}
         allowed_keys = {"embedding_backend", "embedding_model", "embedding_endpoint"}
         for key, value in data.items():
             if key in allowed_keys:
@@ -164,7 +164,7 @@ class CatalogBridgeMixin:
     def test_memory_connection(self) -> dict:
         """Test the embedding connection."""
         if not self._app.memory_available:
-            return {"ok": False, "message": "Memory tools failed to load; see the application log for the cause"}
+            return {"ok": False, "message": tool_load_failure("Memory")}
         try:
             from ..tools_memory import EmbeddingClient
             client = EmbeddingClient(self._app.db)

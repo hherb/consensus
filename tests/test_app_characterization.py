@@ -400,7 +400,7 @@ class TestCaughtErrorsAreLogged:
 
         Every default install has the dependencies, so an ImportError here is
         a broken install or a broken import inside the package (e.g. after a
-        split) — and the UI only says "see the application log".
+        split) — and the UI only says "details in the application log".
         """
         import sys
         monkeypatch.setitem(sys.modules, module, None)  # import now raises
@@ -473,6 +473,11 @@ class TestCaughtErrorsAreLogged:
     def test_no_tool_load_failures_on_a_healthy_install(self, app):
         assert app.python_tools_available is True
         assert app.get_state()["tool_load_failures"] == []
+
+    def test_the_state_says_where_error_details_are(self, app):
+        """The profile notice ends with it, so it fits the mode (#183)."""
+        assert app.get_state()["log_pointer"] == (
+            "details in the application log")
 
     def test_each_package_is_recorded_under_its_provider_name(self, app):
         """Assignments are keyed by these names, once hard-coded (#102)."""

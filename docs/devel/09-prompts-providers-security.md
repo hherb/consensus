@@ -200,7 +200,9 @@ maintain these invariants:
   keeps its text. A flow error named by class alone adds
   `error_text.log_pointer()`: "details in the application log", or in
   `--multi-user`, where the visitor cannot open it, "the server operator can
-  find details in the log" (#160). Two exceptions keep an exception's own
+  find details in the log" (#160), or in `consensus-mcp` and the evaluation
+  CLIs, which write no log file, "details in this program's stderr output"
+  (#183). Two exceptions keep an exception's own
   text: a provider error in a flow notice (`describe_turn_error`; not a
   `LocalProtocolError`, which quotes the API key it rejects), and an MCP
   connection failure that is a JSON-RPC error, a timeout, a dropped pipe or a

@@ -123,9 +123,9 @@ API keys are stored separately in `~/.consensus/.env`, readable by your user onl
 ### The Application Log
 
 When Consensus starts it prints `Logging to <path>` — the full path of its log
-file. Whenever an error message in the app says *"see the application log"*,
-this is the file to open: it holds the full detail (including the raw error
-text) that the interface deliberately leaves out.
+file. Whenever an error message in the app says *"details in the application
+log"*, this is the file to open: it holds the full detail (including the raw
+error text) that the interface deliberately leaves out.
 
 ## First Run
 

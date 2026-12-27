@@ -189,8 +189,8 @@ function _toolCategory(tool) {
 function _toolLoadNotice() {
     const failed = state.tool_load_failures || [];
     if (!failed.length) return '';
-    return `<p class="method-advisory">⚠ ${escHtml(failed.join(', '))} tools failed to load; `
-        + 'see the application log for the cause.</p>';
+    return `<p class="method-advisory">⚠ ${escHtml(failed.join(', '))} tools failed to load `
+        + `(${escHtml(state.log_pointer)}).</p>`;
 }
 
 export async function loadEntityTools(entityId) {

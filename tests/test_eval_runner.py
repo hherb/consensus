@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from consensus.error_text import PublicMessageError
+from consensus.error_text import PublicMessageError, log_pointer
 from consensus.evaluation import runner, runner_db
 from consensus.evaluation.cases import CASES
 from consensus.evaluation.conditions import (
@@ -171,6 +171,8 @@ class TestMain:
         out = capsys.readouterr().out
         assert CASE.id in out and "baseline" in out
         assert "Total runs: 1" in out and "Rounds override: 3" in out
+        # The CLI writes no log file, and its errors must say so (#183).
+        assert log_pointer() == "details in this program's stderr output"
 
     @pytest.mark.parametrize("flag", ["--cases", "--conditions"])
     def test_unknown_selection_exits(self, monkeypatch, flag):
