@@ -24,7 +24,7 @@ failure as a successful reply whose result is `{"error": "..."}`.
 | `add_provider` | `name`, `base_url`, `api_key_env?`, `api_key?` | Provider dict (`api_key_env` replaced by `has_key`). `api_key_env` must be UPPER_SNAKE_CASE; `api_key` is refused in `--multi-user` |
 | `update_provider` | `provider_id`, `name?`, `base_url?`, `api_key_env?`, `api_key?` | `true`. An empty `api_key_env` keeps the stored one; a changed one must be UPPER_SNAKE_CASE; `api_key` is refused in `--multi-user` |
 | `delete_provider` | `provider_id` | `true` |
-| `fetch_models` | `provider_id` | List of model ID strings |
+| `fetch_models` | `provider_id` | `{models}`: the model ID strings. When the list could not be fetched `models` is empty and `error` says why (#187) |
 
 ### Entities
 

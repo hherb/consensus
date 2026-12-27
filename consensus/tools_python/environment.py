@@ -1,0 +1,49 @@
+"""The environment the sandbox worker is started with (issue #189)."""
+
+import logging
+from collections.abc import Mapping
+
+from .constants import (
+    WORKER_ENV_NAMES, WORKER_ENV_PREFIXES, WORKER_ENV_SECRET_WORDS,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _is_passed_on(name: str) -> bool:
+    """Return True if the worker inherits the variable called *name*.
+
+    A listed name passes. A listed prefix passes unless the name reads as a
+    credential, since a provider's key variable can be named anything.
+    """
+    upper = name.upper()
+    if upper in WORKER_ENV_NAMES:
+        return True
+    return upper.startswith(WORKER_ENV_PREFIXES) and not any(
+        word in upper for word in WORKER_ENV_SECRET_WORDS)
+
+
+def worker_environment(env: Mapping[str, str], sandbox_dir: str) -> dict[str, str]:
+    """Return the worker's environment: an allow-list of ``env``, plus its run dir.
+
+    The app's environment holds whatever ``.env`` loaded, provider API keys
+    included, and the worker needs none of it. So on every platform only the
+    variables an interpreter and the numerical libraries read are passed on;
+    off macOS there is not even an operating-system sandbox to stop the code
+    it runs from sending a key out. The names left out are logged at debug
+    level, for when a library misses a setting.
+
+    Args:
+        env: The application's environment (``os.environ``).
+        sandbox_dir: The run's only writable directory. It becomes ``TMPDIR``,
+            so scratch files and library caches land in it (issue #97), and
+            ``MPLCONFIGDIR``, as matplotlib otherwise warns that
+            ``~/.matplotlib`` is read-only.
+
+    Returns:
+        A new dict; ``env`` is not changed.
+    """
+    kept = {name: value for name, value in env.items() if _is_passed_on(name)}
+    logger.debug("Not passed to the sandbox worker: %s",
+                 ", ".join(sorted(set(env) - set(kept))))
+    return {**kept, "TMPDIR": sandbox_dir, "MPLCONFIGDIR": sandbox_dir}

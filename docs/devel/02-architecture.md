@@ -252,7 +252,7 @@ API** using `httpx.AsyncClient`.
 
 | Method | Purpose |
 |--------|---------|
-| `list_models()` | GET `{base_url}/models`, returns sorted list of model IDs |
+| `list_models()` | GET `{base_url}/models`, returns sorted list of model IDs; raises on a failed request or a body without a model list (#187) |
 | `complete(messages, model, temperature, max_tokens)` | POST to `/chat/completions`, returns `AIResponse` with content + usage metadata |
 | `complete_with_tools(messages, model, tools, tool_choice, temperature, max_tokens)` | POST with tool definitions, returns raw message dict with `tool_calls` array; `tool_choice` forces a specific tool (structured phases) |
 | `stream(messages, model, temperature, max_tokens)` | Streaming POST, yields content chunks via Server-Sent Events (SSE) |

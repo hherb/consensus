@@ -178,8 +178,8 @@ Special actions during the active phase:
   `base_turn_order`, `method_state` and `discussion_members.turn_position`
   in step and writes them in one transaction; a failed save restores the
   in-memory discussion and returns `{error}`. The moderator and the current
-  speaker cannot be removed. See `HANDOVER.md`, "Speaking rotation after
-  start"
+  speaker cannot be removed. See [contracts.md](contracts.md), "Speaking
+  rotation after start"
 - **Method switch** -- Triage hands over to the recommended method; if the
   tool-capability gate blocks it, the discussion pauses and
   `pending_method_switch` drives the recovery dialog

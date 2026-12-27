@@ -6,6 +6,7 @@
 import { $, show, hide, showToast, escHtml, getInitials } from './utils.js';
 import { state, onStateUpdate } from './state.js';
 import { api } from './api.js';
+import { fetchModelList, showModelListError } from './model-list.js';
 import { renderSetupTab } from './setup.js';
 
 /** @type {Array<object>} Available tools for assignment */
@@ -54,15 +55,13 @@ export async function loadModelsForProvider(providerId, currentModel) {
 
     if (!providerId) {
         modelSelect.innerHTML = '<option value="">-- Select a provider first --</option>';
+        showModelListError(customInput, '');
         return;
     }
 
-    let models = [];
-    try {
-        models = await api.fetchModels(providerId);
-    } catch (e) { /* ignore fetch errors */ }
+    const models = await fetchModelList(providerId, customInput);
 
-    if (models && models.length > 0) {
+    if (models.length > 0) {
         const currentInList = currentModel && models.includes(currentModel);
         modelSelect.innerHTML =
             '<option value="">-- Select Model --</option>' +
@@ -108,8 +107,8 @@ export function openEntityDialog(entity) {
             `<option value="${p.id}" ${entity?.provider_id === p.id ? 'selected' : ''}>${escHtml(p.name)}</option>`
         ).join('');
 
-    $('#ai-model').innerHTML = '<option value="">-- Select a provider first --</option>';
-    $('#ai-model-custom').value = '';
+    // Resets the picker, and clears the error note of the profile shown before.
+    loadModelsForProvider('', '');
 
     if ((entity?.entity_type || 'human') === 'ai') {
         show('#ai-config');

@@ -18,7 +18,7 @@ id 1.
 
 The schema is built entirely by the numbered SQL migrations (see
 [Migrations](#migrations)); the blocks below show each table as it stands
-after migration 018, abridged (foreign keys inline, `CHECK` lists shortened).
+after migration 020, abridged (foreign keys inline, `CHECK` lists shortened).
 
 ```sql
 -- Applied migrations (created by migrator.py)
@@ -317,7 +317,8 @@ memory_config (
 
 These tables support the Document RAG system. Created via migration
 `005_documents.sql`; `summary_status` added by 015 (backfilled by 016),
-`fidelity` and `parse_notes` by 017 (backfilled by 018).
+`fidelity` and `parse_notes` by 017 (backfilled by 018 and 020; 019 deletes
+the chunks of the rows 018 flagged).
 
 ```sql
 -- Ingested documents
@@ -542,7 +543,7 @@ migrations only need to be added as files — no registration required.
 Rules:
 
 - **Never edit a migration that may already have been applied**; add a new
-  version instead (016 and 018 are backfills written that way).
+  version instead (016 and 018–020 are backfills written that way).
 - `run_migrations()` skips a database path it has already migrated in this
   process, unless the file has lost its `migrations` table -- a
   `--multi-user` session database deleted on eviction and re-created at the
@@ -573,6 +574,8 @@ Rules:
 | `016_backfill_failed_summaries.sql` | Marks pre-#78 summaries that hold an LLM error as `failed` and clears them |
 | `017_document_fidelity.sql` | Adds `documents.fidelity` and `documents.parse_notes` (#81) |
 | `018_flag_empty_pdf_documents.sql` | Flags pre-#78 `'(Empty PDF)'` documents as `degraded` (#80), keeping their text and chunks |
+| `019_drop_empty_pdf_chunks.sql` | Deletes the chunks and embeddings of those `'(Empty PDF)'` documents, so `doc_ask` and the library search retrieve nothing from them (#80); the row, its text and its warning stay |
+| `020_flag_replacement_char_documents.sql` | Flags documents stored before 017 whose text holds U+FFFD as `degraded`, with a note (#156) |
 
 `ALTER TABLE ... ADD COLUMN` is not idempotent in SQLite, so the version
 tracking, not the SQL, is what keeps a migration from running twice.

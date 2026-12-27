@@ -42,7 +42,7 @@ async def test_worker_gets_the_sandbox_dir_as_tmpdir(monkeypatch):
     env = spawner.kwargs[0]["env"]
     assert os.path.basename(env["TMPDIR"]).startswith("consensus-sandbox-")
     assert env["MPLCONFIGDIR"] == env["TMPDIR"]
-    assert env["PATH"] == os.environ["PATH"], "the rest of the environment is kept"
+    assert env["PATH"] == os.environ["PATH"], "the interpreter's own variables are kept"
 
 
 def test_profile_names_the_resolved_dir_and_no_shared_tmp(tmp_path, monkeypatch):

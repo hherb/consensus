@@ -10,6 +10,7 @@
 import { $, show, hide, showToast, escHtml, TOAST_WARNING_DURATION_MS } from './utils.js';
 import { state, onStateUpdate } from './state.js';
 import { api } from './api.js';
+import { fetchModelList } from './model-list.js';
 import { renderDiscussion } from './discussion.js';
 
 // Injected by initMethodSwitchDialog — avoids a circular import with
@@ -41,14 +42,9 @@ export function initMethodSwitchDialog(injected) {
  */
 async function loadModels(row, select, custom) {
     select.innerHTML = '<option value="">Loading models...</option>';
-    let models = [];
-    try {
-        models = await api.fetchModels(row.provider_id);
-    } catch (e) {
-        console.error('Failed to fetch models for provider', row.provider_id, e);
-        /* provider offline — the custom input still works */
-    }
-    if (models && models.length > 0) {
+    /* On a failure the reason shows under the custom input, which still works. */
+    const models = await fetchModelList(row.provider_id, custom);
+    if (models.length > 0) {
         select.innerHTML =
             '<option value="">-- Select Model --</option>' +
             models.map(m =>

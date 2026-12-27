@@ -13,8 +13,10 @@ import httpx
 
 from .ai_response import (  # re-exported: this is the client's
     AIResponseFormatError,  # public error type for its callers
+    MODELS_ENDPOINT,
     _malformed_body_detail,
     _parse_completion_body,
+    model_ids,
 )
 from .visitor_urls import public_hosts_only, visitor_client_kwargs
 
@@ -287,20 +289,22 @@ class AIClient:
         return "api.anthropic.com" in self.base_url
 
     async def list_models(self) -> list[str]:
-        """Fetch available model IDs from the provider's models endpoint."""
-        try:
-            if self._is_anthropic():
-                return await self._list_models_anthropic()
-            client = self._get_client()
-            response = await client.get(f"{self.base_url}/models")
-            response.raise_for_status()
-            data = response.json()
-            models = data.get("data", [])
-            return sorted(m["id"] for m in models if "id" in m)
-        except Exception:
-            logger.debug("Failed to list models from %s", self.base_url,
-                         exc_info=True)
-            return []
+        """Fetch available model IDs from the provider's models endpoint.
+
+        A failure is raised, never returned as an empty list (#187): the
+        caller words it for the user.
+
+        Raises:
+            httpx.HTTPError: The request failed, or the status was an error.
+            AIResponseFormatError: A success status without a model list.
+            ConfigurationError: In ``--multi-user``, the host is not public.
+        """
+        if self._is_anthropic():
+            return await self._list_models_anthropic()
+        response = await self._get_client().get(f"{self.base_url}/models")
+        response.raise_for_status()
+        return sorted(model_ids(
+            _parse_completion_body(response, MODELS_ENDPOINT)))
 
     async def _list_models_anthropic(self) -> list[str]:
         """Fetch models from Anthropic's API (uses x-api-key auth)."""
@@ -317,10 +321,8 @@ class AIClient:
             while url:
                 response = await client.get(url)
                 response.raise_for_status()
-                data = response.json()
-                for m in data.get("data", []):
-                    if "id" in m:
-                        models.append(m["id"])
+                data = _parse_completion_body(response, MODELS_ENDPOINT)
+                models.extend(model_ids(data))
                 if data.get("has_more"):
                     last = data.get("last_id", "")
                     url = f"{self.base_url}/models?limit=100&after_id={last}"

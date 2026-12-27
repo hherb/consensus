@@ -161,7 +161,7 @@ consensus/
   tools_memory/            Institutional memory tool provider package (constants,
                            embedding, schemas, handlers, handlers_kg, provider)
   tools_python/            Sandboxed Python execution package (constants, schemas,
-                           execution, result, install, provider)
+                           environment, execution, result, install, provider)
   sandbox_worker.py        Subprocess entry point for sandboxed code (stdlib only)
   frozen.py                PyInstaller helpers (is_frozen, worker_command)
   mcp_client.py            MCPToolProvider — JSON-RPC 2.0 over stdio to MCP servers
@@ -187,7 +187,7 @@ consensus/
     memory.py                 Memory config, memories, message embeddings, KG
     documents.py              Document/chunk CRUD
     images.py                 Image storage/association CRUD
-  migrations/              Numbered SQL migrations 001-018 (auto-discovered)
+  migrations/              Numbered SQL migrations 001-020 (auto-discovered)
   static/                  Frontend — vanilla JS ES modules (see Frontend)
     index.html               Single-page HTML (auth, setup and discussion views)
     style.css                All styling (dark/light themes via CSS custom properties)
@@ -205,6 +205,7 @@ consensus/
     turn-notices.js          Wording for skipped-turn toasts (by error_kind)
     structured-form.js       Schema-driven form for structured human turns
     method-switch.js         Recovery dialog for a blocked Triage handoff
+    model-list.js            Model list fetch for the pickers; shows why it failed
     ask-user.js              Inline input bubble for ask_user requests
     documents.js             Document panel (upload, URL, list)
     images.js                Image panel (upload, URL, grid, lightbox)

@@ -33,7 +33,7 @@ MALFORMED_BODY_EXCERPT_LENGTH = 200
 
 
 def _parse_completion_body(response: httpx.Response, model: str) -> dict:
-    """Decode a completion response body, or raise ``AIResponseFormatError``.
+    """Decode a completion or model-list response body, or raise ``AIResponseFormatError``.
 
     ``raise_for_status`` has already passed at this point, so a decode
     failure here means the provider answered "success" with something that
@@ -70,4 +70,36 @@ def _malformed_body_detail(model: str, data: dict, e: Exception) -> str:
     return (
         f"{model} returned a response with no usable choices "
         f"({type(e).__name__}: {e})"
+    )
+
+
+#: Stands in for the model name in :func:`_parse_completion_body`'s error
+#: text when the request was a model listing.
+MODELS_ENDPOINT = "The models endpoint"
+
+
+def model_ids(data: dict) -> list[str]:
+    """Return the model ids in a decoded ``/models`` response body (#187).
+
+    Args:
+        data: The body, as :func:`_parse_completion_body` decoded it.
+
+    Raises:
+        AIResponseFormatError: The body has no ``data`` list, or the list
+            has entries and none carries a string ``id``. A gateway's
+            ``{"error": ...}`` under HTTP 200 or another API's reply would
+            otherwise read as a provider that has no models.
+    """
+    models = data.get("data")
+    if isinstance(models, list):
+        ids = [m["id"] for m in models
+               if isinstance(m, dict) and isinstance(m.get("id"), str)]
+        if ids or not models:
+            return ids
+    embedded = data.get("error")
+    if isinstance(embedded, dict):
+        embedded = embedded.get("message", embedded)
+    excerpt = str(embedded or data)[:MALFORMED_BODY_EXCERPT_LENGTH]
+    raise AIResponseFormatError(
+        f"{MODELS_ENDPOINT} returned no model list: {excerpt}",
     )

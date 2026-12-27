@@ -39,8 +39,8 @@ class CatalogBridgeMixin:
         """Delete a provider by ID."""
         return self._app.delete_provider(provider_id)
 
-    def fetch_models(self, provider_id: int) -> list:
-        """Fetch available models from a provider's API."""
+    def fetch_models(self, provider_id: int) -> dict:
+        """Fetch a provider's models: ``{"models": [...], "error"?: str}``."""
         return self._run_async(self._app.fetch_models(provider_id))
 
     # -- Entity profiles --

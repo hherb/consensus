@@ -25,6 +25,7 @@ from .constants import (
     SEATBELT_UNSAFE_PATH_CHARS, WALL_TIMEOUT_MULTIPLIER,
     WORKER_DIAGNOSTIC_MAX_CHARS,
 )
+from .environment import worker_environment
 from .result import format_result
 
 logger = logging.getLogger(__name__)
@@ -351,8 +352,8 @@ async def execute_python_handler(
     # and any library cache that falls back to the temp dir land inside it,
     # and the macOS Seatbelt profile confines writes to it (issue #97).
     sandbox_dir = tempfile.mkdtemp(prefix="consensus-sandbox-")
-    # MPLCONFIGDIR: matplotlib otherwise warns that ~/.matplotlib is read-only.
-    worker_env = {**os.environ, "TMPDIR": sandbox_dir, "MPLCONFIGDIR": sandbox_dir}
+    # Allow-listed, not inherited: the app's environment holds API keys (#189).
+    worker_env = worker_environment(os.environ, sandbox_dir)
 
     process = None
     try:

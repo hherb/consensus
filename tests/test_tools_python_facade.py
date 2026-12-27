@@ -20,7 +20,8 @@ from consensus import tools_python
 EXPECTED_PUBLIC_API = {"create_python_provider"}
 
 # Leaf-first; each must import on its own (a cycle would fail only at runtime).
-SUBMODULES = ["constants", "schemas", "result", "execution", "install", "provider"]
+SUBMODULES = ["constants", "schemas", "environment", "result", "execution",
+              "install", "provider"]
 
 PACKAGE_ROOT = Path(tools_python.__file__).parent
 
