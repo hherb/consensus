@@ -205,6 +205,7 @@ consensus/
     turn-notices.js          Wording for skipped-turn toasts (by error_kind)
     structured-form.js       Schema-driven form for structured human turns
     method-switch.js         Recovery dialog for a blocked Triage handoff
+    model-list.js            Model list fetch for the pickers; shows why it failed
     ask-user.js              Inline input bubble for ask_user requests
     documents.js             Document panel (upload, URL, list)
     images.js                Image panel (upload, URL, grid, lightbox)

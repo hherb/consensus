@@ -196,9 +196,12 @@ keeps those connections to public hosts:
   a `--multi-user` server needs working DNS even when a proxy carries its
   traffic.
 - **Not covered:** the embedding endpoint in the memory config (#186; its
-  default is `localhost`, so it needs its own rule). `AIClient.list_models`
-  swallows every error, so a refused host there is an empty model list; the
-  reason shows at the first turn or method suggestion.
+  default is `localhost`, so it needs its own rule).
+- **A refused host shows in the model picker** (#187): `AIClient.list_models`
+  raises, `app_providers.fetch_models` returns `{"models": [], "error": ...}`
+  worded by `describe_flow_error`, and `static/model-list.js` prints the
+  reason under both pickers. The same goes for a rejected key, a wrong base
+  URL and an outage. Tests: `tests/test_model_list.py`.
 
 Tests: `tests/test_visitor_urls.py` (real httpx and httpcore over a mock
 socket backend; the mode through the real middleware; each wiring

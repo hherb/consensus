@@ -65,7 +65,7 @@ How your API key is stored depends on the mode:
 
 ## Model Discovery
 
-Once a provider is saved, its models become available when creating AI profiles. Consensus queries the provider's model list endpoint and presents them in a dropdown. You can also type a model name manually if it doesn't appear in the list.
+Once a provider is saved, its models become available when creating AI profiles. Consensus queries the provider's model list endpoint and presents them in a dropdown. You can also type a model name manually if it doesn't appear in the list. If the list cannot be loaded, the reason appears under the model field — for example a rejected API key (`HTTP 401`) or a base URL that does not answer — and you can still type a model name.
 
 ## Editing and Deleting Providers
 

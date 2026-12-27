@@ -63,6 +63,8 @@ h2 { font-size: 1.15rem; font-weight: 600; margin-bottom: 0.75rem; }
 h3 { font-size: 1rem; font-weight: 600; margin-bottom: 0.5rem; }
 .subtitle { color: var(--text-secondary); font-size: 0.95rem; }
 .text-muted { color: var(--text-muted); font-size: 0.85rem; }
+.model-list-error { color: var(--error); font-size: 0.85rem; margin-top: 0.25rem; }
+.model-list-error:empty { display: none; }
 
 /* === Buttons === */
 .btn {

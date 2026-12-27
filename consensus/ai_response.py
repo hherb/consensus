@@ -71,3 +71,28 @@ def _malformed_body_detail(model: str, data: dict, e: Exception) -> str:
         f"{model} returned a response with no usable choices "
         f"({type(e).__name__}: {e})"
     )
+
+
+#: What a models endpoint is called in an error, where a completion names
+#: its model.
+MODELS_ENDPOINT = "The models endpoint"
+
+
+def model_ids(data: dict) -> list[str]:
+    """Return the model ids in a decoded ``/models`` response body (#187).
+
+    Args:
+        data: The body, as :func:`_parse_completion_body` decoded it.
+
+    Raises:
+        AIResponseFormatError: The body has no ``data`` list. A gateway's
+            ``{"error": ...}`` under HTTP 200 or another API's reply would
+            otherwise read as a provider that has no models.
+    """
+    models = data.get("data")
+    if not isinstance(models, list):
+        excerpt = str(data)[:MALFORMED_BODY_EXCERPT_LENGTH]
+        raise AIResponseFormatError(
+            f"{MODELS_ENDPOINT} returned no model list: {excerpt}",
+        )
+    return [m["id"] for m in models if isinstance(m, dict) and "id" in m]

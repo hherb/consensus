@@ -4,14 +4,18 @@ Pure functions that operate on a Database instance and return
 frontend-safe dicts. No dependency on ConsensusApp.
 """
 
+import logging
 from typing import Callable, Optional
 
 from .ai_client import AIClient
+from .app_discussion_flow.helpers import describe_flow_error
 from .config import has_api_key, remove_api_key, save_api_key
 from .database import Database
 from .multi_user_policy import (
     SERVER_KEY_WRITE_REFUSED, PolicyError, check_env_var_name,
 )
+
+logger = logging.getLogger(__name__)
 
 #: Says whether a provider row may draw on a server-side (environment) key.
 EnvKeyFilter = Callable[[dict], bool]
@@ -180,7 +184,7 @@ async def fetch_models(
     db: Database,
     provider_id: int,
     resolve_key_fn: Callable[[int, str], str],
-) -> list[str]:
+) -> dict:
     """Fetch available models from a provider's API.
 
     Args:
@@ -190,11 +194,21 @@ async def fetch_models(
             resolves the API key from env or BYOK.
 
     Returns:
-        List of model name strings, or empty list if provider not found.
+        ``{"models": [...]}``. When the list could not be fetched,
+        ``models`` is empty and ``error`` says why in words safe to show
+        (#187): the model pickers print it, as an empty list alone reads
+        as a provider that has no models.
     """
     provider = db.get_provider(provider_id)
     if not provider:
-        return []
-    api_key = resolve_key_fn(provider_id, provider["api_key_env"] or "")
-    async with AIClient(provider["base_url"], api_key) as client:
-        return await client.list_models()
+        return {"models": [], "error": "This provider no longer exists."}
+    try:
+        api_key = resolve_key_fn(provider_id, provider["api_key_env"] or "")
+        async with AIClient(provider["base_url"], api_key) as client:
+            return {"models": await client.list_models()}
+    except Exception as e:
+        logger.warning(
+            "Could not list the models of provider %d", provider_id,
+            exc_info=True,
+        )
+        return {"models": [], "error": describe_flow_error(e)}

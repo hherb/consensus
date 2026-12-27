@@ -74,8 +74,8 @@ class CatalogMixin:
         return app_providers.get_providers(
             self.db, _request_api_keys_var.get({}), self._server_key_ok)
 
-    async def fetch_models(self, provider_id: int) -> list[str]:
-        """Fetch available models from a provider's API."""
+    async def fetch_models(self, provider_id: int) -> dict:
+        """Fetch a provider's models: ``{"models": [...], "error"?: str}``."""
         return await app_providers.fetch_models(
             self.db, provider_id, self.resolve_provider_api_key,
         )
