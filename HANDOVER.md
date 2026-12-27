@@ -2,8 +2,7 @@
 
 _Last updated: 2026-12-27. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #188 (#185).
-The open PR from branch `fix/document-backfill-migrations-80-156` closes #80,
-#156, #187 and #189. The suite is at **4812 passed, 1 skipped** on macOS
+PR #192 (open) closes #80, #156, #187 and #189. The suite is at **4812 passed, 1 skipped** on macOS
 (4801 passed, 12 skipped expected on Linux, where the Seatbelt tests are
 among the skips)._
 
