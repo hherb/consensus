@@ -408,16 +408,16 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- Decided, one migration each (see Decisions): #80 and #156. No call needed:
-  #187 a failed model-list fetch only shows "No models found".
+- Decided, one migration each (see Decisions): #80, #156. No call needed:
+  #187 silent model-list failure, #189 worker inherits the whole environment.
 - Need the repo owner's call: #186 a `--multi-user` visitor can point the
   embedding endpoint at an internal host (its default is `localhost`, so
   "public only" does not fit; the issue lists two options); #139 registration
   reveals a taken email and #128 an unverified OAuth sign-up can pre-hijack
   an address (both want an email-verification design).
-- Suggested next: #80, #156, #187; then ask about #186, or a ⬜ item in
-  `ROADMAP.md` (nearest: Argument Mapping, Tournament / Superforecasting,
-  lazy message loading).
+- Suggested next: #80, #156, #187, #189; then ask about #186, or a ⬜ item
+  in `ROADMAP.md` (Argument Mapping, Tournament / Superforecasting, lazy
+  message loading).
 
 ## Conventions and gotchas for the next session
 
