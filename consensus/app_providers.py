@@ -7,6 +7,8 @@ frontend-safe dicts. No dependency on ConsensusApp.
 import logging
 from typing import Callable, Optional
 
+import httpx
+
 from .ai_client import AIClient
 from .app_discussion_flow.helpers import describe_flow_error
 from .config import has_api_key, remove_api_key, save_api_key
@@ -207,8 +209,10 @@ async def fetch_models(
         async with AIClient(provider["base_url"], api_key) as client:
             return {"models": await client.list_models()}
     except Exception as e:
+        # A status error's message has no body, and the user sees an excerpt.
+        body = e.response.text if isinstance(e, httpx.HTTPStatusError) else ""
         logger.warning(
-            "Could not list the models of provider %d", provider_id,
-            exc_info=True,
+            "Could not list the models of provider %s%s", provider_id,
+            f": {body}" if body else "", exc_info=True,
         )
         return {"models": [], "error": describe_flow_error(e)}

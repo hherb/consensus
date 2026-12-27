@@ -6,7 +6,7 @@ that it is persisted and reaches every reader: the db rows, ``doc_list``,
 ``doc_ask``, ``doc_summary``, ``doc_get_text``, ``doc_get_chapter`` and the
 MCP ``read_document`` / ``search_documents``. Also pins the backfills for
 rows stored before that: 018 flags the pre-#78 ``'(Empty PDF)'`` rows, 019
-deletes their chunks so nothing is answered from them (issue #80), and 020
+deletes their chunks so nothing is retrieved from them (issue #80), and 020
 flags pre-017 rows whose text holds U+FFFD (issue #156).
 """
 
@@ -250,8 +250,9 @@ async def test_migration_drops_the_chunks_of_empty_pdf_rows(tmp_db):
     Issue #80, option 2: ``doc_ask`` must have nothing to answer from.
     """
     scan = _insert_legacy(tmp_db.conn, "scan.pdf", "(Empty PDF)")
-    ok = _insert_legacy(tmp_db.conn, "ok.md", "# Ok")
-    for doc_id, text in ((scan, "(Empty PDF)"), (ok, "# Ok")):
+    # A document that only mentions the placeholder keeps its chunks.
+    ok = _insert_legacy(tmp_db.conn, "ok.md", "Notes on (Empty PDF) rows")
+    for doc_id, text in ((scan, "(Empty PDF)"), (ok, "Notes on (Empty PDF) rows")):
         tmp_db.add_document_chunk(doc_id, 0, text, 0, len(text))
         embed_all(tmp_db, doc_id, NEAR)
 
@@ -261,6 +262,7 @@ async def test_migration_drops_the_chunks_of_empty_pdf_rows(tmp_db):
     assert len(tmp_db.get_chunks_with_embeddings(ok)) == 1
     assert tmp_db.conn.execute(
         "SELECT COUNT(*) FROM document_chunk_embeddings").fetchone()[0] == 1
+    assert tmp_db.get_document(ok)["fidelity"] == "full"
     assert tmp_db.get_document(scan)["fidelity"] == "degraded"
     assert tmp_db.get_document_markdown(scan) == "(Empty PDF)"
 

@@ -574,7 +574,7 @@ Rules:
 | `016_backfill_failed_summaries.sql` | Marks pre-#78 summaries that hold an LLM error as `failed` and clears them |
 | `017_document_fidelity.sql` | Adds `documents.fidelity` and `documents.parse_notes` (#81) |
 | `018_flag_empty_pdf_documents.sql` | Flags pre-#78 `'(Empty PDF)'` documents as `degraded` (#80), keeping their text and chunks |
-| `019_drop_empty_pdf_chunks.sql` | Deletes the chunks and embeddings of those `'(Empty PDF)'` documents, so nothing is answered from them (#80); the row, its text and its warning stay |
+| `019_drop_empty_pdf_chunks.sql` | Deletes the chunks and embeddings of those `'(Empty PDF)'` documents, so `doc_ask` and the library search retrieve nothing from them (#80); the row, its text and its warning stay |
 | `020_flag_replacement_char_documents.sql` | Flags documents stored before 017 whose text holds U+FFFD as `degraded`, with a note (#156) |
 
 `ALTER TABLE ... ADD COLUMN` is not idempotent in SQLite, so the version

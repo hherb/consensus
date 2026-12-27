@@ -60,12 +60,14 @@ async def test_a_model_list_comes_back_sorted_and_without_an_error(
     (lambda r: httpx.Response(200, text="<html>Welcome</html>"),
      "not JSON: <html>Welcome</html>"),
     (lambda r: httpx.Response(200, json={"error": {"message": "no route"}}),
+     "returned no model list: no route"),
+    (lambda r: httpx.Response(200, json={"data": [{"name": "m1"}, "m2"]}),
      "no model list"),
     (lambda r: httpx.Response(200, json=[{"id": "a"}]), "JSON list"),
     (_raises(ConfigurationError("That host is not public.")),
      "ConfigurationError: That host is not public."),
 ], ids=["rejected-key", "wrong-path", "unreachable", "html-page",
-        "error-object", "bare-list", "refused-host"])
+        "error-object", "entries-without-ids", "bare-list", "refused-host"])
 async def test_a_failed_fetch_says_why(
         tmp_db, monkeypatch, caplog, handler, expected):
     """Each failure reaches the caller in words, and the log."""
@@ -76,6 +78,25 @@ async def test_a_failed_fetch_says_why(
     assert result["models"] == []
     assert expected in result["error"]
     assert [r.levelno for r in caplog.records] == [logging.WARNING]
+
+
+async def test_an_entry_without_a_string_id_is_left_out(tmp_db, monkeypatch):
+    """One odd entry does not cost the list, or break its sorting."""
+    provider_id = _provider(tmp_db, monkeypatch, lambda r: httpx.Response(
+        200, json={"data": [{"id": "b"}, {"id": 7}, {"name": "x"}, {"id": "a"}]}))
+    assert await _fetch(tmp_db, provider_id) == {"models": ["a", "b"]}
+
+
+async def test_the_log_holds_the_whole_error_body(tmp_db, monkeypatch, caplog):
+    """The user sees an excerpt; the cause may sit past it. A string id logs too."""
+    body = "<html>" + "x" * 500 + " upstream said: quota exhausted</html>"
+    provider_id = _provider(
+        tmp_db, monkeypatch, lambda r: httpx.Response(403, text=body))
+    with caplog.at_level(logging.WARNING, logger="consensus.app_providers"):
+        result = await _fetch(tmp_db, str(provider_id))
+
+    assert "quota exhausted" not in result["error"]
+    assert "quota exhausted" in caplog.records[0].getMessage()
 
 
 async def test_an_unexpected_fault_names_its_class_not_its_message(

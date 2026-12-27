@@ -23,6 +23,9 @@ def test_only_allow_listed_variables_are_kept():
         "OPENAI_API_KEY": SECRET, "AWS_SECRET_ACCESS_KEY": SECRET,
         "HF_TOKEN": SECRET, "BRAVE_API_KEY": SECRET,
         "DATABASE_URL": f"postgres://u:{SECRET}@db/x", "PATHOLOGY": "no",
+        # A provider's key variable is free text, so it can sit under a prefix.
+        "PYTHON_GATEWAY_API_KEY": SECRET, "TORCH_API_KEY": SECRET,
+        "CONDA_TOKEN": SECRET, "LC_SECRET": SECRET, "MPL_PASSWORD": SECRET,
     }
     before = dict(env)
 

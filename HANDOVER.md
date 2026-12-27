@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-27. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #188 (#185).
-PR #192 (open) closes #80, #156, #187 and #189. The suite is at **4812
-passed, 1 skipped** on macOS (4801 passed, 12 skipped expected on Linux,
+PR #192 (open) closes #80, #156, #187 and #189. The suite is at **4815
+passed, 1 skipped** on macOS (4804 passed, 12 skipped expected on Linux,
 where the Seatbelt tests are among the skips)._
 
 ## Where the project stands
@@ -14,7 +14,7 @@ where the Seatbelt tests are among the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4812 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4815 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -103,9 +103,10 @@ fact. Keep these before touching the package:
   panel. Migration 018 flags the pre-#78 `'(Empty PDF)'` rows degraded and
   019 deletes their chunks and embeddings, so `doc_ask` and the library
   search find nothing to answer from; the row, its text and its warning stay
-  (#80). 020 flags rows stored before 017 whose text holds U+FFFD (#156; a
-  later row keeps what its parse recorded). Other rows older than 017 read
-  as `full`: their parse was never recorded.
+  (#80). 020 flags rows stored before 017 whose text holds U+FFFD (#156).
+  Other rows older than 017 read as `full`: their parse was never recorded.
+  Text that is not valid UTF-8 is still decoded with `errors="replace"` and
+  stored as `full` (#193).
 - **Retrieval has a relevance floor** (`MIN_SIMILARITY_THRESHOLD`) and
   reports embedding-dimension mismatches as errors, not silence.
 - **`validation.chapter_range()` owns chapter extent**; `extract_sections`
@@ -115,8 +116,8 @@ fact. Keep these before touching the package:
   *unimportable* backend means "install a library"); binary content raises
   instead of mojibake. `fetch_url_content` retries with backoff and enforces
   `MAX_DOCUMENT_BYTES` while streaming.
-- Deliberate behaviour changes: non-UTF-8 text documents and image-only
-  PDFs are now rejected rather than ingested as garbage.
+- Deliberate behaviour changes: text that decodes to more than 10% U+FFFD
+  and image-only PDFs are now rejected rather than ingested as garbage.
 
 **Testing lesson.** Mutate the fix back and watch a test fail; two
 `caplog.at_level(logging.ERROR)` checks were vacuous (the code logs at WARNING).
@@ -223,12 +224,15 @@ branch was mutation-checked.
 **The worker's environment is an allow-list** (#189):
 `tools_python/environment.worker_environment()` passes on only
 `WORKER_ENV_NAMES` and `WORKER_ENV_PREFIXES` (`constants.py`; compared
-upper-cased), so no API key from `.env` reaches the code. A library that needs
-another variable gets it added there; never add a prefix that could cover a
-credential (`HF_` has `HF_TOKEN`). Checked with numpy, matplotlib and torch on
-macOS, unfrozen; not in a frozen build, nor on Linux or Windows.
-`install_python_package` still runs `uv` with the full environment (it needs
-proxy and index settings).
+upper-cased), so the API keys from `.env` do not reach the code. A provider's
+key variable is free text, so a name under a prefix is still dropped when it
+holds a word in `WORKER_ENV_SECRET_WORDS` (`PYTHON_GATEWAY_API_KEY`); a key
+stored under a prefix name with none of those words would pass. The names left
+out are logged at debug level. A library that needs another variable gets it
+added there; never add a prefix that could cover a credential (`HF_` has
+`HF_TOKEN`). Checked with numpy, matplotlib and torch on macOS, unfrozen; not
+in a frozen build, nor on Linux or Windows. `install_python_package` still
+runs `uv` with the full environment (it needs proxy and index settings; #196).
 
 The handler's per-run dir is the worker's `TMPDIR`, `MPLCONFIGDIR` and `cwd`
 (its `os.getcwd()` fails in an unreadable dir). The Seatbelt profile names
@@ -326,9 +330,9 @@ code logs under its new module.
 
 **Watch:** `pricing.py` (498), `app_discussion_state.py` (488),
 `tools_document/handlers_rag.py` (484), `ai_client.py` (478) and
-`tools_python/execution.py` (477): split before the next addition. `static/discussion-actions.js` (506) and
-`evaluation/static/eval.js` (645) are over the cap; split them when next
-touched.
+`tools_python/execution.py` (477): split before the next addition.
+`static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
+are over the cap; split them when next touched.
 
 **Facade guards** (`tests/test_<name>_facade.py`) pin each package's `__all__`
 by identity and AST-scan call sites (a dropped lazy re-export fails only in

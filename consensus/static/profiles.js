@@ -107,8 +107,8 @@ export function openEntityDialog(entity) {
             `<option value="${p.id}" ${entity?.provider_id === p.id ? 'selected' : ''}>${escHtml(p.name)}</option>`
         ).join('');
 
-    $('#ai-model').innerHTML = '<option value="">-- Select a provider first --</option>';
-    $('#ai-model-custom').value = '';
+    // Resets the picker, and clears the error note of the profile shown before.
+    loadModelsForProvider('', '');
 
     if ((entity?.entity_type || 'human') === 'ai') {
         show('#ai-config');

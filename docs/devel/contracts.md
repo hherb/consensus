@@ -2,11 +2,12 @@
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
 2026-12-25; the speaking rotation on 2026-12-27) to keep the handover short;
-the #185 visitor URLs section was written here. Each rule was found by a
-characterization net during the #61 split or in the follow-up issues named;
-keep them when touching `consensus/auth/`, `consensus/server/`,
-`ConsensusApp._init_*_tools`, `consensus/pricing.py` or
-`consensus/app_discussion_rotation.py`.
+the #185 visitor URLs section, with its #187 bullet, was written here. Each
+rule was found by a characterization net during the #61 split or in the
+follow-up issues named; keep them when touching `consensus/auth/`,
+`consensus/server/`, `ConsensusApp._init_*_tools`, `consensus/pricing.py`,
+`consensus/app_discussion_rotation.py` or the method-state helpers in
+`consensus/app_discussion_flow/`.
 
 ## Authentication (`auth/`, #61 slice 15 — keep these contracts)
 
@@ -202,7 +203,8 @@ keeps those connections to public hosts:
   raises, `app_providers.fetch_models` returns `{"models": [], "error": ...}`
   worded by `describe_flow_error`, and `static/model-list.js` prints the
   reason under both pickers. The same goes for a rejected key, a wrong base
-  URL and an outage. Tests: `tests/test_model_list.py`.
+  URL, an outage and a list whose entries carry no string `id`; the log gets
+  the whole error body. Tests: `tests/test_model_list.py`.
 
 Tests: `tests/test_visitor_urls.py` (real httpx and httpcore over a mock
 socket backend; the mode through the real middleware; each wiring

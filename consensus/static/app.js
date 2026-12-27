@@ -97,12 +97,8 @@ function init() {
         }
     });
     $('#ai-provider').addEventListener('change', (e) => {
-        const pid = e.target.value;
-        if (pid) loadModelsForProvider(parseInt(pid), '');
-        else {
-            $('#ai-model').innerHTML = '<option value="">-- Select a provider first --</option>';
-            $('#ai-model-custom').value = '';
-        }
+        // With no provider this also clears the last provider's error note.
+        loadModelsForProvider(parseInt(e.target.value) || '', '');
     });
     $('#ai-model').addEventListener('change', () => {
         if ($('#ai-model').value) $('#ai-model-custom').value = '';
