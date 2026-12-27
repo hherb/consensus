@@ -39,7 +39,12 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
                           local_address: str | None = None,
                           socket_options: Any = None,
                           ) -> httpcore.AsyncNetworkStream:
-        """Connect to the first checked address of *host* that answers."""
+        """Connect to the first checked address of *host* that answers.
+
+        shortcut: the addresses are tried in turn, each with the full connect
+        timeout; stagger them (happy eyeballs) if a dual-stack host with a
+        dead route ever stalls an AI call.
+        """
         addresses = self._pins.get(host)
         if not addresses:
             raise httpcore.ConnectError(
@@ -98,9 +103,12 @@ def pinned_transport(pins: dict[str, list[str]]
         return None
     transport = httpx.AsyncHTTPTransport()
     # httpx takes no network backend, so its pool is rebuilt with one;
-    # tests/test_http_fetch_pinning.py fails if this stops connecting. The
-    # pool's own limits apply, which is fine for a client used for one fetch.
+    # tests/test_http_fetch_pinning.py fails if this stops connecting. Idle
+    # connections expire as in httpx's own pool: an AI or MCP client keeps
+    # its transport for a whole discussion (#185). httpcore's connection
+    # limit applies, which is plenty for one client.
     transport._pool = httpcore.AsyncConnectionPool(
         ssl_context=httpx.create_ssl_context(),
+        keepalive_expiry=httpx.Limits().keepalive_expiry,
         network_backend=PinnedBackend(pins, socket_backend()))
     return transport

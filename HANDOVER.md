@@ -1,9 +1,9 @@
 # HANDOVER
 
 _Last updated: 2026-12-27. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #182 (#160);
-#183 is fixed on its PR. The suite is at **4774 passed, 1 skipped** on macOS
-(4763 passed, 12 skipped expected on Linux, where the Seatbelt tests are among
+everything merged since (git history; contracts below), up to PR #184 (#183);
+#185 is fixed on its PR. The suite is at **4788 passed, 1 skipped** on macOS
+(4777 passed, 12 skipped expected on Linux, where the Seatbelt tests are among
 the skips)._
 
 ## Where the project stands
@@ -14,7 +14,7 @@ the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4774 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4788 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -122,9 +122,8 @@ fact. Keep these before touching the package:
 below threshold" in `doc_ask`; no summary regeneration, OCR or charset
 detection; `INDEXING_RETRY_INTERVAL` hardcoded at 60 s; pre-#78
 `'(Empty PDF)'` documents are flagged but still answerable (#80).
-Tests: `tests/test_tools_document_failures.py`, `tests/test_document_fidelity.py`
-(each wiring mutation-checked), `tests/test_background.py`,
-`tests/test_tools_document*.py`.
+Tests: `tests/test_tools_document*.py`, `tests/test_document_fidelity.py`
+(each wiring mutation-checked), `tests/test_background.py`.
 
 ## Unexpected errors name only their class (#92 — keep this contract)
 
@@ -330,12 +329,14 @@ announced and saved the switch.) Tests:
 `tests/test_method_state_save_failure.py` (mutation-checked for every site
 but the retry's blocked re-pause, whose record is JSON-safe).
 
-## Authentication, web server, tool loading, pricing
+## Authentication, web server, visitor URLs, tool loading, pricing
 
-The `auth/` and `server/` contracts, tool packages that fail to load (#96)
-and pricing downloads (#115, #118) live in
-[`docs/devel/contracts.md`](docs/devel/contracts.md); read it before
-touching `auth/`, `server/`, `ConsensusApp._init_*_tools` or `pricing.py`.
+The `auth/` and `server/` contracts, the public-hosts-only rule for a
+`--multi-user` visitor's provider and MCP URLs (#185), tool packages that
+fail to load (#96) and pricing downloads (#115, #118) live in
+[`docs/devel/contracts.md`](docs/devel/contracts.md); read it before touching
+`auth/`, `server/`, `ConsensusApp._init_*_tools`, `pricing.py`, or code that
+builds an `AIClient`.
 
 ## Open work
 
@@ -384,14 +385,9 @@ doc naming the old file.
   intended; ask the repo owner.
 - **No live-view path to change the devil's advocate after start**: the
   backend supports it (#104), but Set DA exists only on the setup roster.
-- **`--multi-user` still lets a visitor point a provider's `base_url` at an
-  internal host** (an SSRF; no server key goes with it since #172). The HTTP
-  MCP host check is check-then-connect, so DNS rebinding keeps a small window;
-  pinning the MCP HTTP client like `http_pinning` would close it.
-- **Server keys in `--multi-user`** are still used for unmodified seeded
-  providers (CLAUDE.md: env keys are the fallback); DEPLOYMENT.md says a
-  shared server stores none. Making it BYOK-only is one line in
-  `resolve_provider_api_key`; the repo owner's call.
+- **Server keys in `--multi-user`** still serve unmodified seeded providers,
+  though DEPLOYMENT.md says a shared server stores none. BYOK-only is one
+  line in `resolve_provider_api_key`; the repo owner's call.
 
 ### Deferred follow-ups (no issue filed)
 
@@ -412,14 +408,14 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- Need the repo owner's call: #156 whether to flag pre-017 rows holding U+FFFD
-  as degraded, and whether `add_document`'s `fidelity` becomes required; #80
-  whether to drop the chunks of the flagged pre-#78 `'(Empty PDF)'` documents
-  so `doc_ask` stops answering from them (the rows now warn; deleting stored
-  content was left to the repo owner); #139 registration reveals a taken email
-  and #128 an unverified OAuth sign-up can pre-hijack an address (both want an
-  email-verification design).
-- Suggested next: ask the repo owner about #156 and #80, or a ⬜ item in
+- Decided, one migration each (see Decisions): #80 and #156. No call needed:
+  #187 a failed model-list fetch only shows "No models found".
+- Need the repo owner's call: #186 a `--multi-user` visitor can point the
+  embedding endpoint at an internal host (its default is `localhost`, so
+  "public only" does not fit; the issue lists two options); #139 registration
+  reveals a taken email and #128 an unverified OAuth sign-up can pre-hijack
+  an address (both want an email-verification design).
+- Suggested next: #80, #156, #187; then ask about #186, or a ⬜ item in
   `ROADMAP.md` (nearest: Argument Mapping, Tournament / Superforecasting,
   lazy message loading).
 
@@ -498,3 +494,7 @@ doc naming the old file.
   {"triage"}`.
 - **Evidence gating annotates, never blocks** — see
   `memory/evidence-gating-philosophy.md`.
+- **#80 and #156 (2026-12-27):** a migration deletes the chunks and
+  embeddings of the flagged pre-#78 `'(Empty PDF)'` documents (the row and
+  its warning stay); another flags pre-017 rows whose text holds U+FFFD as
+  degraded, with a note. `add_document` keeps its `fidelity` default.

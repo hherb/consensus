@@ -1,4 +1,4 @@
-# Contracts to keep: authentication, web server, tool loading, pricing
+# Contracts to keep: authentication, web server, visitor URLs, tool loading, pricing
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; the last two sections on
 2026-12-25) to keep the handover short. Each rule was found by a
@@ -162,6 +162,46 @@ middleware through aiohttp's `TestClient` (sessions and SSE in
   `tests/test_server_facade.py` pins `__all__`, the one consumer
   (`__main__.py`) and every route → handler. **A new route goes in
   `app_factory.py` and that table; a new dispatch entry in `DISPATCH`.**
+
+## A visitor's URLs reach public hosts only (#185 — keep this contract)
+
+In `--multi-user` a visitor chooses a provider's base URL and an HTTP MCP
+server's URL, and the server connects to both. `consensus/visitor_urls.py`
+keeps those connections to public hosts:
+
+- **The mode is a `ContextVar`, `public_hosts_only`**, set for every route by
+  `visitor_urls_middleware` (true when the server has a `SessionManager`). No
+  call site passes it: six places build an `AIClient`, and a seventh would
+  forget.
+- **A client reads it once, in `__init__`**, never per request: the moderator
+  caches `AIClient`s and an MCP provider outlives the request that built it.
+  So **build such a client inside the request** (or a task started from it,
+  which copies the context). One built at start-up or in a thread pool that
+  does not copy the context is unguarded.
+- **The guard is the barrier, not a pre-check.** `visitor_client_kwargs()`
+  gives the `httpx.AsyncClient` a request hook (`public_host_guard`, on every
+  request) and the pinned transport of #102, so the name is not resolved a
+  second time. Call it once per `httpx.AsyncClient`: closing a client closes
+  its transport. `_mcp_server_refusal` still checks first, to give the reason
+  before a connection is tried.
+- **Errors keep their kind.** A refused host is a `ConfigurationError` (a
+  setting to fix, worded by us, shown as it is; `connection_error_text` keeps
+  a `PublicMessageError`'s text). A host that does not resolve is an
+  `httpx.ConnectError`: both clients retry it and it reads as a provider
+  fault, as without the guard.
+- Local modes are not guarded (Ollama and LM Studio are on `localhost`).
+  Behind an env/system proxy the guard runs but nothing is pinned (#102).
+  The guard resolves the name on the server, as every guarded fetch does, so
+  a `--multi-user` server needs working DNS even when a proxy carries its
+  traffic.
+- **Not covered:** the embedding endpoint in the memory config (#186; its
+  default is `localhost`, so it needs its own rule). `AIClient.list_models`
+  swallows every error, so a refused host there is an empty model list; the
+  reason shows at the first turn or method suggestion.
+
+Tests: `tests/test_visitor_urls.py` (real httpx and httpcore over a mock
+socket backend; the mode through the real middleware; each wiring
+mutation-checked).
 
 ## Tool packages that fail to load (#96 — keep this contract)
 

@@ -74,6 +74,12 @@ def test_guard_returns_every_checked_address_once(monkeypatch):
         PUBLIC_IP, OTHER_PUBLIC_IP]
 
 
+def test_a_pinned_pool_drops_idle_connections_as_httpx_does(wire):
+    """An AI client keeps its transport for a whole discussion (#185)."""
+    pool = http_pinning.pinned_transport({})._pool
+    assert pool._keepalive_expiry == httpx.Limits().keepalive_expiry
+
+
 async def test_fetch_connects_to_the_checked_address(monkeypatch, wire):
     """httpx must not resolve the host again; the second answer is internal."""
     looked_up: list[str] = []

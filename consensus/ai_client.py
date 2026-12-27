@@ -16,6 +16,7 @@ from .ai_response import (  # re-exported: this is the client's
     _malformed_body_detail,
     _parse_completion_body,
 )
+from .visitor_urls import public_hosts_only, visitor_client_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +157,8 @@ class AIClient:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
+        # Read now, not per request: the moderator caches clients (#185).
+        self._public_only = public_hosts_only.get()
         self._client: Optional[httpx.AsyncClient] = None
 
     def _max_tokens_param(self, max_tokens: int) -> dict:
@@ -264,6 +267,7 @@ class AIClient:
                 headers["Authorization"] = f"Bearer {self.api_key}"
             self._client = httpx.AsyncClient(
                 timeout=self.timeout, headers=headers,
+                **visitor_client_kwargs(self._public_only),
             )
         return self._client
 
@@ -304,8 +308,10 @@ class AIClient:
             "x-api-key": self.api_key,
             "anthropic-version": "2023-06-01",
         }
-        async with httpx.AsyncClient(timeout=self.timeout,
-                                     headers=headers) as client:
+        async with httpx.AsyncClient(
+            timeout=self.timeout, headers=headers,
+            **visitor_client_kwargs(self._public_only),
+        ) as client:
             models: list[str] = []
             url = f"{self.base_url}/models?limit=100"
             while url:

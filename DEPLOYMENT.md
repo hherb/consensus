@@ -135,7 +135,10 @@ error is answered with a summary and the exception class only, never the
 exception's message or a stack trace (in every mode). Logs go to stderr and
 to a rotating file, `<data dir>/logs/consensus.log`. `GET /health` returns
 `{"status": "ok", "active_sessions": N}`. URL fetches by tools refuse
-non-public hosts (SSRF guard).
+non-public hosts (SSRF guard). In `--multi-user` the same holds for a
+provider's base URL and an HTTP MCP server's URL, which a visitor enters:
+the server connects only to public addresses (#185). The embedding endpoint
+is not checked yet (#186).
 
 ---
 

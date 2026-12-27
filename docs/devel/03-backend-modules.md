@@ -223,6 +223,8 @@ session gets its own `ConsensusApp` via `SessionManager`, identified by a
 
 | Middleware | Purpose |
 |------------|---------|
+| `log_reader_middleware` | Sets `error_text.operator_holds_log`: in `--multi-user` an error points the visitor to the server operator, not to a log they cannot open (#160) |
+| `visitor_urls_middleware` | Sets `visitor_urls.public_hosts_only`: in `--multi-user` the AI and MCP HTTP clients built for the request reach public hosts only (#185) |
 | `security_headers_middleware` | Adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` |
 | `cors_middleware` | Rejects `/api/` requests from an unknown `Origin`. The local origin (`http://host:port`) and `CONSENSUS_ALLOWED_ORIGINS` are allowed |
 | `rate_limit_middleware` | Per-peer-IP limit (`RATE_LIMIT_MAX` = 120 per `RATE_LIMIT_WINDOW` = 60 s) on `/api/`; never keyed on a client-supplied cookie |
@@ -470,6 +472,7 @@ in `HANDOVER.md`; keep them when you touch a caller.
 | `dbkey.py` | `scoped_key(db, row_id)` -> `(db_path, row_id)`. Process-global bookkeeping (in-flight markers, failure records) must be keyed by it: in `--multi-user` every session's first row is id 1 |
 | `http_fetch.py` | `fetch_capped(url, *, max_bytes, timeout, guard, deadline, ...)` -- the one URL-fetch policy: retries transient faults (timeouts, DNS, 408/425/429, most 5xx) with exponential backoff, honours `Retry-After` up to `FETCH_MAX_RETRY_AFTER`, enforces a streaming size cap and an optional total deadline, and runs `guard` on every redirect hop. `require_public_host(url)` is the SSRF guard (all document, image and `fetch_webpage` fetches pass it, in every mode); `redact_url()` strips query and userinfo for logs. Raises `FetchRejected` / `FetchTooLarge` / `FetchUnavailable` (all `FetchError`) |
 | `http_pinning.py` | `pinned_transport(pins)` -- an httpx transport whose connections go only to the addresses the guard checked, so DNS rebinding cannot reach an internal host; TLS still verifies the hostname. Not used when an env/system proxy is configured (#102) |
+| `visitor_urls.py` | What a `--multi-user` visitor's URL may reach (#185): `public_hosts_only` (a `ContextVar` the server sets per request), `public_host_guard(url)` (`require_public_host`, raising `ConfigurationError` for a refused host and `httpx.ConnectError` for one that does not resolve) and `visitor_client_kwargs(public_only)`, the `httpx.AsyncClient` arguments `AIClient` and `MCPHTTPToolProvider` add |
 | `ai_response.py` | Pure parsing of completion bodies; `AIResponseFormatError` types a provider's unusable HTTP 200 body at the parse site |
 | `structured_output.py` / `structured_input.py` | Forced tool-call generation for structured phases (bounded validation retries; non-tool-capable models rejected at setup) / the form spec (`current_input_spec`) for a human in such a phase |
 | `evidence.py` | Evidence-tracked phases (#28): classifies each turn as grounded (tool-sourced or inline citation) or reasoning-based, logs it in `method_state["evidence_log"]` and annotates, never rejects |

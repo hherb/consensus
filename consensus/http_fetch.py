@@ -164,7 +164,7 @@ def require_public_host(url: str) -> list[str]:
 
     Raises:
         FetchRejected: The host resolves to a non-public address, or the
-            URL has no host.
+            URL has no host or one that is not a valid name.
         FetchUnavailable: The host does not resolve (retried, since DNS
             failures are often transient).
     """
@@ -179,6 +179,9 @@ def require_public_host(url: str) -> list[str]:
                                    socket.SOCK_STREAM)
     except socket.gaierror as e:
         raise FetchUnavailable(f"could not resolve {host}") from e
+    except UnicodeError as e:  # an empty label or one over 63 characters
+        raise FetchRejected(
+            f"{host} is not a valid host name") from e
     addresses: list[str] = []
     for _family, _type, _proto, _canon, sockaddr in infos:
         try:
@@ -266,6 +269,29 @@ def _guard_hook(guard: Guard, pins: dict[str, list[str]]
             raise FetchRejected(f"the URL guard returned no address for {host}")
         pins[host] = list(addresses)
     return hook
+
+
+def guarded_client_kwargs(guard: Guard) -> dict[str, Any]:
+    """Keyword arguments that put *guard* in front of an ``httpx.AsyncClient``.
+
+    The client runs *guard* before every request, redirect hops included,
+    and connects only to the addresses it returned (see ``http_pinning``;
+    behind a proxy the guard still runs, but nothing is pinned).
+
+    Args:
+        guard: Checks a request URL and returns the addresses it may reach.
+
+    Returns:
+        ``event_hooks`` and, unless a proxy is configured, ``transport``.
+        Build them once per client: closing the client closes the transport.
+    """
+    pins: dict[str, list[str]] = {}
+    kwargs: dict[str, Any] = {
+        "event_hooks": {"request": [_guard_hook(guard, pins)]}}
+    transport = pinned_transport(pins)
+    if transport is not None:
+        kwargs["transport"] = transport
+    return kwargs
 
 
 async def _read_capped(response: httpx.Response, shown_url: str,
@@ -358,13 +384,7 @@ async def _fetch_with_retries(
     *give_up_at* is the deadline in ``loop.time()`` terms, so a
     ``Retry-After`` past it fails now instead of sleeping into the timeout.
     """
-    client_kwargs: dict[str, Any] = {}
-    if guard:
-        pins: dict[str, list[str]] = {}
-        client_kwargs["event_hooks"] = {"request": [_guard_hook(guard, pins)]}
-        transport = pinned_transport(pins)
-        if transport is not None:
-            client_kwargs["transport"] = transport
+    client_kwargs = guarded_client_kwargs(guard) if guard else {}
     last_fault = ""
     attempts = 0
     async with httpx.AsyncClient(
