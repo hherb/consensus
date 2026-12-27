@@ -238,8 +238,8 @@ save of a live discussion's state goes through
 resets the in-memory fields to what a reload would build and re-raises; so
 post a notice only after the save. Keys starting with `_` are internal
 bookkeeping; one that must survive a method switch has to be added to the
-preserved set in `switch_discussion_method`. Contract detail: HANDOVER.md,
-"Speaking rotation after start".
+preserved set in `switch_discussion_method`. Contract detail:
+[contracts.md](contracts.md), "Speaking rotation after start".
 
 ---
 

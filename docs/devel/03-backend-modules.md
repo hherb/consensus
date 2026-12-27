@@ -167,8 +167,8 @@ all deactivated profiles for the reactivation UI.
 
 Participants can be added or removed, and roles changed, in a started
 discussion; every such change goes through
-`app_discussion_rotation.update_rotation()` (see `HANDOVER.md`, "Speaking
-rotation after start").
+`app_discussion_rotation.update_rotation()` (see [contracts.md](contracts.md),
+"Speaking rotation after start").
 
 ### BYOK (Bring Your Own Key)
 

@@ -717,8 +717,8 @@ these tools, allowing them to manage their own timeout internally.
 
 ## Sandboxed Python Code Execution
 
-Defined in the `tools_python/` package (`constants`, `schemas`, `execution`,
-`result`, `install`, `provider`) and `sandbox_worker.py`. Created via
+Defined in the `tools_python/` package (`constants`, `schemas`, `environment`,
+`execution`, `result`, `install`, `provider`) and `sandbox_worker.py`. Created via
 `create_python_provider(app)` and registered in
 `ConsensusApp._init_python_tools()`. No optional dependencies required — uses
 only Python stdlib.
@@ -749,7 +749,7 @@ ConsensusApp._init_python_tools()
 | Layer | Mechanism | Scope |
 |-------|-----------|-------|
 | **1. AST pre-analysis** | `_analyze_ast()` walks the AST before execution | Rejects blocked imports, `exec()`/`eval()`/`compile()` calls, dangerous dunder access (`__subclasses__`, `__globals__`, `__builtins__`, etc.) |
-| **2. Subprocess isolation** | Code runs in a separate process via `asyncio.create_subprocess_exec`, launched by `frozen.worker_command()`: `python -P <path>/sandbox_worker.py` (the worker is stdlib-only and imports nothing from `consensus`; `-P` keeps the package dir off its `sys.path`), or the bundled `consensus-worker` in a frozen app | Process crash or OOM kill cannot affect the host |
+| **2. Subprocess isolation** | Code runs in a separate process via `asyncio.create_subprocess_exec`, launched by `frozen.worker_command()`: `python -P <path>/sandbox_worker.py` (the worker is stdlib-only and imports nothing from `consensus`; `-P` keeps the package dir off its `sys.path`), or the bundled `consensus-worker` in a frozen app | Process crash or OOM kill cannot affect the host. The worker starts with `environment.worker_environment()`: an allow-list (`WORKER_ENV_NAMES` / `WORKER_ENV_PREFIXES` in `constants.py`) of the app's environment plus `TMPDIR` and `MPLCONFIGDIR`, so no API key from `.env` reaches it (#189) |
 | **3. Restricted builtins** | `_make_safe_builtins()` removes `BLOCKED_BUILTINS` | No `exec`, `eval`, `compile`, `__import__`, `breakpoint`, `exit`, `quit`, `input`, `help`, `globals`, `locals`, `vars`, `getattr`, `setattr`, `delattr`, `memoryview` |
 | **4. Import whitelist** | `_make_restricted_import()` only allows `ALLOWED_MODULES` | Blocks `os`, `sys`, `subprocess`, `socket`, `shutil`, `ctypes`, etc. |
 | **5. File I/O sandbox** | `_make_sandboxed_open()` restricts `open()` to temp dir; `io.open`/`io.FileIO` patched | No filesystem access outside the per-execution temp directory |

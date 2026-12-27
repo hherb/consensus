@@ -1,11 +1,11 @@
 # HANDOVER
 
 _Last updated: 2026-12-27. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #184 (#183);
-PR #188 fixes #185 and, in `--multi-user`, drops the Python tools and stops
-loading the operator's MCP config file. The suite is at **4795 passed, 1
-skipped** on macOS (4784 passed, 12 skipped expected on Linux, where the
-Seatbelt tests are among the skips)._
+everything merged since (git history; contracts below), up to PR #188 (#185).
+The open PR from branch `fix/document-backfill-migrations-80-156` closes #80,
+#156, #187 and #189. The suite is at **4812 passed, 1 skipped** on macOS
+(4801 passed, 12 skipped expected on Linux, where the Seatbelt tests are
+among the skips)._
 
 ## Where the project stands
 
@@ -15,7 +15,7 @@ Seatbelt tests are among the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4795 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4812 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -101,8 +101,11 @@ fact. Keep these before touching the package:
   `read_document` and the nothing-found replies return; MCP
   `search_documents` tags each degraded hit and `list_documents` returns
   both fields. `_docWarnings` shows it and a failed summary in the Documents
-  panel. Migration 018 flags the pre-#78 `'(Empty PDF)'` rows degraded,
-  leaving their text and chunks alone (#80). Other rows older than 017 read
+  panel. Migration 018 flags the pre-#78 `'(Empty PDF)'` rows degraded and
+  019 deletes their chunks and embeddings, so `doc_ask` and the library
+  search find nothing to answer from; the row, its text and its warning stay
+  (#80). 020 flags rows stored before 017 whose text holds U+FFFD (#156; a
+  later row keeps what its parse recorded). Other rows older than 017 read
   as `full`: their parse was never recorded.
 - **Retrieval has a relevance floor** (`MIN_SIMILARITY_THRESHOLD`) and
   reports embedding-dimension mismatches as errors, not silence.
@@ -121,8 +124,7 @@ fact. Keep these before touching the package:
 
 **Known gaps:** no test for "some rows dimension-mismatched AND the rest
 below threshold" in `doc_ask`; no summary regeneration, OCR or charset
-detection; `INDEXING_RETRY_INTERVAL` hardcoded at 60 s; pre-#78
-`'(Empty PDF)'` documents are flagged but still answerable (#80).
+detection; `INDEXING_RETRY_INTERVAL` hardcoded at 60 s.
 Tests: `tests/test_tools_document*.py`, `tests/test_document_fidelity.py`
 (each wiring mutation-checked), `tests/test_background.py`.
 
@@ -217,7 +219,17 @@ once stored, a document is not cancelled, #162),
 `tests/test_app_characterization.py` (`failed_provider_record`); each new
 branch was mutation-checked.
 
-## Sandbox worker files (#97, #163, #166, #169, #179 — keep this contract)
+## Sandbox worker (#97, #163, #166, #169, #179, #189 — keep this contract)
+
+**The worker's environment is an allow-list** (#189):
+`tools_python/environment.worker_environment()` passes on only
+`WORKER_ENV_NAMES` and `WORKER_ENV_PREFIXES` (`constants.py`; compared
+upper-cased), so no API key from `.env` reaches the code. A library that needs
+another variable gets it added there; never add a prefix that could cover a
+credential (`HF_` has `HF_TOKEN`). Checked with numpy, matplotlib and torch on
+macOS, unfrozen; not in a frozen build, nor on Linux or Windows.
+`install_python_package` still runs `uv` with the full environment (it needs
+proxy and index settings).
 
 The handler's per-run dir is the worker's `TMPDIR`, `MPLCONFIGDIR` and `cwd`
 (its `os.getcwd()` fails in an unreadable dir). The Seatbelt profile names
@@ -267,70 +279,26 @@ semaphores). The frozen worker has its own archive: `consensus.spec` names
 every whitelisted stdlib module for it (v2.0.0 shipped without `uuid`; fixed
 from the next DMG, checked with a worker-only probe build). Tests:
 `tests/test_tools_python_seatbelt.py` (real `sandbox-exec`, skipped off
-macOS) and `tests/test_tools_python_blocked_import.py` (fake worker, plus one
-real-Seatbelt run); each wiring mutation-checked, #166 and #169 too.
+macOS), `tests/test_tools_python_blocked_import.py` (fake worker, plus one
+real-Seatbelt run) and `tests/test_tools_python_environment.py`; each wiring
+mutation-checked, #166 and #169 too.
 
-## Speaking rotation after start (#104 — keep this contract)
+## Speaking rotation and `method_state` saves (#104, #107, #147, #150, #152)
 
-`app_discussion_rotation.update_rotation(discussion, db, restore, add=, remove=)`
-is the only code that changes the rotation of a started discussion;
-`add_to_discussion`, `remove_from_discussion` and `set_participant_role` all
-route through it (`reorder_da_in_turn_order` is gone). It keeps four copies in
-step — `turn_order`, `base_turn_order`, `method_state` `_turn_order` /
-`_turn_index`, and `discussion_members.turn_position`. **All the DB writes of
-one change are one transaction** (#107): `update_rotation` hands
-`db.save_rotation` the joiner's insert or the leaver's delete, every role (so
-a devil's-advocate swap commits both, and `revert_other_devils_advocates`
-changes memory only), the positions and `method_state`, and it rolls back on
-any failure; callers must not write the member row or role themselves. **A
-failed save leaves memory as it was** (#147): callers take
-`restore = snapshot_rotation(discussion)` *before* their first edit and pass
-it in; on failure `update_rotation` calls it, logs, and returns an error
-string the caller returns as `{"error": ...}` (the setup UI toasts it). Side
-effects outside the rotation (devil's-advocate tools via `assign_da_tools`,
-the join/leave notice via `post_notice`) run only after a successful save, and
-a failure there is a transcript notice, never an error for the saved change. A
-position update that matches fewer rows than the order names is logged as
-drift. Rules: the devil's advocate is last in both orders; a reorder never
-changes whose turn it is (`carry_turn_index`; a departed holder passes the
-turn to the next remaining member); the `_turn_index` stamp is re-pointed at
-the carried live index, not dropped, so a reload still restores a #19
-mid-round reset; a joiner enters the current phase only when that phase runs
-the whole roster — a narrowed phase (moderator-only, red team) is left alone
-until the method next derives the order (normally the next transition); a
-removal that would empty the current phase falls back to the roster, as
-`apply_method_turn_order` does. Only a **live** (active/paused) discussion
-persists any of this (`LIVE_STATUSES`): edits to a concluded discussion still
-in memory come from the setup screen after a refresh and are input for the
-next `start_discussion`, so they stay in memory and never rewrite the
-concluded record. Removing a non-member is an error. Tests:
-`tests/test_app_discussion_rotation.py` (each rule mutation-checked).
-
-**`serialize_method_state` raises `ValueError`** on a value JSON cannot
-encode (#150); it used to return `"{}"`, which its callers committed over
-the stored state. Never add a fallback there: the rotation rollback,
-`generate_ai_turn`'s internal-error notice and the API's 500 → `{error}`
-(desktop: a rejected promise, which `completeTurnFlow` must treat as a
-stop, or the auto-run loop repeats paid turns) are what report it. Store
-only JSON types in `method_state` (no sets).
-
-**Every live-discussion save goes through `helpers.save_method_state`**
-(#152), incl. `_increase_budgets`; rotation keeps its own rollback, and a
-`start_discussion` whose method init or save raises anything soft-deletes
-its row, clears `method_state` and keeps setup images pending. On a
-`ValueError` the helper writes nothing, resets `_DB_BACKED_FIELDS` (state,
-method, orders, turn position, status, budgets) to what
-`app_discussion_state.discussion_from_db` (a reload) builds, and re-raises
-(a failed reload is logged, never raised over it); messages stay, so an
-unsaved notice stays visible. So **post your own notice only after the
-save**: `complete_turn` and the blocked Triage handoff do;
-`generate_ai_turn` saves once, after the recommender. (The successful
-handoff and retry save after `switch_discussion_method` has already
-announced and saved the switch.) Tests:
-`tests/test_method_state_save_failure.py` (mutation-checked for every site
-but the retry's blocked re-pause, whose record is JSON-safe).
+`app_discussion_rotation.update_rotation` is the only code that changes the
+rotation of a started discussion; `serialize_method_state` raises on a value
+JSON cannot encode (never add a fallback); every live-discussion save goes
+through `helpers.save_method_state`. The full contract is in
+[`docs/devel/contracts.md`](docs/devel/contracts.md); read it before touching
+the rotation, roles, or a `method_state` write.
 
 ## Authentication, web server, visitor URLs, tool loading, pricing
+
+**A failed model-list fetch says why** (#187): `AIClient.list_models` raises
+(never add a catch-all there), `app_providers.fetch_models` returns
+`{"models": [...]}` plus, on a failure, an `error` worded by
+`describe_flow_error`, and `static/model-list.js` prints it under both model
+pickers. Tests: `tests/test_model_list.py`; the UI was checked in a browser.
 
 The `auth/` and `server/` contracts, the public-hosts-only rule for a
 `--multi-user` visitor's provider and MCP URLs (#185), tool packages that
@@ -357,9 +325,9 @@ refused; `max_rounds` / `cost_limit` 0 = unlimited (repo owner's calls, #146).
 A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
-**Watch:** `pricing.py` (498), `app_discussion_state.py` (488) and
-`tools_document/handlers_rag.py` (484): split
-before the next addition. `static/discussion-actions.js` (506) and
+**Watch:** `pricing.py` (498), `app_discussion_state.py` (488),
+`tools_document/handlers_rag.py` (484), `ai_client.py` (478) and
+`tools_python/execution.py` (477): split before the next addition. `static/discussion-actions.js` (506) and
 `evaluation/static/eval.js` (645) are over the cap; split them when next
 touched.
 
@@ -409,15 +377,18 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- Decided, one migration each (see Decisions): #80, #156. No call needed:
-  #187 silent model-list failure, #189 worker inherits the whole environment.
+- No call needed: #190 the model-list fetch makes one attempt, with no retry
+  or backoff (golden rule 5; keep the budget short, the picker is
+  interactive).
 - Need the repo owner's call: #186 a `--multi-user` visitor can point the
   embedding endpoint at an internal host (its default is `localhost`, so
-  "public only" does not fit; the issue lists two options); #139 registration
-  reveals a taken email and #128 an unverified OAuth sign-up can pre-hijack
-  an address (both want an email-verification design).
-- Suggested next: #80, #156, #187, #189; then ask about #186, or a ⬜ item
-  in `ROADMAP.md` (Argument Mapping, Tournament / Superforecasting, lazy
+  "public only" does not fit; the issue lists two options); #191 whether the
+  Python worker gets an operating-system sandbox on Linux (bubblewrap or a
+  user namespace); #139 registration reveals a taken email and #128 an
+  unverified OAuth sign-up can pre-hijack an address (both want an
+  email-verification design).
+- Suggested next: #190; then ask about #186 and #191, or a ⬜ item in
+  `ROADMAP.md` (Argument Mapping, Tournament / Superforecasting, lazy
   message loading).
 
 ## Conventions and gotchas for the next session
@@ -495,7 +466,5 @@ doc naming the old file.
   {"triage"}`.
 - **Evidence gating annotates, never blocks** — see
   `memory/evidence-gating-philosophy.md`.
-- **#80 and #156 (2026-12-27):** a migration deletes the chunks and
-  embeddings of the flagged pre-#78 `'(Empty PDF)'` documents (the row and
-  its warning stay); another flags pre-017 rows whose text holds U+FFFD as
-  degraded, with a note. `add_document` keeps its `fidelity` default.
+- **#156 (2026-12-27):** `add_document` keeps its `fidelity` default. (The
+  two migrations decided the same day, for #80 and #156, are 019 and 020.)

@@ -27,6 +27,28 @@ SEATBELT_PRIVATE_ROOTS: tuple[str, ...] = (
     "/Users", "/Volumes", "/private/tmp", "/private/var/tmp", "/private/var/folders",
     "/opt/homebrew/var", "/usr/local/var",
 )
+# The environment variables the sandbox worker inherits; nothing else of the
+# app's environment reaches it, which holds provider API keys (issue #189).
+# Names are compared upper-cased, as Windows does. Add a variable a library
+# needs here; never a prefix that could cover a credential (HF_ has HF_TOKEN).
+WORKER_ENV_NAMES = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TZ",
+    "LANG", "LANGUAGE", "__CF_USER_TEXT_ENCODING",
+    # Interpreter environments and the dynamic loader (CUDA, conda libraries).
+    "VIRTUAL_ENV", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH",
+    "DYLD_FALLBACK_LIBRARY_PATH",
+    # Windows: the interpreter does not start without SYSTEMROOT.
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT",
+    "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+    "PROGRAMDATA", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+})
+# Locale, the interpreter's own settings, conda, cache locations, and the
+# thread and device settings of the numerical libraries.
+WORKER_ENV_PREFIXES: tuple[str, ...] = (
+    "LC_", "PYTHON", "CONDA_", "XDG_", "MPL",
+    "OMP_", "MKL_", "OPENBLAS_", "VECLIB_", "NUMEXPR_", "KMP_", "BLIS_",
+    "CUDA_", "PYTORCH_", "TORCH_", "NUMBA_",
+)
 # Characters that would end or escape a string in a Seatbelt profile.
 SEATBELT_UNSAFE_PATH_CHARS = frozenset('"\\')
 # The last line of a worker traceback for a failed import of a top-level

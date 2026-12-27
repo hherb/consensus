@@ -1,11 +1,12 @@
-# Contracts to keep: authentication, web server, visitor URLs, tool loading, pricing
+# Contracts to keep: authentication, web server, visitor URLs, tool loading, pricing, rotation
 
-Moved verbatim from `HANDOVER.md` (2026-11-25; the last two sections on
-2026-12-25) to keep the handover short; the #185 visitor URLs section was
-written here. Each rule was found by a characterization net during the #61
-split or in the follow-up issues named; keep them when touching
-`consensus/auth/`, `consensus/server/`, `ConsensusApp._init_*_tools` or
-`consensus/pricing.py`.
+Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
+2026-12-25; the speaking rotation on 2026-12-27) to keep the handover short;
+the #185 visitor URLs section was written here. Each rule was found by a
+characterization net during the #61 split or in the follow-up issues named;
+keep them when touching `consensus/auth/`, `consensus/server/`,
+`ConsensusApp._init_*_tools`, `consensus/pricing.py` or
+`consensus/app_discussion_rotation.py`.
 
 ## Authentication (`auth/`, #61 slice 15 — keep these contracts)
 
@@ -255,3 +256,63 @@ for starts the gate applies to (`method_needs_tools`) plus Triage. An
 unknown model in a populated cache still passes on its first setup. Tests:
 `tests/test_pricing_background.py`, `_capability_wait.py` (**join the
 download thread before closing the DB** — otherwise it segfaults).
+
+## Speaking rotation after start (#104 — keep this contract)
+
+`app_discussion_rotation.update_rotation(discussion, db, restore, add=, remove=)`
+is the only code that changes the rotation of a started discussion;
+`add_to_discussion`, `remove_from_discussion` and `set_participant_role` all
+route through it (`reorder_da_in_turn_order` is gone). It keeps four copies in
+step — `turn_order`, `base_turn_order`, `method_state` `_turn_order` /
+`_turn_index`, and `discussion_members.turn_position`. **All the DB writes of
+one change are one transaction** (#107): `update_rotation` hands
+`db.save_rotation` the joiner's insert or the leaver's delete, every role (so
+a devil's-advocate swap commits both, and `revert_other_devils_advocates`
+changes memory only), the positions and `method_state`, and it rolls back on
+any failure; callers must not write the member row or role themselves. **A
+failed save leaves memory as it was** (#147): callers take
+`restore = snapshot_rotation(discussion)` *before* their first edit and pass
+it in; on failure `update_rotation` calls it, logs, and returns an error
+string the caller returns as `{"error": ...}` (the setup UI toasts it). Side
+effects outside the rotation (devil's-advocate tools via `assign_da_tools`,
+the join/leave notice via `post_notice`) run only after a successful save, and
+a failure there is a transcript notice, never an error for the saved change. A
+position update that matches fewer rows than the order names is logged as
+drift. Rules: the devil's advocate is last in both orders; a reorder never
+changes whose turn it is (`carry_turn_index`; a departed holder passes the
+turn to the next remaining member); the `_turn_index` stamp is re-pointed at
+the carried live index, not dropped, so a reload still restores a #19
+mid-round reset; a joiner enters the current phase only when that phase runs
+the whole roster — a narrowed phase (moderator-only, red team) is left alone
+until the method next derives the order (normally the next transition); a
+removal that would empty the current phase falls back to the roster, as
+`apply_method_turn_order` does. Only a **live** (active/paused) discussion
+persists any of this (`LIVE_STATUSES`): edits to a concluded discussion still
+in memory come from the setup screen after a refresh and are input for the
+next `start_discussion`, so they stay in memory and never rewrite the
+concluded record. Removing a non-member is an error. Tests:
+`tests/test_app_discussion_rotation.py` (each rule mutation-checked).
+
+**`serialize_method_state` raises `ValueError`** on a value JSON cannot
+encode (#150); it used to return `"{}"`, which its callers committed over
+the stored state. Never add a fallback there: the rotation rollback,
+`generate_ai_turn`'s internal-error notice and the API's 500 → `{error}`
+(desktop: a rejected promise, which `completeTurnFlow` must treat as a
+stop, or the auto-run loop repeats paid turns) are what report it. Store
+only JSON types in `method_state` (no sets).
+
+**Every live-discussion save goes through `helpers.save_method_state`**
+(#152), incl. `_increase_budgets`; rotation keeps its own rollback, and a
+`start_discussion` whose method init or save raises anything soft-deletes
+its row, clears `method_state` and keeps setup images pending. On a
+`ValueError` the helper writes nothing, resets `_DB_BACKED_FIELDS` (state,
+method, orders, turn position, status, budgets) to what
+`app_discussion_state.discussion_from_db` (a reload) builds, and re-raises
+(a failed reload is logged, never raised over it); messages stay, so an
+unsaved notice stays visible. So **post your own notice only after the
+save**: `complete_turn` and the blocked Triage handoff do;
+`generate_ai_turn` saves once, after the recommender. (The successful
+handoff and retry save after `switch_discussion_method` has already
+announced and saved the switch.) Tests:
+`tests/test_method_state_save_failure.py` (mutation-checked for every site
+but the retry's blocked re-pause, whose record is JSON-safe).

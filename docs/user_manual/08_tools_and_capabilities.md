@@ -56,7 +56,8 @@ Allows AI participants to write and execute Python code in a secure sandbox. Not
 - No system commands
 - File I/O limited to a temporary directory created for that run
 - Resource limits: 70% of free RAM, 70% of CPU cores, and a wall-clock timeout
-- On macOS, an additional operating-system sandbox (`sandbox-exec`) that blocks the network, lets the code write only inside its run directory, and stops it reading files in user-data locations (home folders, external volumes, temp folders, Homebrew service data) beyond what Python itself needs
+- Only the environment variables Python and the numerical libraries need, so the API keys Consensus has loaded are not passed to it
+- On macOS only, an additional operating-system sandbox (`sandbox-exec`) that blocks the network, lets the code write only inside its run directory, and stops it reading files in user-data locations (home folders, external volumes, temp folders, Homebrew service data) beyond what Python itself needs
 
 If the macOS sandbox stops the code runner from loading its own files, the tool reports a server configuration problem rather than an error in the code; the details are in the application log.
 
