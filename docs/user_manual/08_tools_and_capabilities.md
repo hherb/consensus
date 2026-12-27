@@ -43,7 +43,7 @@ Provides AI participants with access to documents attached to the discussion and
 
 ## Sandboxed Python Execution
 
-Allows AI participants to write and execute Python code in a secure sandbox.
+Allows AI participants to write and execute Python code in a secure sandbox. Not available on a shared (`--multi-user`) server, where the code would run on a machine every visitor shares.
 
 **Tools provided:**
 - `execute_python(code, description)` — Run Python code in a subprocess with restricted access. REPL-like: the value of the last expression is captured and returned.

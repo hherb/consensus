@@ -2,9 +2,9 @@
 
 _Last updated: 2026-12-27. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #184 (#183);
-#185 is fixed on its PR. The suite is at **4788 passed, 1 skipped** on macOS
-(4777 passed, 12 skipped expected on Linux, where the Seatbelt tests are among
-the skips)._
+PR #188 fixes #185 and drops the Python tools in `--multi-user`. The suite is
+at **4791 passed, 1 skipped** on macOS (4780 passed, 12 skipped expected on
+Linux, where the Seatbelt tests are among the skips)._
 
 ## Where the project stands
 
@@ -14,7 +14,7 @@ the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4788 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4791 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)

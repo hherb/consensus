@@ -102,6 +102,8 @@ Pause the AI's turn to request input from the human user. The frontend displays 
 
 Execute Python code in a secure, sandboxed subprocess. Designed for calculations, data analysis, string processing, ML experiments, and any computation that benefits from running actual code.
 
+Not available in `--multi-user`, and neither is [Install Python Package](#install-python-package): the code and the installs would run as the server, which every visitor shares.
+
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `code` | string | yes | — | Python code to execute |

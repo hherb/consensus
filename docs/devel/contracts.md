@@ -219,6 +219,15 @@ Document tools import `tools_memory`, so a broken memory package lists both.
 Tests: `tests/test_app_characterization.py` (`tool_package` / `tool_load` /
 `tool_provider`).
 
+**Visitors get no code execution.** In `--multi-user`, `_init_python_tools`
+registers nothing: `execute_python` and `install_python_package` would run a
+visitor's code and installs as the server, with its environment, and only
+macOS has an operating-system sandbox. It is off on purpose, so `get_state()`
+does not list it as a failure. Keep it so until the operating system isolates
+each run (no network, an empty environment, its own file system): the checks
+written in Python are not a barrier against a visitor. Tests:
+`tests/test_multi_user_policy.py` (`code_execution`).
+
 ## Pricing downloads (#115, #118 — keep this contract)
 
 `PricingCache` lookups (`calculate_cost_with_refresh`, `has_input_modality`,

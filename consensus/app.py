@@ -190,7 +190,15 @@ class ConsensusApp(
         self.images_available = self._load_tool_package("Image", build)
 
     def _init_python_tools(self) -> None:
-        """Register Python code execution tool provider."""
+        """Register Python code execution tool provider.
+
+        Not in ``--multi-user``: a visitor's code and package installs would
+        run as the server, next to every other visitor
+        (``multi_user_policy``).
+        """
+        if self.multi_user:
+            return
+
         def build() -> ToolProvider:
             from .tools_python import create_python_provider
             return create_python_provider(app=self)
@@ -351,7 +359,9 @@ class ConsensusApp(
                 ("Memory", self.memory_available),
                 ("Document", self.documents_available),
                 ("Image", self.images_available),
-                ("Python execution", self.python_tools_available),
+                # Off on purpose in --multi-user: not a failure to report.
+                ("Python execution",
+                 self.python_tools_available or self.multi_user),
             ) if not ok
         ]
         # Whether the active phase tracks evidence (#28) — lets the frontend

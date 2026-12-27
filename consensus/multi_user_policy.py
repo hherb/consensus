@@ -12,7 +12,9 @@ and SQLite file, but they all share one process, its ``os.environ`` and its
   or name an arbitrary environment variable, and read it off the wire.
 * **Launching processes.** A stdio MCP server is a command the server runs;
   an HTTP one is a URL the server connects to. Visitors get neither stdio nor
-  a non-public host.
+  a non-public host. ``execute_python`` and ``install_python_package`` run a
+  visitor's code and installs as the server, with its environment, so a
+  session app does not register them (``ConsensusApp._init_python_tools``).
 
 A provider's base URL is the visitor's to choose, but the server connects to
 public hosts only; ``visitor_urls`` holds that check, since it needs DNS.

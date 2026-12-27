@@ -1,4 +1,4 @@
-"""--multi-user limits on server keys and MCP servers.
+"""--multi-user limits on server keys, MCP servers and code execution.
 
 In ``--multi-user`` every visitor shares one process, its ``os.environ`` and
 ``~/.consensus/.env``. These tests pin what a visitor can no longer do: write
@@ -252,3 +252,27 @@ async def test_session_manager_builds_multi_user_apps(tmp_path):
         assert app is not None and app.multi_user is True
     finally:
         await mgr.stop()
+
+
+# --- Code execution in --multi-user ------------------------------------------
+
+PYTHON_TOOLS = {"execute_python", "install_python_package"}
+
+
+async def _tool_names(app: ConsensusApp) -> set[str]:
+    return {t.name for t in await app.tool_registry.list_all_tools()}
+
+
+async def test_visitor_gets_no_code_execution_tools(mu_app):
+    """A visitor's code would run as the server, with its environment."""
+    assert not PYTHON_TOOLS & await _tool_names(mu_app)
+    assert "python_exec" not in {
+        p["name"] for p in mu_app.db.get_tool_providers()}
+
+
+def test_refused_code_execution_is_not_reported_as_a_load_failure(mu_app):
+    assert "Python execution" not in mu_app.get_state()["tool_load_failures"]
+
+
+async def test_single_user_keeps_code_execution(su_app):
+    assert PYTHON_TOOLS <= await _tool_names(su_app)

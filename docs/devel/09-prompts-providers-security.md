@@ -175,8 +175,10 @@ maintain these invariants:
   (set by `SessionManager`) refuses `api_key` on `add_provider` /
   `update_provider` (`.env` and `os.environ` are shared by every visitor),
   limits the environment-key fallback as described under BYOK, refuses every
-  MCP transport but `http` (anything else launches a local command) and runs
-  the SSRF guard on HTTP ones. The checks are pure functions in
+  MCP transport but `http` (anything else launches a local command), runs
+  the SSRF guard on HTTP ones, and registers no Python tools
+  (`execute_python` and `install_python_package` would run a visitor's code
+  and installs as the server). The key and MCP checks are pure functions in
   `consensus/multi_user_policy.py`.
 
 - **A visitor's URL reaches public hosts only** (#185). In `--multi-user` a
