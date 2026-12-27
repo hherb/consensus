@@ -17,7 +17,7 @@ from typing import Any, Callable, Optional
 
 import httpx
 
-from consensus.error_text import public_error
+from consensus.error_text import log_pointer, public_error
 from consensus.tools import ToolContext, ToolDefinition, ToolProvider, ToolResult
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,23 @@ MCP_PROTOCOL_VERSION = "2025-03-26"
 # Retry settings
 MAX_RETRIES = 3
 RETRY_BACKOFF_BASE = 1.0
+
+
+def connection_error_text(exc: Exception) -> str:
+    """Return the part of a connection error that is safe to show (#160).
+
+    httpx quotes the request URL, and h11 a malformed header, in its
+    messages; either may hold a credential, so an httpx error is named by
+    its HTTP status, or by its class and a pointer to the log. A
+    ``RuntimeError`` is worded by our MCP clients around the server's own
+    error, and an ``OSError`` is a stdio server's dropped pipe or a timeout,
+    so both keep their text.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, (OSError, RuntimeError)):
+        return str(exc) or type(exc).__name__
+    return f"{type(exc).__name__} ({log_pointer()})"
 
 
 class MCPHTTPToolProvider(ToolProvider):
@@ -112,7 +129,7 @@ class MCPHTTPToolProvider(ToolProvider):
             return True
         except Exception as e:
             logger.exception("Failed to connect to MCP HTTP server %s", self.name)
-            self.last_error = str(e) or type(e).__name__
+            self.last_error = connection_error_text(e)
             await self.close()
             return False
 

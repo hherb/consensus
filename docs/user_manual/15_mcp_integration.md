@@ -101,12 +101,12 @@ The search tools need the embedding service configured in the Memory tab (see [C
 
 ### Arguments and Errors
 
-- **Arguments are checked** against each tool's input schema before the tool runs: a missing required argument or a value of the wrong type is rejected with a message naming it. Numbers sent as strings (`"5"`) are accepted, and an explicit `null` for an optional argument counts as "not given".
+- **Arguments are checked** against each tool's input schema before the tool runs: a missing required argument or a value of the wrong type is rejected with a message naming it. Numbers sent as strings (`"5"`) are accepted. An argument the tool does not have, a `limit` below 1 and a negative `max_rounds` or `cost_limit` are rejected. An explicit `null` for an optional argument counts as "not given", except for an id (`entity_id`, `entity_ids`, `moderator_id`): leave it out instead.
 - **A tool that fails returns an error result** (`isError: true`, text starting `Error:`) rather than a protocol error, so the calling agent sees what went wrong. Unexpected failures name only the kind of error, never internal details such as file paths. An unknown tool name or malformed parameters are JSON-RPC errors.
 
 ### `run_discussion`
 
-`run_discussion` takes a `topic` and optionally `entity_ids` (AI entities; if omitted, up to three are picked automatically), `moderator_id`, `max_rounds` (default 3) and `cost_limit` in USD (default 1.00). It runs the AI turns (for at most 10 minutes), concludes the discussion, and returns JSON with:
+`run_discussion` takes a `topic` and optionally `entity_ids` (AI entities; if omitted, up to three are picked automatically), `moderator_id`, `max_rounds` (default 3) and `cost_limit` in USD (default 1.00); 0 lifts either limit. It runs the AI turns (for at most 10 minutes), concludes the discussion, and returns JSON with:
 
 | Field | Meaning |
 |-------|---------|

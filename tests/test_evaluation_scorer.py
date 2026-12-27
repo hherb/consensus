@@ -250,7 +250,8 @@ class TestLlmJudgeScore:
         assert r["error"] == "JudgeReplyError: judge reply is not a JSON object"
         judge_calls.reply = "not json"
         r = await llm_judge_score("p", GOLD, "c", "http://j/v1", "m")
-        assert r["error"] == "JSONDecodeError"
+        assert r["error"] == (
+            "JSONDecodeError (details in the application log)")
 
 
 class TestLlmJudgeRunFromDb:

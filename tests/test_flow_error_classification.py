@@ -24,10 +24,11 @@ from consensus.ai_client import AIClient, AIResponseFormatError
 from consensus.app_discussion_flow.conclusion import conclude_discussion, mediate
 from consensus.app_discussion_flow.helpers import (
     ERROR_KIND_CONFIG, ERROR_KIND_INTERNAL, ERROR_KIND_PROVIDER,
-    UNSAVED_NOTICE_SUFFIX, classify_flow_error, describe_flow_error,
+    classify_flow_error, describe_flow_error, unsaved_notice_suffix,
     post_notice,
 )
 from consensus.app_discussion_flow.method_switch import run_triage_recommender
+from consensus.error_text import operator_holds_log
 from consensus.models import ConfigurationError, MessageRole
 from consensus.methods.recommender import RecommenderError
 
@@ -117,12 +118,21 @@ class TestDescribeFlowError:
 
     def test_internal_error_names_its_type(self):
         """``str(KeyError('x'))`` is just ``'x'`` — useless on its own."""
-        assert describe_flow_error(KeyError("positions")) == "KeyError"
+        assert describe_flow_error(KeyError("positions")) == (
+            "KeyError (details in the application log)")
 
     def test_internal_detail_is_truncated(self):
         """An internal exception can carry a huge repr; a toast cannot."""
         detail = describe_flow_error(ConfigurationError("x" * 5000))
         assert len(detail) < 300
+
+    def test_a_malformed_key_is_not_quoted(self):
+        """h11 quotes the whole header it rejects, API key included."""
+        err = httpx.LocalProtocolError(
+            "Illegal header value b'Bearer s3cret '")
+        assert classify_flow_error(err) == ERROR_KIND_PROVIDER
+        assert describe_flow_error(err) == (
+            "LocalProtocolError (details in the application log)")
 
     def test_recommender_error_unwraps_to_the_provider_body(self):
         cause = _http_status_error(401, '{"error":{"message":"Invalid key"}}')
@@ -134,7 +144,8 @@ class TestDescribeFlowError:
         """The cause is described, and an internal one by class alone (#157)."""
         err = RecommenderError("wrapped")
         err.__cause__ = OSError("/home/someone/secret.db")
-        assert describe_flow_error(err) == "OSError"
+        assert describe_flow_error(err) == (
+            "OSError (details in the application log)")
 
 
 # ---------------------------------------------------------------------------
@@ -321,7 +332,7 @@ class TestRealRecommenderSurfacesFailure:
         detail = await run_triage_recommender(disc, mod, boom)
 
         assert detail
-        assert detail == "RuntimeError"
+        assert detail == "RuntimeError (details in the application log)"
         assert disc.method_state["recommender_error"]
 
     @pytest.mark.asyncio
@@ -355,6 +366,17 @@ class TestRealRecommenderSurfacesFailure:
 class TestPostNoticeDisclosesUnsavedNotices:
     """A notice that silently vanishes on reload is still a silent failure."""
 
+    @pytest.mark.parametrize("remote,pointer", [
+        (False, "details in the application log"),
+        (True, "the server operator can find details in the log"),
+    ])
+    def test_suffix_points_to_whoever_holds_the_log(self, remote, pointer):
+        token = operator_holds_log.set(remote)
+        try:
+            assert unsaved_notice_suffix().endswith(f"reloaded; {pointer}.)*")
+        finally:
+            operator_holds_log.reset(token)
+
     def test_successful_write_reports_persisted(
         self, tmp_db, discussion_with_entities,
     ):
@@ -363,7 +385,7 @@ class TestPostNoticeDisclosesUnsavedNotices:
         msg, persisted = post_notice(
             disc, tmp_db, disc.moderator, "something happened")
         assert persisted is True
-        assert UNSAVED_NOTICE_SUFFIX not in msg.content
+        assert unsaved_notice_suffix() not in msg.content
         rows = tmp_db.get_messages(disc.id)
         assert any("something happened" in r["content"] for r in rows)
 
@@ -381,7 +403,7 @@ class TestPostNoticeDisclosesUnsavedNotices:
         # Still visible now...
         assert "something happened" in msg.content
         # ...and honest about not surviving a reload.
-        assert UNSAVED_NOTICE_SUFFIX in msg.content
+        assert unsaved_notice_suffix() in msg.content
         assert disc.messages[-1] is msg
 
     def test_failed_write_does_not_raise(

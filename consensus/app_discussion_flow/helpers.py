@@ -17,7 +17,7 @@ import httpx
 
 from ..app_discussion_state import discussion_from_db
 from ..database import Database
-from ..error_text import PublicMessageError
+from ..error_text import PublicMessageError, log_pointer
 from ..methods import get_active_method, serialize_method_state
 from ..models import Discussion, Entity, Message, MessageRole
 
@@ -112,15 +112,16 @@ def describe_internal_error(e: Exception) -> str:
     The exception type is always named (issue #74), but its message only
     when we worded it ourselves (a :class:`PublicMessageError`, such as a
     ``ConfigurationError``): any other message can carry a database file
-    path or a URL with a credential in it, so it stays in the log (#157).
+    path or a URL with a credential in it, so it stays in the log (#157),
+    and the class name is followed by a pointer to that log (#160).
     A kept message is truncated on the same budget as a provider body, to
     stay readable in a transcript notice and a toast.
     """
     name = type(e).__name__
-    if not isinstance(e, PublicMessageError):
-        return name
-    message = str(e).strip()[:_ERROR_DETAIL_LENGTH].strip()
-    return f"{name}: {message}" if message else name
+    message = ""
+    if isinstance(e, PublicMessageError):
+        message = str(e).strip()[:_ERROR_DETAIL_LENGTH].strip()
+    return f"{name}: {message}" if message else f"{name} ({log_pointer()})"
 
 
 def describe_flow_error(e: Exception) -> str:
@@ -136,13 +137,16 @@ def describe_flow_error(e: Exception) -> str:
     return describe_internal_error(unwrapped)
 
 
-#: Appended to a notice that could not be written to the database, so the
-#: reader knows the transcript they are looking at will not match the one
-#: they get back after a reload (golden rule 6).
-UNSAVED_NOTICE_SUFFIX = (
-    "\n\n*(This notice could not be saved — it will disappear when the "
-    "discussion is reloaded. See the application log for details.)*"
-)
+def unsaved_notice_suffix() -> str:
+    """Return what a notice that could not be written to the database adds.
+
+    It tells the reader that the transcript they are looking at will not
+    match the one they get back after a reload (golden rule 6).
+    """
+    return (
+        "\n\n*(This notice could not be saved — it will disappear when the "
+        f"discussion is reloaded; {log_pointer()}.)*"
+    )
 
 
 def post_notice(
@@ -181,7 +185,7 @@ def post_notice(
             "Could not persist the %s notice for discussion %s",
             role.value, discussion.id,
         )
-        msg.content += UNSAVED_NOTICE_SUFFIX
+        msg.content += unsaved_notice_suffix()
         return msg, False
     return msg, True
 
@@ -236,9 +240,11 @@ def describe_turn_error(e: Exception) -> str:
     which is where providers put the actionable message ("Insufficient
     balance", "tool_choice ... incompatible", ...) — so for HTTP errors
     the body is parsed (OpenAI-style ``{"error": {"message": ...}}``,
-    with raw-snippet fallback) and prefixed with the status code.  Other
-    exceptions use their message, falling back to the class name when
-    empty (golden rule 6: caught errors must reach the UI).
+    with raw-snippet fallback) and prefixed with the status code.  A
+    ``LocalProtocolError`` is named by class alone: h11 quotes the header
+    it rejects, API key included.  Other exceptions use their message,
+    falling back to the class name when empty (golden rule 6: caught
+    errors must reach the UI).
     """
     if isinstance(e, httpx.HTTPStatusError):
         body = (e.response.text or "").strip()
@@ -254,6 +260,8 @@ def describe_turn_error(e: Exception) -> str:
         prefix = f"HTTP {e.response.status_code}"
         detail = detail[:_ERROR_DETAIL_LENGTH].strip()
         return f"{prefix}: {detail}" if detail else prefix
+    if isinstance(e, httpx.LocalProtocolError):
+        return describe_internal_error(e)
     return str(e).strip() or type(e).__name__
 
 

@@ -174,10 +174,11 @@ maintain these invariants:
 - **`--multi-user` visitors share one process.** `ConsensusApp(multi_user=True)`
   (set by `SessionManager`) refuses `api_key` on `add_provider` /
   `update_provider` (`.env` and `os.environ` are shared by every visitor),
-  limits the environment-key fallback as described under BYOK, refuses stdio
-  MCP servers and runs the SSRF guard on HTTP ones. The checks are pure
-  functions in `consensus/multi_user_policy.py`. Still open: a visitor can
-  point a provider's `base_url` at an internal host (without a server key).
+  limits the environment-key fallback as described under BYOK, refuses every
+  MCP transport but `http` (anything else launches a local command) and runs
+  the SSRF guard on HTTP ones. The checks are pure functions in
+  `consensus/multi_user_policy.py`. Still open: a visitor can point a
+  provider's `base_url` at an internal host (without a server key).
 
 - **BYOK keys are never persisted server-side.** In multi-user mode, API keys
   sent via `X-API-Keys` headers are used for the duration of the request and
@@ -188,15 +189,22 @@ maintain these invariants:
   `tools_image/storage.py` `_safe_image_path()` does the same for stored
   images.
 
-- **Error text never carries an exception's message.** A catch-all that
-  answers the browser, the transcript or a model (the `/api/<method>` 500,
-  tool failures, flow notices, MCP and fetch failures) shows
+- **Error text never carries an exception's message.** A catch-all that answers
+  the browser, the transcript or a model (the `/api/<method>` 500, tool
+  failures, flow notices, MCP and fetch failures) shows
   `error_text.public_error(summary, exc)` — the summary and the exception
   class, plus the HTTP status for an `httpx.HTTPStatusError` — and logs the
   full exception, because the message may hold a credentialed URL or an
   internal file path (#92, #157). Only a `PublicMessageError` (a message we
   word ourselves, such as `ConfigurationError` or `MemoryUnavailableError`)
-  keeps its text. URLs in fetch errors and logs go through
+  keeps its text. A flow error named by class alone adds
+  `error_text.log_pointer()`: "details in the application log", or in
+  `--multi-user`, where the visitor cannot open it, "the server operator can
+  find details in the log" (#160). Two exceptions keep an exception's own
+  text: a provider error in a flow notice (`describe_turn_error`; not a
+  `LocalProtocolError`, which quotes the API key it rejects), and an MCP
+  connection failure that is a JSON-RPC error, a timeout, a dropped pipe or a
+  stdio launch error. URLs in fetch errors and logs go through
   `http_fetch.redact_url()`.
 
 - **SSRF guard on every URL fetch.** Document, image and `fetch_webpage`

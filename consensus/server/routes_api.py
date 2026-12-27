@@ -6,7 +6,7 @@ from functools import partial
 
 from aiohttp import web
 
-from ..error_text import public_error
+from ..error_text import operator_holds_log, public_error
 from .constants import CAPACITY_ERROR
 from .context import (
     CTX_KEY, extract_api_keys, get_app_for_request, set_session_cookie,
@@ -25,6 +25,7 @@ async def handle_api(request: web.Request) -> web.StreamResponse:
     """
     ctx = request.app[CTX_KEY]
     method = request.match_info["method"]
+    operator_holds_log.set(ctx.session_mgr is not None)
 
     app, sid = await get_app_for_request(request)
     if app is None:
@@ -157,7 +158,8 @@ async def handle_api(request: web.Request) -> web.StreamResponse:
         "update_mcp_server": lambda: partial(app.update_mcp_server,
             data["server_id"],
             **{k: v for k, v in data.items()
-               if k in ("name", "description", "command", "args", "env", "enabled")}),
+               if k in ("name", "description", "command", "args", "env",
+                        "enabled", "transport", "url", "headers")}),
         "delete_mcp_server": lambda: partial(app.delete_mcp_server,
             data["server_id"]),
         "test_mcp_connection": lambda: partial(app.test_mcp_connection,

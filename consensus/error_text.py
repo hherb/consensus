@@ -5,7 +5,22 @@ query string (httpx) or an internal file path (SQLite, which matters in
 ``--multi-user``). Callers log the exception in full and show only this.
 """
 
+import contextvars
+
 import httpx
+
+#: Whether the log belongs to someone other than the reader. Set by the
+#: ``/api/`` dispatch: a ``--multi-user`` visitor cannot open the server's log.
+operator_holds_log: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "operator_holds_log", default=False,
+)
+
+
+def log_pointer() -> str:
+    """Say where the details of an error are, for whoever reads it (#160)."""
+    if operator_holds_log.get():
+        return "the server operator can find details in the log"
+    return "details in the application log"
 
 
 class PublicMessageError(Exception):

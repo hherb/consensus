@@ -131,8 +131,11 @@ DISPATCH = [
      {"transport": "http", "url": "http://u", "headers": {"H": "1"}}),
     ("get_mcp_servers", {}, "get_mcp_servers", (), {}),
     ("update_mcp_server", {"server_id": 2, "name": "n", "enabled": False,
-                           "transport": "ignored", "url": "ignored"},
-     "update_mcp_server", (2,), {"name": "n", "enabled": False}),
+                           "transport": "http", "url": "https://x/mcp",
+                           "headers": {"A": "b"}, "created_at": "ignored"},
+     "update_mcp_server", (2,),
+     {"name": "n", "enabled": False, "transport": "http",
+      "url": "https://x/mcp", "headers": {"A": "b"}}),
     ("delete_mcp_server", {"server_id": 2}, "delete_mcp_server", (2,), {}),
     ("test_mcp_connection", {"server_id": 2},
      "test_mcp_connection", (2,), {}),
@@ -467,3 +470,26 @@ class TestMultiUserSessions:
         resp = await api(signed_in, "get_inactive_entities")
         assert resp.status == 500
         assert "consensus_sid" in resp.cookies
+
+
+async def _flow_error_through_the_api(client, monkeypatch) -> str:
+    """Return the text ``/api/mediate`` gives an internal flow error."""
+    from consensus.app_discussion_flow.helpers import describe_flow_error
+
+    async def mediate(self, context: str = "") -> dict:
+        return {"error": describe_flow_error(KeyError("x"))}
+    monkeypatch.setattr(ConsensusApp, "mediate", mediate)
+    resp = await api(client, "mediate")
+    return (await resp.json())["result"]["error"]
+
+
+async def test_a_local_user_is_pointed_to_the_log(single_client, monkeypatch):
+    assert await _flow_error_through_the_api(single_client, monkeypatch) == (
+        "KeyError (details in the application log)")
+
+
+async def test_a_multi_user_visitor_is_pointed_to_the_operator(
+        signed_in, monkeypatch):
+    """They cannot open the server's log (#160)."""
+    assert await _flow_error_through_the_api(signed_in, monkeypatch) == (
+        "KeyError (the server operator can find details in the log)")

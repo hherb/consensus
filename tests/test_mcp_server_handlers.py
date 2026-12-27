@@ -316,6 +316,22 @@ class TestRunDiscussionFlow:
         assert data["total_messages"] > 0
         assert any(is_synthesis(c) for c in llm.calls)
 
+    async def test_zero_limits_are_passed_on_as_unlimited(
+            self, server, monkeypatch):
+        """0 must not fall back to the defaults (#146)."""
+        seen = {}
+
+        async def start(self, moderator_participates=False, max_rounds=None,
+                        cost_limit=None):
+            seen.update(max_rounds=max_rounds, cost_limit=cost_limit)
+            return {"error": "stop here"}
+        monkeypatch.setattr("consensus.app.ConsensusApp.start_discussion",
+                            start)
+        _ai_entities(server._db)
+        await call(server, "run_discussion",
+                   {"topic": "T", "max_rounds": 0, "cost_limit": 0})
+        assert seen == {"max_rounds": 0, "cost_limit": 0}
+
     async def test_agent_entity_is_never_auto_selected(self, server, llm):
         server._get_agent_entity_id()
         _ai_entities(server._db)
@@ -349,7 +365,8 @@ class TestRunDiscussionFlow:
         data = json.loads((await call(server, "run_discussion",
                                       {"topic": "T", "max_rounds": 1}))[0])
         # The raw text stays in the log (#157).
-        assert data["conclusion_error"] == "RuntimeError"
+        assert data["conclusion_error"] == (
+            "RuntimeError (details in the application log)")
 
 
 # ---------------------------------------------------------------------------

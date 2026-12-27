@@ -128,7 +128,9 @@ class TestRunDiscussionReportsFailures:
 
         _wrap_complete_turn(monkeypatch, locked)
         data = await _run(server)
-        assert data["error"] == "Turn loop failed: OperationalError"
+        assert data["error"] == (
+            "Turn loop failed: OperationalError "
+            "(details in the application log)")
         row = server._db.get_discussion(data["discussion_id"])
         assert row["status"] != "active"
 
@@ -262,4 +264,5 @@ class TestStdioRobustness:
         monkeypatch.setitem(server._tools["list_discussions"], "handler",
                             handler)
         text, is_error = await call(server, "list_discussions", {})
-        assert is_error and text == "Error: OperationalError"
+        assert is_error and text == (
+            "Error: OperationalError (details in the application log)")

@@ -99,7 +99,8 @@ class TestRecommendMethodFailure:
         app = app_with_entities[0]
         cause = sqlite3.OperationalError("unable to open /srv/s/abc.db")
         result = await self._recommend_failing_with(app, cause)
-        assert result == {"error": "OperationalError"}
+        assert result == {
+            "error": "OperationalError (details in the application log)"}
 
 
 class TestGetState:

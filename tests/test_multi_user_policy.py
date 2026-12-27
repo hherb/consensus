@@ -87,8 +87,9 @@ def test_only_unmodified_seeded_pairs_may_use_a_server_key():
     assert not server_key_allowed(ANTHROPIC_URL, "")
 
 
-def test_stdio_transport_is_refused():
-    for transport in ("stdio", "", None):
+def test_every_transport_but_http_is_refused():
+    """An unknown name would launch the command, as stdio does."""
+    for transport in ("stdio", "", None, "sse", "HTTP"):
         with pytest.raises(PolicyError, match="local command"):
             check_mcp_transport(transport)
     check_mcp_transport("http")  # no raise
@@ -205,9 +206,15 @@ def test_visitor_cannot_add_a_stdio_mcp_server(mu_app):
     assert mu_app.get_mcp_servers() == []
 
 
+@pytest.mark.parametrize("transport", ["stdio", "sse"])
 async def test_existing_stdio_server_is_neither_edited_tested_nor_connected(
-        mu_app, monkeypatch):
-    sid = mu_app.db.add_mcp_server("old", "", "/bin/echo", [], {})
+        mu_app, monkeypatch, transport):
+    # A public address must not make up for a transport that runs a command.
+    monkeypatch.setattr("consensus.app_api.mcp_experts.require_public_host",
+                        lambda url: [])
+    sid = mu_app.db.add_mcp_server("old", "", "/bin/echo", [], {},
+                                   transport=transport,
+                                   url="https://mcp.example/mcp")
     launched = []
     monkeypatch.setattr(
         "consensus.mcp_client.MCPToolProvider.connect",

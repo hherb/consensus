@@ -1,13 +1,12 @@
 # HANDOVER
 
-_Last updated: 2026-12-26. `main` is at **v2.0.0** (released 2026-07-20)
-plus everything merged since (git history; contracts below), up to PR #180
-(#179); #146 is fixed on its PR. The suite is at **4754 passed, 1 skipped**
-on macOS (4743 passed, 12 skipped expected on Linux, where the Seatbelt
-tests are among the skips)._
+_Last updated: 2026-12-26. `main` is at **v2.0.0** (released 2026-07-20) plus
+everything merged since (git history; contracts below), up to PR #180 (#179);
+#146 (PR #181) and #160 are fixed on their PRs. The suite is at **4769 passed,
+1 skipped** on macOS (4758 passed, 12 skipped expected on Linux, where the
+Seatbelt tests are among the skips)._
 
-Briefs the next session on what is open and the conventions to keep;
-per-PR detail lives in git history and `docs/superpowers/`.
+What is open and the conventions to keep; per-PR detail is in git history.
 
 ## Where the project stands
 
@@ -17,7 +16,7 @@ per-PR detail lives in git history and `docs/superpowers/`.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4754 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4769 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -39,11 +38,11 @@ Three flow paths used to swallow caught errors (narrative: PR #76).
   **Add new failure modes to the classifier, not to the notice wording** —
   notices live in `turns._SKIP_NOTICES` keyed by kind, and the toast wording
   in `static/turn-notices.js` is keyed by the result's `error_kind`.
-- **`helpers.post_notice` is how a notice reaches the transcript.** It
-  appends the in-memory `Message` first and guards `db.add_message` (a failed
-  DB otherwise raised a second exception and the user saw nothing); it
-  returns `(message, persisted)`, appends `UNSAVED_NOTICE_SUFFIX` on a failed
-  write, and callers surface `notice_unsaved`.
+- **`helpers.post_notice` is how a notice reaches the transcript.** It appends
+  the in-memory `Message` first and guards `db.add_message` (a failed DB
+  otherwise raised a second exception and the user saw nothing); it returns
+  `(message, persisted)`, appends `unsaved_notice_suffix()` on a failed write,
+  and callers surface `notice_unsaved`.
 - **`conclude_discussion` returns `conclusion_error`** and posts a notice;
   the discussion still concludes. `synthesis_shown` picks
   `_CONCLUSION_NOT_SAVED_NOTICE` over `_CONCLUSION_FAILURE_NOTICE`. `mediate`
@@ -153,19 +152,29 @@ ourselves — shows as `"<summary>: <message>"`. Repo owner's call
   raise site of a `PublicMessageError` must keep to that.
 - Errors we word ourselves (validation 400s, auth replies, `FetchError`,
   typed `DocumentError`s with their hint) keep their text.
-- **Flow errors too** (#157): `helpers.describe_internal_error` names the
-  class alone unless the error is a `PublicMessageError`
-  (`ConfigurationError` is one, so the setting to fix still shows), so every
-  turn, summary, conclusion and Triage notice, the rotation "not saved"
-  error, MCP `run_discussion` (turn loop and conclusion) and `Error: …`, and
-  eval runs, auto-scoring and the LLM judge show `OperationalError`, not its
-  path. A provider HTTP error still shows `HTTP <code>: <the provider's own
-  message>` (`describe_turn_error`, repo owner's call). `recommend_method`,
-  the memory config / connection-test routes (web and desktop), and the
-  unexpected-fault branches of the image / URL fetch and MCP connection test
-  go through these or `public_error` too; `RecommenderError` wraps a cause
-  with `public_error`, and the judge's own reply check is a
-  `JudgeReplyError` (a `PublicMessageError`), so its wording stays.
+- **Flow errors too** (#157): `helpers.describe_internal_error` names the class
+  alone unless the error is a `PublicMessageError` (`ConfigurationError` is
+  one, so the setting to fix still shows), so every turn, summary, conclusion
+  and Triage notice, the rotation "not saved" error, MCP `run_discussion` (turn
+  loop and conclusion) and `Error: …`, and eval runs, auto-scoring and the LLM
+  judge show `OperationalError`, not its path. A provider HTTP error still
+  shows `HTTP <code>: <the provider's own message>` (`describe_turn_error`,
+  repo owner's call). `recommend_method`, the memory config / connection-test
+  routes (web and desktop), and the unexpected-fault branches of the image /
+  URL fetch and MCP connection test go through these or `public_error` too; an
+  MCP HTTP connection failure goes through
+  `mcp_http_client.connection_error_text` (httpx errors: HTTP status, or class
+  and log pointer; JSON-RPC errors keep their text, #160), a stdio server's
+  `last_error` stays raw (missing binary); `describe_turn_error` names an
+  `httpx.LocalProtocolError` by class, as h11 quotes the API key it rejects;
+  `RecommenderError` wraps a cause with `public_error`, and the judge's own
+  reply check is a `JudgeReplyError` (a `PublicMessageError`), so its wording
+  stays.
+- **A bare class name is followed by `error_text.log_pointer()`** (#160, repo
+  owner's call): "details in the application log", or in `--multi-user` "the
+  server operator can find details in the log". The mode is the
+  `operator_holds_log` `ContextVar`, set in `handle_api`; a new route that
+  shows flow errors in `--multi-user` must set it too.
 
 Tests: `tests/test_error_text.py`, `tests/test_tools.py` (`SECRET`),
 `tests/test_flow_error_*.py`, `tests/test_app.py` (`TestRecommendMethodFailure`),
@@ -357,19 +366,16 @@ by identity and AST-scan call sites (a dropped lazy re-export fails only in
 production); keep them in step.
 
 **Recipe for a split** (worked for all sixteen): (0) check coverage
-(`uv run --with pytest-cov pytest -q --cov=consensus.<module> --cov-report=term-missing`;
-a green suite over an untested module proves nothing) and commit a
-characterization net — real `Database` (`tmp_db`), fakes only at network/GUI
-edges, driving the entry point production uses — *before* a line moves, fixing
-each defect it finds in its own commit (drifted duplicate logic was the usual
-bug); (1) move by line range with a script that checks every moved line
-reappears once; (2) fix relative-import depth, **including imports inside
-function bodies**, and `__file__` paths; (3) re-export from `__init__.py` and
-point test patches at the submodule that reads the name; (4)
-`uvx ruff check --select F <pkg>`, full suite; (5) add the facade guard and
-watch a dropped re-export fail; (6) **mutate the new wiring and watch it
-fail** (coverage measures lines executed, not behaviour constrained); (7)
-update every doc naming the old file *and* the content beside the name.
+(`uv run --with pytest-cov pytest -q --cov=consensus.<module> --cov-report=term-missing`)
+and commit a characterization net — real `Database` (`tmp_db`), fakes only at
+network/GUI edges, driving the production entry point — *before* a line moves,
+fixing each defect it finds in its own commit; (1) move by line range with a
+script that checks every moved line reappears once; (2) fix relative-import
+depth, **including imports inside function bodies**, and `__file__` paths; (3)
+re-export from `__init__.py` and point test patches at the submodule that
+reads the name; (4) `uvx ruff check --select F <pkg>`, full suite; (5) add the
+facade guard; (6) **mutate the new wiring and watch it fail**; (7) update every
+doc naming the old file.
 
 ### Left over from the 2026-12-18 docs audit (no issue filed yet)
 
@@ -391,8 +397,7 @@ update every doc naming the old file *and* the content beside the name.
 
 - Panel diversity: family-level model grouping (`gpt-4o` vs `gpt-4o-mini`
   count as different estimators today) and a "diversify" auto-suggest.
-- ToT expansion refines in place (stable labels keep re-scoring meaningful);
-  add child generation if the beam starves.
+- ToT expansion refines in place; add child generation if the beam starves.
 - Double Crux loop-backs re-enter `hunt_cruxes` only, never `positions`, even
   when vague positions are why hunting fails.
 - MCDA free-text weights parse only `(weight: N)` / `[weight = N]`; prose
@@ -401,22 +406,20 @@ update every doc naming the old file *and* the content beside the name.
 - #28: per-claim citation mapping; opting Adversarial Collab
   `gather_evidence` and ACH `present_evidence` into evidence tracking; richer
   source picker.
-- Packaging: `make_icns.sh` needs Pillow on system python3; icons blur at
-  16–32 px.
+- Packaging: `make_icns.sh` needs Pillow on system python3; icons blur small.
 - No JS test harness: UI-only behaviour (Attach-evidence button, SSE reopen,
   the #96 and #81 notices) is verified by reading only.
 
 ### Open GitHub issues
 
-- Need the repo owner's call: #156 whether to flag pre-017 rows holding
-  U+FFFD as degraded, and whether `add_document`'s `fidelity` becomes
-  required; #80 whether to drop the chunks of the flagged
-  pre-#78 `'(Empty PDF)'` documents so `doc_ask` stops answering from them
-  (the rows now warn; deleting stored content was left to the repo owner);
-  #139 registration reveals a taken email and #128 an unverified OAuth
-  sign-up can pre-hijack an address (both want an email-verification design).
-- Decided, next up: #160 (no server URL in MCP HTTP connection errors; a
-  pointer to the log after a bare class name), then a ⬜ roadmap item.
+- Need the repo owner's call: #156 whether to flag pre-017 rows holding U+FFFD
+  as degraded, and whether `add_document`'s `fidelity` becomes required; #80
+  whether to drop the chunks of the flagged pre-#78 `'(Empty PDF)'` documents
+  so `doc_ask` stops answering from them (the rows now warn; deleting stored
+  content was left to the repo owner); #139 registration reveals a taken email
+  and #128 an unverified OAuth sign-up can pre-hijack an address (both want an
+  email-verification design).
+- Suggested next: ask the repo owner about #156 and #80, or a ⬜ roadmap item.
 
 ### Roadmap
 
@@ -479,8 +482,7 @@ Superforecasting, lazy message loading.
   `submit_human_structured_message` keeps a full `is_active` check: a
   structured payload writes `method_state`, and its form is never mounted
   while paused.
-- **Lint gate (#86):** `tests/test_lint.py` fails on any `ruff --select F`
-  finding in `consensus/` (not `tests/`). `pytest-asyncio` 1.x runs in
+- **Lint gate (#86):** any `ruff --select F` finding in `consensus/` fails.
   `asyncio_mode = auto`: write async tests as `async def`.
 - **The suite is offline.** `tests/conftest.py`'s autouse `offline_pricing`
   stubs `PricingCache.refresh`; a test of the refresh itself patches the

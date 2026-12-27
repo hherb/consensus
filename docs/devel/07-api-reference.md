@@ -99,7 +99,7 @@ and leaves the discussion as it was.
 |--------|-----------------|---------|
 | `add_mcp_server` | `name`, `description?`, `command?`, `args?`, `env?`, `transport?` (`stdio`/`http`), `url?`, `headers?` | MCP server dict |
 | `get_mcp_servers` | *(none)* | List of MCP server dicts, each with `connected` and `connection_error` |
-| `update_mcp_server` | `server_id`, `name?`, `description?`, `command?`, `args?`, `env?`, `enabled?` | `null` |
+| `update_mcp_server` | `server_id`, `name?`, `description?`, `command?`, `args?`, `env?`, `enabled?`, `transport?`, `url?`, `headers?` | `null` |
 | `delete_mcp_server` | `server_id` | `null` |
 | `test_mcp_connection` | `server_id` | `{"success": true, "tools": [...]}` or `{"success": false, "error": "..."}` |
 
