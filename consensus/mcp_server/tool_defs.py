@@ -12,7 +12,8 @@ from typing import Any
 def _tool_def(name: str, description: str, properties: dict,
               required: list[str] | None = None) -> dict:
     """Build an MCP tool definition dict."""
-    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    schema: dict[str, Any] = {"type": "object", "properties": properties,
+                              "additionalProperties": False}
     if required:
         schema["required"] = required
     return {"name": name, "description": description, "inputSchema": schema}
@@ -34,7 +35,8 @@ class ToolRegistrationMixin:
                        "List discussions, optionally filtered by status.",
                        {"status": {"type": "string",
                                    "description": "Filter: setup, active, paused, or concluded."},
-                        "limit": {"type": "integer", "description": "Max results (default 20)."}},
+                        "limit": {"type": "integer", "minimum": 1,
+                                  "description": "Max results (default 20)."}},
                        ),
             self._handle_list_discussions)
 
@@ -76,7 +78,8 @@ class ToolRegistrationMixin:
             _tool_def("search_discussions",
                        "Semantically search across all discussion messages.",
                        {"query": {"type": "string", "description": "Search query."},
-                        "limit": {"type": "integer", "description": "Max results (default 5)."},
+                        "limit": {"type": "integer", "minimum": 1,
+                                  "description": "Max results (default 5)."},
                         "topic_filter": {"type": "string",
                                          "description": "Filter to discussions whose topic contains this."}},
                        ["query"]),
@@ -89,7 +92,8 @@ class ToolRegistrationMixin:
                        {"entity_id": {"type": "integer",
                                       "description": "Entity ID (0 = own agent entity)."},
                         "query": {"type": "string", "description": "Search query."},
-                        "limit": {"type": "integer", "description": "Max results (default 5)."}},
+                        "limit": {"type": "integer", "minimum": 1,
+                                  "description": "Max results (default 5)."}},
                        ["query"]),
             self._handle_search_memories)
 
@@ -97,7 +101,8 @@ class ToolRegistrationMixin:
             _tool_def("search_documents",
                        "Semantically search across all ingested documents.",
                        {"query": {"type": "string", "description": "Search query."},
-                        "limit": {"type": "integer", "description": "Max results (default 5)."}},
+                        "limit": {"type": "integer", "minimum": 1,
+                                  "description": "Max results (default 5)."}},
                        ["query"]),
             self._handle_search_documents)
 
@@ -107,7 +112,8 @@ class ToolRegistrationMixin:
                        {"query": {"type": "string", "description": "Concept or search phrase."},
                         "mode": {"type": "string", "enum": ["search", "neighbors"],
                                  "description": "search = semantic; neighbors = exact node edges."},
-                        "limit": {"type": "integer", "description": "Max results (default 5)."}},
+                        "limit": {"type": "integer", "minimum": 1,
+                                  "description": "Max results (default 5)."}},
                        ["query"]),
             self._handle_query_knowledge_graph)
 
@@ -152,11 +158,13 @@ class ToolRegistrationMixin:
                         "entity_ids": {"type": "array", "items": {"type": "integer"},
                                        "description": "Participant entity IDs (AI only). "
                                                        "Omit to auto-select."},
-                        "max_rounds": {"type": "integer",
-                                       "description": "Max discussion rounds (default 3)."},
+                        "max_rounds": {"type": "integer", "minimum": 0,
+                                       "description": "Max discussion rounds "
+                                                      "(default 3, 0 = unlimited)."},
                         "moderator_id": {"type": "integer",
                                          "description": "Moderator entity ID (default: first entity)."},
-                        "cost_limit": {"type": "number",
-                                       "description": "USD cost limit (default 1.00)."}},
+                        "cost_limit": {"type": "number", "minimum": 0,
+                                       "description": "USD cost limit "
+                                                      "(default 1.00, 0 = unlimited)."}},
                        ["topic"]),
             self._handle_run_discussion)

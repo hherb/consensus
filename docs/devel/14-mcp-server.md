@@ -90,25 +90,30 @@ one carrying error text (#121); an unknown tool name is a JSON-RPC `-32602`
 error instead, and `run_discussion` reports a turn loop that failed after setup
 in its successful result (see below). Before a handler runs,
 `validation.validate_arguments` checks the arguments against the tool's
-`inputSchema` (#124): required keys, `type` (`bool` is not an `integer` or
-`number`; an `integer` must fit SQLite's 64-bit range), array `items` and
-`enum`. It is lenient where clients are: a numeric string (`"5"`) is coerced
-for an `integer`/`number` argument, and an explicit `null` for an optional
-argument means "not given". A mismatch raises `ToolError` naming every bad
-argument (`discussion_id must be an integer`). A tool definition may use only
-the keywords the validator enforces (`SUPPORTED_KEYWORDS`, pinned by a test). A
+`inputSchema` (#124, #146): required keys, `type` (`bool` is not an `integer`
+or `number`; an `integer` must fit SQLite's 64-bit range), array `items`,
+`enum` and `minimum` (`limit` at least 1; `max_rounds` and `cost_limit` at
+least 0, where 0 means unlimited, as in the app). An argument the schema does
+not declare is refused, and every schema says so with
+`additionalProperties: false`. It is lenient where clients are: a numeric
+string (`"5"`) is coerced for an `integer`/`number` argument, and an explicit
+`null` for an optional argument means "not given" — except for an id (a name
+ending in `_id` or `_ids`), where `null` is refused: it used to fall back to
+the agent's own entity, so a `store_memory` with an unfilled id wrote there. A
+mismatch raises `ToolError` naming every bad argument
+(`discussion_id must be an integer`). A tool definition may use only the
+keywords the validator enforces (`SUPPORTED_KEYWORDS`, pinned by a test). A
 handler raises `ToolError` (`errors.py`) for an expected failure — a value it
 checks and rejects, a missing record (including an unknown node in `neighbors`
-mode), an over-long query, the embedding service down — which becomes `Error:
-<message>`, logged at WARNING without a traceback. Any other exception from a
-handler is a bug: `isError: true` with the text `describe_flow_error()` gives
-it — the exception class alone unless it is a `PublicMessageError`, never a
-message that may hold a file path or credentialed URL (#92, #157) — logged
+mode), an over-long query, the embedding service down — which becomes
+`Error: <message>`, logged at WARNING without a traceback. Any other exception
+from a handler is a bug: `isError: true` with the text `describe_flow_error()`
+gives it — the exception class alone unless it is a `PublicMessageError`, never
+a message that may hold a file path or credentialed URL (#92, #157) — logged
 with its traceback, for example a document whose `sections_json` cannot be
-parsed. Any other exception during dispatch is logged and answered
-with `-32603` (`_dispatch()`), so a bug in the server cannot stop the loop. The
-codes are named in `constants.py`. Stricter validation (unknown
-arguments, `null` identity arguments, numeric bounds) is open as #146.
+parsed. Any other exception during dispatch is logged and answered with
+`-32603` (`_dispatch()`), so a bug in the server cannot stop the loop. The
+codes are named in `constants.py`.
 
 ## Tools
 
@@ -182,7 +187,7 @@ If the embedding service is unavailable the call is an `isError` result
 
 **`run_discussion`** — Create and run a full AI discussion.
 - Parameters: `topic`, `entity_ids?`, `max_rounds?` (default 3),
-  `moderator_id?`, `cost_limit?` (default $1.00)
+  `moderator_id?`, `cost_limit?` (default $1.00); 0 lifts either limit
 - Implementation: Instantiates a fresh `ConsensusApp`, adds entities, starts
   discussion, runs `generate_ai_turn()` + `complete_turn()` loop, concludes,
   returns JSON with conclusion, cost, participants, rounds

@@ -1,10 +1,12 @@
-"""Check tool arguments against the tool's ``inputSchema`` (issue #124).
+"""Check tool arguments against the tool's ``inputSchema`` (#124, #146).
 
 Covers the subset of JSON Schema that ``tool_defs.py`` uses: required keys,
-top-level ``type``, array ``items`` and ``enum``. Lenient where clients
-are: a numeric string (``"5"``) is coerced for an ``integer`` / ``number``
-argument, as the handlers' ``int()`` calls accepted it before, and an
-explicit ``null`` for an optional argument means "not given".
+top-level ``type``, array ``items``, ``enum`` and ``minimum``. An argument
+the schema does not declare is refused. Lenient where clients are: a numeric
+string (``"5"``) is coerced for an ``integer`` / ``number`` argument, as the
+handlers' ``int()`` calls accepted it before, and an explicit ``null`` for an
+optional argument means "not given" — except for an id, where it is a client
+that failed to fill the id in.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ _INT64 = range(-2**63, 2**63)
 #: 19 digits spans int64; the cap also keeps ``int()`` clear of Python's
 #: max-str-digits limit, which raises ValueError.
 _INTEGER_TEXT = re.compile(r"[+-]?[0-9]{1,19}")
+#: Arguments that name records; a ``null`` here is refused, not dropped.
+_ID_SUFFIXES = ("_id", "_ids")
 
 
 class _Invalid(Exception):
@@ -43,6 +47,8 @@ def _number(value: Any) -> int | float:
     """Return ``value`` as a finite number, accepting numeric strings."""
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise _Invalid
+    if isinstance(value, str) and ("_" in value or not value.isascii()):
+        raise _Invalid  # float() takes "1_000" and non-ASCII digits
     try:
         number = float(value)  # an int past float range raises OverflowError
     except (ValueError, OverflowError):
@@ -73,7 +79,7 @@ TYPE_CHECKS: dict[str, Callable[[Any], Any]] = {
 
 #: Property keywords this module understands; a tool def using any other
 #: one would be advertised but not enforced (pinned by a test).
-SUPPORTED_KEYWORDS = {"type", "description", "enum", "items"}
+SUPPORTED_KEYWORDS = {"type", "description", "enum", "items", "minimum"}
 
 _ARTICLES = {"integer": "an integer", "array": "an array"}
 
@@ -93,6 +99,8 @@ def _check(name: str, spec: dict, value: Any) -> Any:
     if "enum" in spec and value not in spec["enum"]:
         raise ToolError(f"{name} must be one of: "
                         + ", ".join(map(str, spec["enum"])))
+    if "minimum" in spec and value < spec["minimum"]:
+        raise ToolError(f"{name} must be at least {spec['minimum']}")
     if "items" in spec:
         value = [_check(f"{name}[{i}]", spec["items"], item)
                  for i, item in enumerate(value)]
@@ -103,20 +111,26 @@ def validate_arguments(schema: dict, arguments: dict) -> dict:
     """Return a coerced copy of ``arguments`` valid against ``schema``.
 
     Raises ``ToolError`` listing every problem (``"; "``-separated).
-    Arguments the schema does not declare pass through unchanged.
     """
     properties = schema.get("properties", {})
+    required = schema.get("required", [])
     result: dict = {}
     problems: list[str] = []
     for name, value in arguments.items():
         if name not in properties:
-            result[name] = value
-        elif value is not None:
+            known = (f"expected one of: {', '.join(properties)}" if properties
+                     else "the tool takes none")
+            problems.append(f"unknown argument: {name} ({known})")
+        elif value is None:
+            if name.endswith(_ID_SUFFIXES) and name not in required:
+                problems.append(f"{name} must not be null "
+                                "(omit it to use the default)")
+        else:
             try:
                 result[name] = _check(name, properties[name], value)
             except ToolError as e:
                 problems.append(str(e))
-    problems = [f"{name} is required" for name in schema.get("required", [])
+    problems = [f"{name} is required" for name in required
                 if arguments.get(name) is None] + problems
     if problems:
         raise ToolError("; ".join(problems))
