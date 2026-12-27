@@ -29,6 +29,12 @@ GET_RETRY_BASE_DELAY = 0.5
 #: started. It bounds the waiting, not an attempt: the client's timeout does.
 GET_RETRY_BUDGET = 10.0
 
+#: Exceptions another attempt may cure: a timeout, a connection that failed
+#: or broke, a server that hung up. Not all of `httpx.TransportError`: a URL
+#: without a scheme or a header we built wrongly fails the same way each time.
+TRANSIENT_ERRORS = (
+    httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+
 
 def retry_wait(attempt: int, elapsed: float,
                retry_after: float | None = None) -> float | None:
@@ -53,9 +59,9 @@ def retry_wait(attempt: int, elapsed: float,
 async def get_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
     """GET *url*, trying again after a transient fault (golden rule 5).
 
-    Timeouts, connection failures and the statuses `is_retryable_status`
-    names are retried with exponential backoff, as far as `retry_wait`
-    allows. Anything else is final at once.
+    `TRANSIENT_ERRORS` and the statuses `is_retryable_status` names are
+    retried with exponential backoff, as far as `retry_wait` allows. Anything
+    else is final at once.
 
     Args:
         client: The caller's client; its headers, timeout and transport apply.
@@ -65,14 +71,17 @@ async def get_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
         The final response, whatever its status: the caller checks it.
 
     Raises:
-        httpx.TimeoutException, httpx.ConnectError: No retry was left.
+        httpx.TransportError: One of `TRANSIENT_ERRORS` when no retry was
+            left; any other at once.
+        Exception: Whatever else the client raises (a request hook's refusal,
+            `httpx.InvalidURL`), at once.
     """
     started = monotonic()
     attempt = 0
     while True:
         try:
             response = await client.get(url)
-        except (httpx.TimeoutException, httpx.ConnectError) as exc:
+        except TRANSIENT_ERRORS as exc:
             wait = retry_wait(attempt, monotonic() - started)
             if wait is None:
                 raise
@@ -86,7 +95,8 @@ async def get_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
                                     datetime.now(timezone.utc)))
             if wait is None:
                 return response
-            fault = f"HTTP {response.status_code}"
+            # The body goes to the log: the caller never sees this answer.
+            fault = f"HTTP {response.status_code}: {response.text}"
         attempt += 1
         logger.warning(
             "GET %s failed (%s); retry %d of %d in %.1fs",

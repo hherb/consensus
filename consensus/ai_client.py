@@ -293,8 +293,8 @@ class AIClient:
         """Fetch available model IDs from the provider's models endpoint.
 
         A failure is raised, never returned as an empty list (#187): the
-        caller words it for the user. A transient one is retried first, for
-        a few seconds at most (`get_with_retry`, #190).
+        caller words it for the user. A transient one is retried first; no
+        retry starts past `GET_RETRY_BUDGET` (`get_with_retry`, #190).
 
         Raises:
             httpx.HTTPError: The request failed, or the status was an error.

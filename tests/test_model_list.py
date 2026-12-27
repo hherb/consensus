@@ -10,6 +10,8 @@ A transient fault is tried again first, briefly (issue #190).
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 import httpx
 import pytest
@@ -188,28 +190,44 @@ async def test_a_deleted_provider_is_an_error_not_an_empty_list(tmp_db):
     lambda r: httpx.Response(429, text="slow down"),
     _raises(httpx.ConnectError("connection refused")),
     _raises(httpx.ReadTimeout("no answer")),
-], ids=["503", "429", "connect-error", "timeout"])
+    _raises(httpx.ConnectTimeout("slow")),
+    _raises(httpx.ReadError("connection reset")),
+    _raises(httpx.RemoteProtocolError("server disconnected")),
+], ids=["503", "429", "connect-error", "timeout", "connect-timeout",
+        "connection-reset", "server-disconnected"])
 async def test_a_transient_fault_is_tried_again(
         tmp_db, monkeypatch, sleeps, caplog, fault):
     """One bad answer no longer reads as a failed provider (#190)."""
     handler = _in_turn(fault, _models)
+    provider_id = _provider(
+        tmp_db, monkeypatch, handler,
+        base_url=f"https://user:{SECRET}@llm.test/v1")
     with caplog.at_level(logging.WARNING, logger="consensus.http_retry"):
-        result = await _fetch(tmp_db, _provider(tmp_db, monkeypatch, handler))
+        result = await _fetch(tmp_db, provider_id)
 
     assert result == {"models": ["a"]}
     assert sleeps == [GET_RETRY_BASE_DELAY]
     assert [r.name for r in caplog.records] == ["consensus.http_retry"]
+    assert SECRET not in caplog.text
 
 
 async def test_a_fault_that_stays_is_reported_after_the_last_attempt(
-        tmp_db, monkeypatch, sleeps):
-    """The wait doubles, and the user still gets the reason."""
+        tmp_db, monkeypatch, sleeps, caplog):
+    """The wait doubles, and the user still gets the reason.
+
+    The log keeps what each discarded answer said.
+    """
     handler = _in_turn(_busy)
-    result = await _fetch(tmp_db, _provider(tmp_db, monkeypatch, handler))
+    with caplog.at_level(logging.WARNING, logger="consensus.http_retry"):
+        result = await _fetch(tmp_db, _provider(tmp_db, monkeypatch, handler))
 
     assert result == {"models": [], "error": "HTTP 503: busy"}
     assert len(handler.calls) == GET_MAX_RETRIES
     assert sleeps == [GET_RETRY_BASE_DELAY, 2 * GET_RETRY_BASE_DELAY]
+    retries = [r.getMessage() for r in caplog.records
+               if r.name == "consensus.http_retry"]
+    assert len(retries) == GET_MAX_RETRIES - 1
+    assert all("HTTP 503: busy" in line for line in retries)
 
 
 async def test_an_unreachable_host_is_raised_after_the_last_attempt(
@@ -227,10 +245,15 @@ async def test_an_unreachable_host_is_raised_after_the_last_attempt(
     lambda r: httpx.Response(501, text="Not Implemented"),
     _raises(ConfigurationError("That host is not public.")),
     _raises(httpx.UnsupportedProtocol("no scheme")),
-], ids=["401", "404", "501", "refused-host", "bad-url"])
+    _raises(httpx.LocalProtocolError("illegal header value")),
+], ids=["401", "404", "501", "refused-host", "bad-url", "malformed-key"])
 async def test_a_permanent_fault_is_not_tried_again(
         tmp_db, monkeypatch, sleeps, reply):
-    """A wrong key or URL is answered at once: the picker is interactive."""
+    """A rejected key or a wrong path is answered at once.
+
+    The picker is interactive. A host that cannot be reached is not in this
+    list: it is tried again, as the test above shows.
+    """
     handler = _in_turn(reply)
     result = await _fetch(tmp_db, _provider(tmp_db, monkeypatch, handler))
 
@@ -257,20 +280,48 @@ async def test_retry_after_sets_the_wait_or_ends_the_fetch(
     assert ("error" in result) == (calls == 1)
 
 
-@pytest.mark.parametrize(
-    "fault", [_raises(httpx.ReadTimeout("no answer")), _busy],
-    ids=["timeout", "503"])
+async def test_retry_after_may_be_a_date(tmp_db, monkeypatch, sleeps):
+    """The header's other form (RFC 9110) is read against an aware clock."""
+    asked = 3
+    when = datetime.now(timezone.utc) + timedelta(seconds=asked)
+    handler = _in_turn(
+        lambda r: httpx.Response(429, text="slow down", headers={
+            "Retry-After": format_datetime(when, usegmt=True)}),
+        _models)
+    result = await _fetch(tmp_db, _provider(tmp_db, monkeypatch, handler))
+
+    assert result == {"models": ["a"]}
+    assert len(sleeps) == 1 and GET_RETRY_BASE_DELAY < sleeps[0] <= asked
+
+
+@pytest.mark.parametrize("fault, reason", [
+    (_raises(httpx.ReadTimeout("no answer")), "no answer"),
+    (_busy, "HTTP 503: busy"),
+], ids=["timeout", "503"])
 async def test_a_failure_that_used_up_the_budget_is_not_tried_again(
-        tmp_db, monkeypatch, sleeps, fault):
+        tmp_db, monkeypatch, sleeps, fault, reason):
     """A host that hung until the timeout is not asked a second time."""
     clock = iter([0.0, GET_RETRY_BUDGET])
     monkeypatch.setattr(http_retry, "monotonic", lambda: next(clock))
     handler = _in_turn(fault, _models)
     result = await _fetch(tmp_db, _provider(tmp_db, monkeypatch, handler))
 
-    assert result["models"] == [] and result["error"]
+    assert result["models"] == [] and reason in result["error"]
     assert len(handler.calls) == 1
     assert sleeps == []
+
+
+async def test_the_budget_counts_from_the_first_attempt(
+        tmp_db, monkeypatch, sleeps):
+    """Time spent on an earlier attempt is not given back to a later one."""
+    clock = iter([0.0, 4.0, GET_RETRY_BUDGET, GET_RETRY_BUDGET])
+    monkeypatch.setattr(http_retry, "monotonic", lambda: next(clock))
+    handler = _in_turn(_busy)
+    result = await _fetch(tmp_db, _provider(tmp_db, monkeypatch, handler))
+
+    assert result == {"models": [], "error": "HTTP 503: busy"}
+    assert len(handler.calls) == 2
+    assert sleeps == [GET_RETRY_BASE_DELAY]
 
 
 async def test_the_anthropic_listing_retries_a_page(
@@ -291,7 +342,7 @@ async def test_the_anthropic_listing_retries_a_page(
     (0, GET_RETRY_BUDGET - GET_RETRY_BASE_DELAY, None, GET_RETRY_BASE_DELAY),
     (0, GET_RETRY_BUDGET, None, None),
     (0, 0.0, 3.0, 3.0),
-    (0, 0.0, 0.0, GET_RETRY_BASE_DELAY),
+    (0, 0.0, GET_RETRY_BASE_DELAY / 2, GET_RETRY_BASE_DELAY),
     (0, 0.0, GET_RETRY_BUDGET + 1, None),
 ], ids=["first", "doubled", "none-left", "just-inside", "budget-spent",
         "server-asks-longer", "server-asks-shorter", "server-asks-too-long"])

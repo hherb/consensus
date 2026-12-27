@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-28. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #192 (#80,
-#156, #187, #189). PR #197 (open) closes #190. The suite is at **4839 passed,
-1 skipped** on macOS (4828 passed, 12 skipped expected on Linux, where the
+#156, #187, #189). PR #197 (open) closes #190. The suite is at **4845 passed,
+1 skipped** on macOS (4834 passed, 12 skipped expected on Linux, where the
 Seatbelt tests are among the skips)._
 
 ## Where the project stands
@@ -14,7 +14,7 @@ Seatbelt tests are among the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4839 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4845 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -304,12 +304,19 @@ the rotation, roles, or a `method_state` write.
 pickers. **A transient fault is retried first** (#190):
 `http_retry.get_with_retry` makes `GET_MAX_RETRIES` attempts with backoff (or
 the server's longer `Retry-After`) and starts no retry whose wait would end
-past `GET_RETRY_BUDGET` (10 s), because the user is waiting at the picker. So a
-host that hangs until the timeout is asked once, and a wrong key or URL is
-answered at once. It returns the response or raises the exception unchanged;
-use it for another interactive GET instead of copying `_post_with_retry`.
-Tests: `tests/test_model_list.py` (mutation-checked); the #187 UI was checked
-in a browser.
+past `GET_RETRY_BUDGET` (10 s), because the user is waiting at the picker. The
+budget bounds the waiting, not the last attempt, which may still run to the
+client's timeout (120 s); the Anthropic listing gets it per page. Transient
+means `TRANSIENT_ERRORS` (a timeout, a connection that failed or dropped) and
+the statuses of `http_fetch.is_retryable_status`. So a host that hangs until
+the timeout is asked once, a rejected key or a 404 is answered at once, and a
+host that cannot be reached is tried three times (about 1.5 s more). Do not
+widen `TRANSIENT_ERRORS` to `httpx.TransportError`: a URL without a scheme
+and a malformed key would be retried. The log line of a retry carries the
+discarded answer's body. It returns the response or raises the exception
+unchanged; use it for another interactive GET instead of copying
+`_post_with_retry`. Tests: `tests/test_model_list.py` (mutation-checked); the
+#187 UI was checked in a browser.
 
 The `auth/` and `server/` contracts, the public-hosts-only rule for a
 `--multi-user` visitor's provider and MCP URLs (#185), tool packages that
