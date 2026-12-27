@@ -1,10 +1,13 @@
-"""The middleware stack: security headers, CORS, rate limit, CSRF, auth."""
+"""The middleware stack: log reader, visitor URLs, security headers, CORS,
+rate limit, CSRF, auth.
+"""
 
 import time
 
 from aiohttp import web
 
 from ..error_text import operator_holds_log
+from ..visitor_urls import public_hosts_only
 from .constants import (
     CSRF_HEADER, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, RequestHandler,
 )
@@ -16,6 +19,18 @@ async def log_reader_middleware(request: web.Request,
                                 handler: RequestHandler) -> web.StreamResponse:
     """Record whether the reader of an error can open the log (#160, #183)."""
     operator_holds_log.set(request.app[CTX_KEY].session_mgr is not None)
+    return await handler(request)
+
+
+@web.middleware
+async def visitor_urls_middleware(request: web.Request,
+                                  handler: RequestHandler) -> web.StreamResponse:
+    """Hold a ``--multi-user`` visitor's URLs to public hosts (#185).
+
+    The AI and MCP HTTP clients built while this request is served read the
+    flag; see ``consensus/visitor_urls.py``.
+    """
+    public_hosts_only.set(request.app[CTX_KEY].session_mgr is not None)
     return await handler(request)
 
 
@@ -162,6 +177,7 @@ async def auth_middleware(request: web.Request,
 
 #: Outermost first, as ``web.Application`` applies them.
 MIDDLEWARES = [
-    log_reader_middleware, security_headers_middleware, cors_middleware,
+    log_reader_middleware, visitor_urls_middleware,
+    security_headers_middleware, cors_middleware,
     rate_limit_middleware, csrf_middleware, auth_middleware,
 ]

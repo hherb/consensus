@@ -17,8 +17,9 @@ from typing import Any, Callable, Optional
 
 import httpx
 
-from consensus.error_text import log_pointer, public_error
+from consensus.error_text import PublicMessageError, log_pointer, public_error
 from consensus.tools import ToolContext, ToolDefinition, ToolProvider, ToolResult
+from consensus.visitor_urls import public_hosts_only, visitor_client_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +40,13 @@ def connection_error_text(exc: Exception) -> str:
     messages; either may hold a credential, so an httpx error is named by
     its HTTP status, or by its class and a pointer to the log. A
     ``RuntimeError`` is worded by our MCP clients around the server's own
-    error, and an ``OSError`` is a stdio server's dropped pipe or a timeout,
-    so both keep their text.
+    error, an ``OSError`` is a stdio server's dropped pipe or a timeout, and
+    a ``PublicMessageError`` is worded by us (a host refused in
+    ``--multi-user``, #185), so all three keep their text.
     """
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code}"
-    if isinstance(exc, (OSError, RuntimeError)):
+    if isinstance(exc, (OSError, RuntimeError, PublicMessageError)):
         return str(exc) or type(exc).__name__
     return f"{type(exc).__name__} ({log_pointer()})"
 
@@ -75,6 +77,8 @@ class MCPHTTPToolProvider(ToolProvider):
         self._url = url
         self._extra_headers = headers or {}
         self._timeout = timeout
+        # Read now: the provider outlives the request that built it (#185).
+        self._public_only = public_hosts_only.get()
         self._connected = False
         # Why the last connect() failed, for callers that show it to the user.
         self.last_error = ""
@@ -109,7 +113,9 @@ class MCPHTTPToolProvider(ToolProvider):
         """
         self.last_error = ""
         try:
-            self._client = httpx.AsyncClient(timeout=self._timeout)
+            self._client = httpx.AsyncClient(
+                timeout=self._timeout,
+                **visitor_client_kwargs(self._public_only))
 
             init_result = await self._send_request("initialize", {
                 "protocolVersion": MCP_PROTOCOL_VERSION,

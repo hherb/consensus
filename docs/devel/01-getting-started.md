@@ -148,6 +148,8 @@ consensus/
                            Retry-After, deadline, size cap, SSRF guard)
   http_pinning.py          Connects a guarded fetch only to the addresses its SSRF
                            guard checked (DNS rebinding)
+  visitor_urls.py          In --multi-user, a visitor's provider or MCP URL reaches
+                           public hosts only
   tools.py                 Pluggable tool framework (ToolProvider, ToolRegistry)
   tools_builtin.py         Built-in web search (Brave + DuckDuckGo) and fetch_webpage
   tools_ask_user.py        ask_user: an AI pauses mid-turn for human input

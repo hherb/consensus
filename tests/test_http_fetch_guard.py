@@ -69,6 +69,16 @@ def test_url_without_host_is_refused():
         require_public_host("http:///x")
 
 
+@pytest.mark.parametrize("url", [
+    "http://a..b/v1",                    # empty label
+    f"http://{'x' * 64}.example/v1",     # label over 63 characters
+])
+def test_a_host_name_the_resolver_cannot_encode_is_refused(url):
+    """``getaddrinfo`` raises ``UnicodeError`` for it, not ``gaierror`` (#185)."""
+    with pytest.raises(FetchRejected, match="not a valid host name"):
+        require_public_host(url)
+
+
 def test_unresolvable_host_is_transient_not_an_ssrf_refusal(monkeypatch):
     fake_dns(monkeypatch, fail={"nowhere.test"})
     with pytest.raises(FetchUnavailable, match="could not resolve"):
@@ -79,6 +89,12 @@ def test_is_public_ip_rejects_multicast():
     import ipaddress
     assert not is_public_ip(ipaddress.ip_address("224.0.0.1"))
     assert is_public_ip(ipaddress.ip_address(PUBLIC_IP))
+
+
+def test_is_public_ip_rejects_site_local_ipv6():
+    """``fec0::/10`` is deprecated, but ``ipaddress`` still calls it global."""
+    import ipaddress
+    assert not is_public_ip(ipaddress.ip_address("fec0::1"))
 
 
 async def test_dns_failure_is_retried_through_fetch_capped(monkeypatch,

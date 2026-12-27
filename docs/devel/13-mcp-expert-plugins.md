@@ -86,8 +86,11 @@ In `--multi-user` (`app.multi_user`), `_mcp_server_refusal()` refuses every
 transport but `http` outright (any other value launches a local command) and
 runs the `require_public_host` SSRF guard on an HTTP server's URL;
 `add_mcp_server` and `update_mcp_server` refuse the same transports
-(`multi_user_policy`). The HTTP check is check-then-connect, so DNS
-rebinding keeps a small window.
+(`multi_user_policy`). That check gives the reason before a connection is
+tried; the barrier is the client itself: an `MCPHTTPToolProvider` built for a
+visitor runs the guard before every request and connects only to the
+addresses it checked (`consensus/visitor_urls.py`, #185), so DNS rebinding
+cannot reach an internal host.
 
 ---
 
@@ -267,7 +270,9 @@ BM_API_KEY = "key"
 4. `~/.consensus/mcp_servers.toml`
 5. Platform data directory (e.g. `~/Library/Application Support/consensus/mcp_servers.json`)
 
-Only the first file found is used.
+Only the first file found is used. In `--multi-user` no file is loaded
+(`ConsensusApp._load_mcp_config`): the file is the operator's, and a
+visitor could read a server's headers and env from their session database.
 
 ### Transport detection
 

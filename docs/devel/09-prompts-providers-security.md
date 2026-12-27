@@ -175,10 +175,25 @@ maintain these invariants:
   (set by `SessionManager`) refuses `api_key` on `add_provider` /
   `update_provider` (`.env` and `os.environ` are shared by every visitor),
   limits the environment-key fallback as described under BYOK, refuses every
-  MCP transport but `http` (anything else launches a local command) and runs
-  the SSRF guard on HTTP ones. The checks are pure functions in
-  `consensus/multi_user_policy.py`. Still open: a visitor can point a
-  provider's `base_url` at an internal host (without a server key).
+  MCP transport but `http` (anything else launches a local command), runs
+  the SSRF guard on HTTP ones, does not load the operator's MCP config file
+  (a visitor could read its headers and env, or repoint the URL and be sent
+  them), and registers no Python tools (`execute_python` and
+  `install_python_package` would run a visitor's code and installs as the
+  server). The key and MCP transport checks are pure functions in
+  `consensus/multi_user_policy.py`.
+
+- **A visitor's URL reaches public hosts only** (#185). In `--multi-user` a
+  visitor chooses a provider's `base_url` and an HTTP MCP server's URL. An
+  `AIClient` or `MCPHTTPToolProvider` built while such a request is served
+  (`visitor_urls.public_hosts_only`, set for every route by
+  `visitor_urls_middleware` and read once, when the client is built) runs
+  `visitor_urls.public_host_guard` before every request and connects only to
+  the addresses it checked, as guarded fetches do. A refused host is a
+  `ConfigurationError` with our own wording; a host that does not resolve is
+  an `httpx.ConnectError`, retried like any connection failure. Local modes
+  are not guarded: a provider on `localhost` is normal there. Still open: the
+  embedding endpoint a visitor can set in the memory config (#186).
 
 - **BYOK keys are never persisted server-side.** In multi-user mode, API keys
   sent via `X-API-Keys` headers are used for the duration of the request and

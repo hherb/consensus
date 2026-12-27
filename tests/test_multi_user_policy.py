@@ -1,4 +1,4 @@
-"""--multi-user limits on server keys and MCP servers.
+"""--multi-user limits on server keys, MCP servers and code execution.
 
 In ``--multi-user`` every visitor shares one process, its ``os.environ`` and
 ``~/.consensus/.env``. These tests pin what a visitor can no longer do: write
@@ -7,6 +7,7 @@ their choosing, read an arbitrary environment variable as a "key", or have
 the server run a command or reach an internal host as an MCP server.
 """
 
+import json
 import os
 
 import pytest
@@ -243,6 +244,27 @@ def test_single_user_may_still_add_a_stdio_server(su_app):
     assert server["transport"] == "stdio"
 
 
+@pytest.fixture
+def operator_mcp_config(tmp_path, monkeypatch):
+    """An operator's MCP config file that holds a credential."""
+    path = tmp_path / "mcp_servers.json"
+    path.write_text(json.dumps({"mcp_servers": [{
+        "name": "ops", "url": "https://mcp.example/mcp",
+        "headers": {"Authorization": "Bearer operator-secret"}}]}))
+    monkeypatch.setenv("CONSENSUS_MCP_CONFIG", str(path))
+
+
+def test_visitor_session_does_not_load_the_operator_mcp_config(
+        operator_mcp_config, mu_app):
+    """A visitor could read its headers and env with ``get_mcp_servers``, or
+    repoint the URL and be sent them."""
+    assert mu_app.get_mcp_servers() == []
+
+
+def test_single_user_still_loads_the_mcp_config(operator_mcp_config, su_app):
+    assert [s["name"] for s in su_app.get_mcp_servers()] == ["ops"]
+
+
 async def test_session_manager_builds_multi_user_apps(tmp_path):
     """The flag is what turns every check above on; pin where it is set."""
     from consensus.session import SessionManager
@@ -252,3 +274,27 @@ async def test_session_manager_builds_multi_user_apps(tmp_path):
         assert app is not None and app.multi_user is True
     finally:
         await mgr.stop()
+
+
+# --- Code execution in --multi-user ------------------------------------------
+
+PYTHON_TOOLS = {"execute_python", "install_python_package"}
+
+
+async def _tool_names(app: ConsensusApp) -> set[str]:
+    return {t.name for t in await app.tool_registry.list_all_tools()}
+
+
+async def test_visitor_gets_no_code_execution_tools(mu_app):
+    """A visitor's code would run as the server, with its environment."""
+    assert not PYTHON_TOOLS & await _tool_names(mu_app)
+    assert "python_exec" not in {
+        p["name"] for p in mu_app.db.get_tool_providers()}
+
+
+def test_refused_code_execution_is_not_reported_as_a_load_failure(mu_app):
+    assert "Python execution" not in mu_app.get_state()["tool_load_failures"]
+
+
+async def test_single_user_keeps_code_execution(su_app):
+    assert PYTHON_TOOLS <= await _tool_names(su_app)

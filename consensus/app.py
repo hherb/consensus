@@ -43,7 +43,9 @@ class ConsensusApp(
             db_path: SQLite file; the platform default when empty.
             multi_user: True for a ``--multi-user`` session app. Visitors
                 share this process, its environment and ``.env``, so
-                ``multi_user_policy`` limits server keys and MCP servers.
+                ``multi_user_policy`` limits server keys and MCP servers,
+                the operator's MCP config file is not loaded and the
+                Python tools are not registered.
         """
         self.multi_user = multi_user
         self.db = Database(db_path or get_db_path())
@@ -190,7 +192,15 @@ class ConsensusApp(
         self.images_available = self._load_tool_package("Image", build)
 
     def _init_python_tools(self) -> None:
-        """Register Python code execution tool provider."""
+        """Register Python code execution tool provider.
+
+        Not in ``--multi-user``: a visitor's code and package installs would
+        run as the server, next to every other visitor
+        (``multi_user_policy``).
+        """
+        if self.multi_user:
+            return
+
         def build() -> ToolProvider:
             from .tools_python import create_python_provider
             return create_python_provider(app=self)
@@ -198,7 +208,14 @@ class ConsensusApp(
             "Python execution", build)
 
     def _load_mcp_config(self) -> None:
-        """Load MCP server definitions from config files on startup."""
+        """Load MCP server definitions from config files on startup.
+
+        Not in ``--multi-user``: the file is the operator's, and a visitor
+        could read a server's headers and env from their own database, or
+        repoint its URL and be sent them (``multi_user_policy``).
+        """
+        if self.multi_user:
+            return
         try:
             from .mcp_config import load_and_merge_config
             result = load_and_merge_config(self.db)
@@ -351,7 +368,9 @@ class ConsensusApp(
                 ("Memory", self.memory_available),
                 ("Document", self.documents_available),
                 ("Image", self.images_available),
-                ("Python execution", self.python_tools_available),
+                # Off on purpose in --multi-user: not a failure to report.
+                ("Python execution",
+                 self.python_tools_available or self.multi_user),
             ) if not ok
         ]
         # Whether the active phase tracks evidence (#28) — lets the frontend
