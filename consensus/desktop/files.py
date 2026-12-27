@@ -3,6 +3,8 @@ documents, images, export and ``save_file``."""
 
 import os
 
+from ..error_text import tool_load_failure
+
 
 class FilesBridgeMixin:
     """Documents, images, export and native file dialogs."""
@@ -14,7 +16,7 @@ class FilesBridgeMixin:
         if not self._window:
             return {"error": "No window available"}
         if not self._app.documents_available:
-            return {"error": "Document tools failed to load; see the application log for the cause"}
+            return {"error": tool_load_failure("Document")}
 
         result = self._window.create_file_dialog(
             webview.FileDialog.OPEN,
@@ -50,7 +52,7 @@ class FilesBridgeMixin:
                                title: str = "") -> dict:
         """Add a document by fetching from a URL."""
         if not self._app.documents_available:
-            return {"error": "Document tools failed to load; see the application log for the cause"}
+            return {"error": tool_load_failure("Document")}
         return self._run_async(self._app.add_document_from_url(
             url=url, discussion_id=discussion_id, title=title,
         ))

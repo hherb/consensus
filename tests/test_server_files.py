@@ -14,7 +14,8 @@ import pytest
 from consensus import server
 from consensus.app import ConsensusApp
 from tests.server_helpers import (  # noqa: F401  (fixtures)
-    fast_hashing, module_of, multi_client, server_home, signed_in, single_client,
+    api, fast_hashing, module_of, multi_client, server_home, signed_in,
+    single_client,
 )
 
 PNG_BYTES = (
@@ -152,8 +153,20 @@ class TestFeatureUnavailable:
                                         feature):
         resp = await getattr(bare_client, method)(path, json={})
         assert resp.status == 404
-        assert (await resp.json())["error"].startswith(
-            f"{feature} tools failed to load")
+        assert (await resp.json())["error"] == (
+            f"{feature} tools failed to load (details in the application log)")
+
+    async def test_a_multi_user_visitor_is_pointed_to_the_operator(
+            self, signed_in, monkeypatch):
+        """They cannot open the server's log, whatever the route (#183)."""
+        monkeypatch.setattr(ConsensusApp, "_init_memory_tools",
+                            lambda self: None)
+        pointer = "the server operator can find details in the log"
+        state = (await (await api(signed_in, "get_state")).json())["result"]
+        assert state["log_pointer"] == pointer
+        resp = await signed_in.get("/api/memory/config")
+        assert (await resp.json())["error"] == (
+            f"Memory tools failed to load ({pointer})")
 
     async def test_document_upload_unavailable(self, bare_client):
         resp = await upload(bare_client, "/api/documents/upload", multipart(b"x"))

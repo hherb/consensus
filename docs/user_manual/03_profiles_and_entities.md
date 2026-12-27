@@ -56,7 +56,7 @@ Below the main fields is a row of category buttons controlling what capabilities
 
 Categories only appear when tools of that kind are actually available, so a fresh install without MCP servers configured will not show Expert Tools.
 
-If a tool package failed to load when Consensus started, a warning above the buttons names it — for example *"⚠ Memory, Python execution tools failed to load; see the application log for the cause."* — because its tools are then simply missing from the list. The packages it can name are Memory, Document, Image and Python execution. The log file location is described in [Chapter 1](01_getting_started.md#the-application-log).
+If a tool package failed to load when Consensus started, a warning above the buttons names it — for example *"⚠ Memory, Python execution tools failed to load (details in the application log)."* — because its tools are then simply missing from the list. On a shared (`--multi-user`) server the notice says that the server operator can find the details in the log. The packages it can name are Memory, Document, Image and Python execution. The log file location is described in [Chapter 1](01_getting_started.md#the-application-log).
 
 Tool assignments are per-entity defaults. The backend can also override them for a single discussion, but there is no screen for that yet. Assigning the devil's advocate role (see [Chapter 4](04_setting_up_a_discussion.md)) also adds the web, memory and document tools to that profile. See [Chapter 8](08_tools_and_capabilities.md) for details on each tool.
 

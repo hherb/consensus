@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from ..config import get_db_path, load_env
 from ..database import Database
+from ..error_text import logs_to_stderr
 from .constants import (
     AGENT_ENTITY_NAME, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST,
     JSONRPC_VERSION, MCP_PROTOCOL_VERSION, METHOD_NOT_FOUND, PARSE_ERROR,
@@ -212,6 +213,7 @@ def main() -> None:
         level=logging.INFO, stream=sys.stderr,
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     )
+    logs_to_stderr.set(True)
     server = ConsensusMCPServer()
     try:
         asyncio.run(server.run())

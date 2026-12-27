@@ -18,6 +18,7 @@ import json
 import pytest
 
 from consensus import mcp_server
+from consensus.error_text import log_pointer
 from consensus.mcp_server import AGENT_ENTITY_NAME, ConsensusMCPServer
 from consensus.tools_memory import _pack_embedding
 from consensus.tools_memory.embedding import EmbeddingContextLengthError
@@ -401,6 +402,8 @@ class TestStdioLoop:
         out = _stdio(monkeypatch, [INIT])
         mcp_server.main()
         assert json.loads(out.getvalue())["id"] == 7
+        # It writes no log file, and its errors must say so (#183).
+        assert log_pointer() == "details in this program's stderr output"
 
 
 class TestSearchDocumentsTitle:

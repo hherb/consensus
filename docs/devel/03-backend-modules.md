@@ -109,6 +109,7 @@ server calls it on cleanup.
 | `discussion_images` | Images of the discussion (or those pending during setup) |
 | `member_context_configs`, `embedding_available` | Per-member context strategy and whether semantic context can work |
 | `tool_load_failures` | Labels of tool packages that failed to load (#96) |
+| `log_pointer` | `error_text.log_pointer()` for this reader; ends the tool-load notice (#183) |
 | `track_evidence_phase` | Whether the current phase tracks evidence (gates "Attach evidence") |
 | `current_input_spec` | Form spec for a human speaker in a structured phase (#57), else `None` |
 | `panel_advisory` | Same-model panel warning for methods that assume independent estimators |
@@ -464,7 +465,7 @@ in `HANDOVER.md`; keep them when you touch a caller.
 
 | Module | What it provides |
 |--------|------------------|
-| `error_text.py` | `public_error(summary, exc)` -- the text a catch-all shows a model, transcript or browser: `"<summary> (<ExceptionClass>)"` (plus `, HTTP <code>` for an `httpx.HTTPStatusError`), never the exception's message, which may hold a credentialed URL or a file path. `PublicMessageError` marks an error we word ourselves (e.g. `ConfigurationError`, `MemoryUnavailableError`); it shows as `"<summary>: <message>"`. Log the full exception, show this (#92). `log_pointer()` says who can find those details: the local user, or in `--multi-user` the server operator (`operator_holds_log`, set by `handle_api`, #160) |
+| `error_text.py` | `public_error(summary, exc)` -- the text a catch-all shows a model, transcript or browser: `"<summary> (<ExceptionClass>)"` (plus `, HTTP <code>` for an `httpx.HTTPStatusError`), never the exception's message, which may hold a credentialed URL or a file path. `PublicMessageError` marks an error we word ourselves (e.g. `ConfigurationError`, `MemoryUnavailableError`); it shows as `"<summary>: <message>"`. Log the full exception, show this (#92). `log_pointer()` says who can find those details: the local user, in `--multi-user` the server operator (`operator_holds_log`, set for every route by `server.middleware.log_reader_middleware`, #160), or stderr in a program without a log file (`logs_to_stderr`, set by `consensus-mcp` and the evaluation CLIs, #183). `tool_load_failure(package)` words a tool package that failed to load |
 | `background.py` | `spawn_background(coro, description)` -- fire-and-forget asyncio task that keeps a strong reference and logs its exception. Use it for every background pass (document embedding, memory indexing) |
 | `dbkey.py` | `scoped_key(db, row_id)` -> `(db_path, row_id)`. Process-global bookkeeping (in-flight markers, failure records) must be keyed by it: in `--multi-user` every session's first row is id 1 |
 | `http_fetch.py` | `fetch_capped(url, *, max_bytes, timeout, guard, deadline, ...)` -- the one URL-fetch policy: retries transient faults (timeouts, DNS, 408/425/429, most 5xx) with exponential backoff, honours `Retry-After` up to `FETCH_MAX_RETRY_AFTER`, enforces a streaming size cap and an optional total deadline, and runs `guard` on every redirect hop. `require_public_host(url)` is the SSRF guard (all document, image and `fetch_webpage` fetches pass it, in every mode); `redact_url()` strips query and userinfo for logs. Raises `FetchRejected` / `FetchTooLarge` / `FetchUnavailable` (all `FetchError`) |

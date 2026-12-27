@@ -4,10 +4,19 @@ import time
 
 from aiohttp import web
 
+from ..error_text import operator_holds_log
 from .constants import (
     CSRF_HEADER, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, RequestHandler,
 )
 from .context import CTX_KEY, extract_auth_token, prune_stale
+
+
+@web.middleware
+async def log_reader_middleware(request: web.Request,
+                                handler: RequestHandler) -> web.StreamResponse:
+    """Record whether the reader of an error can open the log (#160, #183)."""
+    operator_holds_log.set(request.app[CTX_KEY].session_mgr is not None)
+    return await handler(request)
 
 
 @web.middleware
@@ -153,6 +162,6 @@ async def auth_middleware(request: web.Request,
 
 #: Outermost first, as ``web.Application`` applies them.
 MIDDLEWARES = [
-    security_headers_middleware, cors_middleware,
+    log_reader_middleware, security_headers_middleware, cors_middleware,
     rate_limit_middleware, csrf_middleware, auth_middleware,
 ]

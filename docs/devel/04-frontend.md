@@ -211,7 +211,8 @@ Users can:
 
 Tool packages that failed to load (`state.tool_load_failures`) are named
 above the tool list (`_toolLoadNotice()`), since their tools are otherwise
-just absent.
+just absent. The notice ends with `state.log_pointer`, the backend's wording
+of where the cause is.
 
 ### Markdown rendering
 

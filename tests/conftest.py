@@ -25,6 +25,16 @@ def offline_pricing(monkeypatch):
     monkeypatch.setattr(PricingCache, "refresh", lambda self: False)
 
 
+@pytest.fixture(autouse=True)
+def log_file_wording():
+    """A CLI's ``main()`` sets ``logs_to_stderr`` for the whole program; a
+    test that runs one in-process must not change the wording of later
+    tests."""
+    from consensus.error_text import logs_to_stderr
+    yield
+    logs_to_stderr.set(False)
+
+
 @pytest.fixture
 def tmp_db(tmp_path):
     """Create a Database backed by a temporary SQLite file."""

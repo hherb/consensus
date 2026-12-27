@@ -29,7 +29,7 @@ from consensus.evaluation.constants import (
     MIN_PARTIAL_MATCH_WORDS,
 )
 from consensus.app_discussion_flow.helpers import describe_flow_error
-from consensus.error_text import PublicMessageError
+from consensus.error_text import PublicMessageError, logs_to_stderr
 from consensus.evaluation.report import print_report
 
 logger = logging.getLogger(__name__)
@@ -419,6 +419,7 @@ def main():
         format="%(asctime)s %(levelname)-8s %(message)s",
         datefmt="%H:%M:%S",
     )
+    logs_to_stderr.set(True)
 
     # Score with string matching
     scored = score_all(args.input)

@@ -6,7 +6,7 @@ from functools import partial
 
 from aiohttp import web
 
-from ..error_text import operator_holds_log, public_error
+from ..error_text import public_error
 from .constants import CAPACITY_ERROR
 from .context import (
     CTX_KEY, extract_api_keys, get_app_for_request, set_session_cookie,
@@ -25,7 +25,6 @@ async def handle_api(request: web.Request) -> web.StreamResponse:
     """
     ctx = request.app[CTX_KEY]
     method = request.match_info["method"]
-    operator_holds_log.set(ctx.session_mgr is not None)
 
     app, sid = await get_app_for_request(request)
     if app is None:

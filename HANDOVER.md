@@ -1,12 +1,10 @@
 # HANDOVER
 
-_Last updated: 2026-12-26. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #180 (#179);
-#146 (PR #181) and #160 are fixed on their PRs. The suite is at **4769 passed,
-1 skipped** on macOS (4758 passed, 12 skipped expected on Linux, where the
-Seatbelt tests are among the skips)._
-
-What is open and the conventions to keep; per-PR detail is in git history.
+_Last updated: 2026-12-27. `main` is at **v2.0.0** (released 2026-07-20) plus
+everything merged since (git history; contracts below), up to PR #182 (#160);
+#183 is fixed on its PR. The suite is at **4774 passed, 1 skipped** on macOS
+(4763 passed, 12 skipped expected on Linux, where the Seatbelt tests are among
+the skips)._
 
 ## Where the project stands
 
@@ -16,12 +14,10 @@ What is open and the conventions to keep; per-PR detail is in git history.
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4769 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4774 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
-
-Three flow paths used to swallow caught errors (narrative: PR #76).
 
 - **Failures are classified into three kinds, not two.**
   `helpers.classify_flow_error` is the single classifier, returning
@@ -171,10 +167,14 @@ ourselves — shows as `"<summary>: <message>"`. Repo owner's call
   reply check is a `JudgeReplyError` (a `PublicMessageError`), so its wording
   stays.
 - **A bare class name is followed by `error_text.log_pointer()`** (#160, repo
-  owner's call): "details in the application log", or in `--multi-user` "the
-  server operator can find details in the log". The mode is the
-  `operator_holds_log` `ContextVar`, set in `handle_api`; a new route that
-  shows flow errors in `--multi-user` must set it too.
+  owner's call): "details in the application log"; in `--multi-user` "the
+  server operator can find details in the log" (`operator_holds_log`, set for
+  every route by `log_reader_middleware`); in `consensus-mcp` and the eval
+  CLIs, which write no log file, "details in this program's stderr output"
+  (`logs_to_stderr`, #183: a new program that only calls `basicConfig` must
+  set it, and a test scans for that). `tool_load_failure()` words a tool
+  package that failed to load; `get_state()` `log_pointer` ends the Profiles
+  notice.
 
 Tests: `tests/test_error_text.py`, `tests/test_tools.py` (`SECRET`),
 `tests/test_flow_error_*.py`, `tests/test_app.py` (`TestRecommendMethodFailure`),
@@ -419,12 +419,9 @@ doc naming the old file.
   content was left to the repo owner); #139 registration reveals a taken email
   and #128 an unverified OAuth sign-up can pre-hijack an address (both want an
   email-verification design).
-- Suggested next: ask the repo owner about #156 and #80, or a ⬜ roadmap item.
-
-### Roadmap
-
-Nearest ⬜ items in `ROADMAP.md` are Argument Mapping, Tournament /
-Superforecasting, lazy message loading.
+- Suggested next: ask the repo owner about #156 and #80, or a ⬜ item in
+  `ROADMAP.md` (nearest: Argument Mapping, Tournament / Superforecasting,
+  lazy message loading).
 
 ## Conventions and gotchas for the next session
 

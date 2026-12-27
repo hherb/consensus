@@ -21,7 +21,7 @@ from consensus.desktop.bridge import exposed_functions
 from tests.desktop_helpers import FakeWindow, bridge, stop_loop  # noqa: F401
 from tests.document_helpers import patch_where_defined
 
-UNAVAILABLE = "Memory tools failed to load; see the application log for the cause"
+UNAVAILABLE = "Memory tools failed to load (details in the application log)"
 
 
 # ---------------------------------------------------------------------------
@@ -138,11 +138,11 @@ class TestUploads:
         bridge._window = FakeWindow()
         bridge._app.documents_available = False
         assert bridge.upload_document() == {
-            "error": "Document tools failed to load; "
-                     "see the application log for the cause"}
+            "error": "Document tools failed to load "
+                     "(details in the application log)"}
         assert bridge.add_document_from_url("http://x") == {
-            "error": "Document tools failed to load; "
-                     "see the application log for the cause"}
+            "error": "Document tools failed to load "
+                     "(details in the application log)"}
         assert bridge._window.dialogs == []
 
     @pytest.mark.parametrize("method", ["upload_document", "upload_image"])

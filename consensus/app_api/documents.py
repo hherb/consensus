@@ -9,7 +9,7 @@ import logging
 from ..http_fetch import redact_url
 from ..models import EntityType
 from ..tools import ToolContext
-from ..error_text import public_error
+from ..error_text import public_error, tool_load_failure
 
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ class DocumentsMixin:
             the error carries (golden rule 6).
         """
         if not self.documents_available:
-            return {"error": "Document tools failed to load; see the application log for the cause"}
+            return {"error": tool_load_failure("Document")}
 
         from ..tools_document import ingest_document
         from ..tools_document.errors import DocumentError
@@ -137,7 +137,7 @@ class DocumentsMixin:
             the frontend renders.
         """
         if not self.documents_available:
-            return {"error": "Document tools failed to load; see the application log for the cause"}
+            return {"error": tool_load_failure("Document")}
 
         from ..tools_document import fetch_url_content
         from ..tools_document.errors import DocumentError

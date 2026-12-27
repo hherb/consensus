@@ -4,7 +4,7 @@ import logging
 
 from aiohttp import web
 
-from ..error_text import public_error
+from ..error_text import public_error, tool_load_failure
 from .context import session_app
 from .request_io import (
     UploadError, int_field, non_string_field, read_json_object, read_upload,
@@ -20,7 +20,7 @@ async def handle_memory_config_get(request: web.Request) -> web.StreamResponse:
         return app_inst
     if not app_inst.memory_available:
         return web.json_response(
-            {"error": "Memory tools failed to load; see the application log for the cause"},
+            {"error": tool_load_failure("Memory")},
             status=404,
         )
     try:
@@ -40,7 +40,7 @@ async def handle_memory_config_put(request: web.Request) -> web.StreamResponse:
         return app_inst
     if not app_inst.memory_available:
         return web.json_response(
-            {"error": "Memory tools failed to load; see the application log for the cause"},
+            {"error": tool_load_failure("Memory")},
             status=404,
         )
     data = await read_json_object(request)
@@ -67,7 +67,7 @@ async def handle_memory_test(request: web.Request) -> web.StreamResponse:
         return app_inst
     if not app_inst.memory_available:
         return web.json_response(
-            {"error": "Memory tools failed to load; see the application log for the cause"},
+            {"error": tool_load_failure("Memory")},
             status=404,
         )
     try:
@@ -89,7 +89,7 @@ async def handle_document_upload(request: web.Request) -> web.StreamResponse:
         return app_inst
     if not app_inst.documents_available:
         return web.json_response(
-            {"error": "Document tools failed to load; see the application log for the cause"},
+            {"error": tool_load_failure("Document")},
             status=404,
         )
 
@@ -122,7 +122,7 @@ async def handle_document_add_url(request: web.Request) -> web.StreamResponse:
         return app_inst
     if not app_inst.documents_available:
         return web.json_response(
-            {"error": "Document tools failed to load; see the application log for the cause"},
+            {"error": tool_load_failure("Document")},
             status=404,
         )
 
