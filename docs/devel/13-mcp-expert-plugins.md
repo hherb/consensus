@@ -270,7 +270,9 @@ BM_API_KEY = "key"
 4. `~/.consensus/mcp_servers.toml`
 5. Platform data directory (e.g. `~/Library/Application Support/consensus/mcp_servers.json`)
 
-Only the first file found is used.
+Only the first file found is used. In `--multi-user` no file is loaded
+(`ConsensusApp._load_mcp_config`): the file is the operator's, and a
+visitor could read a server's headers and env from their session database.
 
 ### Transport detection
 

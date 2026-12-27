@@ -1,4 +1,6 @@
-"""The middleware stack: security headers, CORS, rate limit, CSRF, auth."""
+"""The middleware stack: log reader, visitor URLs, security headers, CORS,
+rate limit, CSRF, auth.
+"""
 
 import time
 

@@ -48,7 +48,7 @@ MCP servers can also be loaded from a configuration file at startup. Consensus c
 3. `~/.consensus/mcp_servers.json`, then `~/.consensus/mcp_servers.toml`
 4. `mcp_servers.json`, then `mcp_servers.toml`, in the platform data directory
 
-A JSON file holds `{"mcp_servers": [ ... ]}`; a TOML file uses `[[mcp_servers]]` tables. Each entry needs a `name` and either a `command` (stdio, with optional `args` and `env`) or a `url` (HTTP, with optional `headers`); `description` and `enabled` are optional. Servers not yet in the database are added, and changed ones are updated.
+A JSON file holds `{"mcp_servers": [ ... ]}`; a TOML file uses `[[mcp_servers]]` tables. Each entry needs a `name` and either a `command` (stdio, with optional `args` and `env`) or a `url` (HTTP, with optional `headers`); `description` and `enabled` are optional. Servers not yet in the database are added, and changed ones are updated. A shared (`--multi-user`) server does not load a configuration file.
 
 ### Expert Entities
 

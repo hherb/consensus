@@ -15,6 +15,9 @@ and SQLite file, but they all share one process, its ``os.environ`` and its
   a non-public host. ``execute_python`` and ``install_python_package`` run a
   visitor's code and installs as the server, with its environment, so a
   session app does not register them (``ConsensusApp._init_python_tools``).
+  The operator's MCP config file is not loaded into a session either
+  (``ConsensusApp._load_mcp_config``): its headers and env would be the
+  visitor's to read, or to send to a URL of their own.
 
 A provider's base URL is the visitor's to choose, but the server connects to
 public hosts only; ``visitor_urls`` holds that check, since it needs DNS.

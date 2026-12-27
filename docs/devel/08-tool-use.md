@@ -861,7 +861,9 @@ leaving live tools behind a "failed to load" flag (#102).
 `Document`, `Image`, `Python execution`) of the packages whose flag is
 `False`; `static/profiles.js` `_toolLoadNotice()` shows them above the
 profile tool list, because their tools would otherwise just be absent (#96).
-A new tool package adds its flag to that list.
+A new tool package adds its flag to that list. The one exception is
+`--multi-user`: `_init_python_tools()` returns before `_load_tool_package`,
+so the Python tools are absent on purpose and not listed as a failure.
 
 ---
 

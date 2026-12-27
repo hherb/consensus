@@ -454,10 +454,9 @@ journalctl -u consensus -f
 You should see `{"status": "ok", "active_sessions": 0}` from the health check.
 
 > With `ProtectSystem=strict`, the virtual environment is read-only to the
-> service, so the `install_python_package` tool (which runs `uv pip install`
-> into the server's environment after the user approves) fails. On a shared
-> server that is deliberate: an installed package would reach every session.
-> Install any extra packages yourself with `uv pip install` and restart.
+> service. That costs nothing here: `--multi-user` does not offer the Python
+> tools (`execute_python`, `install_python_package`), because a visitor's
+> code and installs would run as the server, next to every other session.
 
 ---
 
@@ -795,10 +794,8 @@ Before going live, verify:
 - [ ] `unattended-upgrades` is enabled
 - [ ] Health endpoint responds at `https://yourdomain.com/health`
 - [ ] Test registration, login, and a BYOK discussion end-to-end
-- [ ] Decide whether participants may use `execute_python`: on Linux it runs
-      in a subprocess with restricted builtins and imports and resource
-      limits, but without the OS-level (Seatbelt) confinement it gets on
-      macOS. Leave it unassigned in profiles if that is not acceptable
+- [ ] Nothing to decide for `execute_python` and `install_python_package`:
+      `--multi-user` does not register them
 
 ---
 

@@ -15,6 +15,7 @@ import socket
 import httpx
 import pytest
 
+from consensus import http_pinning
 from consensus.ai_client import DEFAULT_API_TIMEOUT, MAX_RETRIES, AIClient
 from consensus.app import ConsensusApp
 from consensus.mcp_http_client import DEFAULT_TIMEOUT, MCPHTTPToolProvider
@@ -100,6 +101,18 @@ async def test_a_visitors_provider_on_an_internal_host_is_refused(
     with pytest.raises(ConfigurationError, match="internal.test"):
         await ask(client)
     assert wire.connected == []
+
+
+async def test_a_proxy_turns_off_the_pin_but_not_the_guard(
+        monkeypatch, no_sleep):  # noqa: F811
+    """Behind a proxy nothing is pinned, so the guard is the only check."""
+    monkeypatch.setattr(http_pinning, "getproxies",
+                        lambda: {"https": "http://proxy.test:3128"})
+    fake_dns(monkeypatch, {"internal.test": LOOPBACK})
+    with visitor_request():
+        client = AIClient(f"http://internal.test:{CLOSED_PORT}/v1", timeout=2.0)
+    with pytest.raises(ConfigurationError, match="internal.test"):
+        await ask(client)
 
 
 async def test_a_visitors_provider_connects_only_to_the_checked_address(

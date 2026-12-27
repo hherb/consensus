@@ -133,8 +133,10 @@ def is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Whether *ip* is a public unicast address a fetch may reach.
 
     ``is_global`` excludes private, loopback, link-local, reserved and
-    CGNAT space; multicast is "global" but never a content host. An IPv4
-    address embedded in NAT64 or IPv4-compatible IPv6 is judged as IPv4.
+    CGNAT space. Multicast and the deprecated site-local IPv6 range
+    (``fec0::/10``) are "global" to ``ipaddress`` but refused here: neither
+    is a public content host. An IPv4 address embedded in NAT64 or
+    IPv4-compatible IPv6 is judged as IPv4.
 
     Args:
         ip: The address to classify.
@@ -145,7 +147,8 @@ def is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if ip.version == 6 and (ip in _NAT64_PREFIX
                             or ip.packed[:12] == _IPV4_COMPAT_PREFIX_BYTES):
         ip = ipaddress.IPv4Address(ip.packed[12:])
-    return ip.is_global and not ip.is_multicast
+    return (ip.is_global and not ip.is_multicast
+            and not (ip.version == 6 and ip.is_site_local))
 
 
 def require_public_host(url: str) -> list[str]:

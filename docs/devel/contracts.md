@@ -1,10 +1,11 @@
 # Contracts to keep: authentication, web server, visitor URLs, tool loading, pricing
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; the last two sections on
-2026-12-25) to keep the handover short. Each rule was found by a
-characterization net during the #61 split or in the follow-up issues named;
-keep them when touching `consensus/auth/`, `consensus/server/`,
-`ConsensusApp._init_*_tools` or `consensus/pricing.py`.
+2026-12-25) to keep the handover short; the #185 visitor URLs section was
+written here. Each rule was found by a characterization net during the #61
+split or in the follow-up issues named; keep them when touching
+`consensus/auth/`, `consensus/server/`, `ConsensusApp._init_*_tools` or
+`consensus/pricing.py`.
 
 ## Authentication (`auth/`, #61 slice 15 — keep these contracts)
 
@@ -171,8 +172,8 @@ keeps those connections to public hosts:
 
 - **The mode is a `ContextVar`, `public_hosts_only`**, set for every route by
   `visitor_urls_middleware` (true when the server has a `SessionManager`). No
-  call site passes it: six places build an `AIClient`, and a seventh would
-  forget.
+  call site passes it: six places outside `evaluation/` build an `AIClient`,
+  and a seventh would forget.
 - **A client reads it once, in `__init__`**, never per request: the moderator
   caches `AIClient`s and an MCP provider outlives the request that built it.
   So **build such a client inside the request** (or a task started from it,

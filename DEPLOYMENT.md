@@ -140,7 +140,11 @@ provider's base URL and an HTTP MCP server's URL, which a visitor enters:
 the server connects only to public addresses (#185). The embedding endpoint
 is not checked yet (#186). The Python tools (`execute_python`,
 `install_python_package`) are not offered in `--multi-user`: they would run
-a visitor's code as the server.
+a visitor's code as the server. An MCP config file (`mcp_servers.json`)
+is not loaded in `--multi-user` either: a visitor could read the headers
+and env in it. If the server reaches the internet through an HTTP(S)
+proxy, hosts are still checked, but the connection is not pinned to the
+checked address (the log says so once, as a warning).
 
 ---
 

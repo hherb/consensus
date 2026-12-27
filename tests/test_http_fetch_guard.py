@@ -91,6 +91,12 @@ def test_is_public_ip_rejects_multicast():
     assert is_public_ip(ipaddress.ip_address(PUBLIC_IP))
 
 
+def test_is_public_ip_rejects_site_local_ipv6():
+    """``fec0::/10`` is deprecated, but ``ipaddress`` still calls it global."""
+    import ipaddress
+    assert not is_public_ip(ipaddress.ip_address("fec0::1"))
+
+
 async def test_dns_failure_is_retried_through_fetch_capped(monkeypatch,
                                                            no_sleep):
     looked_up = fake_dns(monkeypatch, fail={"flaky.test"})

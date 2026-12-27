@@ -43,7 +43,9 @@ class ConsensusApp(
             db_path: SQLite file; the platform default when empty.
             multi_user: True for a ``--multi-user`` session app. Visitors
                 share this process, its environment and ``.env``, so
-                ``multi_user_policy`` limits server keys and MCP servers.
+                ``multi_user_policy`` limits server keys and MCP servers,
+                the operator's MCP config file is not loaded and the
+                Python tools are not registered.
         """
         self.multi_user = multi_user
         self.db = Database(db_path or get_db_path())
@@ -206,7 +208,14 @@ class ConsensusApp(
             "Python execution", build)
 
     def _load_mcp_config(self) -> None:
-        """Load MCP server definitions from config files on startup."""
+        """Load MCP server definitions from config files on startup.
+
+        Not in ``--multi-user``: the file is the operator's, and a visitor
+        could read a server's headers and env from their own database, or
+        repoint its URL and be sent them (``multi_user_policy``).
+        """
+        if self.multi_user:
+            return
         try:
             from .mcp_config import load_and_merge_config
             result = load_and_merge_config(self.db)
