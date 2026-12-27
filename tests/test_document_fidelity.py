@@ -4,8 +4,10 @@
 note. That used to travel only as far as the upload toast; these tests pin
 that it is persisted and reaches every reader: the db rows, ``doc_list``,
 ``doc_ask``, ``doc_summary``, ``doc_get_text``, ``doc_get_chapter`` and the
-MCP ``read_document`` / ``search_documents``. Also pins migration 018, which
-flags the pre-#78 ``'(Empty PDF)'`` rows the same way (issue #80, option 1).
+MCP ``read_document`` / ``search_documents``. Also pins the backfills for
+rows stored before that: 018 flags the pre-#78 ``'(Empty PDF)'`` rows, 019
+deletes their chunks so nothing is answered from them (issue #80), and 020
+flags pre-017 rows whose text holds U+FFFD (issue #156).
 """
 
 import sys
@@ -217,6 +219,78 @@ def test_migration_flags_pre_78_empty_pdf_rows(tmp_db):
     assert (docs["ok.md"]["fidelity"], docs["ok.md"]["parse_notes"]) == ("full", [])
 
 
+def _insert_legacy(conn, filename, markdown, created_at=0.0):
+    """Insert a document as a pre-017 build stored it; returns its id."""
+    cur = conn.execute(
+        "INSERT INTO documents (filename, title, summary, mime_type, "
+        "source_type, source_url, markdown, char_count, sections_json, "
+        "created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (filename, filename, "", "text/plain", "upload", None,
+         markdown, len(markdown), "[]", created_at),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _rerun_migrations(db, *versions):
+    """Forget that *versions* were applied and run the real migrator again."""
+    from consensus import migrator
+
+    db.conn.executemany(
+        "DELETE FROM migrations WHERE version=?", [(v,) for v in versions])
+    db.conn.commit()
+    migrator._migrations_done.discard(db.db_path)
+    migrator.run_migrations(db.conn, db._lock, db.db_path)
+
+
+@pytest.mark.asyncio
+async def test_migration_drops_the_chunks_of_empty_pdf_rows(tmp_db):
+    """019: an '(Empty PDF)' row keeps its record and warning, not its chunks.
+
+    Issue #80, option 2: ``doc_ask`` must have nothing to answer from.
+    """
+    scan = _insert_legacy(tmp_db.conn, "scan.pdf", "(Empty PDF)")
+    ok = _insert_legacy(tmp_db.conn, "ok.md", "# Ok")
+    for doc_id, text in ((scan, "(Empty PDF)"), (ok, "# Ok")):
+        tmp_db.add_document_chunk(doc_id, 0, text, 0, len(text))
+        embed_all(tmp_db, doc_id, NEAR)
+
+    _rerun_migrations(tmp_db, 18, 19)
+
+    assert tmp_db.get_document_chunks(scan) == []
+    assert len(tmp_db.get_chunks_with_embeddings(ok)) == 1
+    assert tmp_db.conn.execute(
+        "SELECT COUNT(*) FROM document_chunk_embeddings").fetchone()[0] == 1
+    assert tmp_db.get_document(scan)["fidelity"] == "degraded"
+    assert tmp_db.get_document_markdown(scan) == "(Empty PDF)"
+
+    answer = await handlers_rag._doc_ask_handler(
+        {"document_id": scan, "question": "What does it say?"},
+        ToolContext(0, 0), tmp_db, FakeEmbedClient(NEAR), FakeApp(tmp_db))
+    assert "No embedded chunks" in answer.content
+    assert "OCR" in answer.content
+
+
+def test_migration_flags_pre_017_rows_holding_replacement_characters(tmp_db):
+    """020: only an unflagged row older than 017 with U+FFFD is flagged (#156)."""
+    garbled = _insert_legacy(tmp_db.conn, "latin1.txt", "caf\ufffd au lait")
+    clean = _insert_legacy(tmp_db.conn, "ok.md", "# Ok")
+    flagged = _add(tmp_db, fidelity="degraded", notes=[NOTE], markdown="a\ufffdb")
+    tmp_db.conn.execute(
+        "UPDATE documents SET created_at=0 WHERE id=?", (flagged,))
+    recorded = _add(tmp_db, markdown="A genuine \ufffd, parsed after 017.")
+
+    _rerun_migrations(tmp_db, 20)
+
+    doc = tmp_db.get_document(garbled)
+    assert doc["fidelity"] == "degraded"
+    assert "U+FFFD" in doc["parse_notes"][0]
+    assert tmp_db.get_document_markdown(garbled) == "caf\ufffd au lait"
+    assert tmp_db.get_document(clean)["fidelity"] == "full"
+    assert tmp_db.get_document(flagged)["parse_notes"] == [NOTE]
+    assert tmp_db.get_document(recorded)["fidelity"] == "full"
+
+
 # The raw-text readers: each returns stored text (or says it found none),
 # so each must say when that text is a degraded extraction.
 _SECTIONS = '[{"header": "Doc", "level": 1, "from_char": 0, "to_char": 26}]'
@@ -281,7 +355,10 @@ async def test_raw_text_readers_warn_about_a_degraded_document(
 
 
 def test_upgrade_from_016_backfills_and_flags_existing_rows(tmp_path):
-    """Rows stored before 017 come through 017 then 018 as a real upgrade does."""
+    """Rows stored before 017 come through 017 to 020 as a real upgrade does.
+
+    On a bare connection: the migrations must not lean on ``foreign_keys``.
+    """
     import shutil
     import sqlite3
     import threading
@@ -298,19 +375,33 @@ def test_upgrade_from_016_backfills_and_flags_existing_rows(tmp_path):
     db_path = str(tmp_path / "old.db")
     conn, lock = sqlite3.connect(db_path), threading.Lock()
     migrator.run_migrations(conn, lock, db_path, str(old_dir))
-    for filename, markdown in (("scan.pdf", "(Empty PDF)"), ("ok.md", "# Ok")):
+    for filename, markdown in (("scan.pdf", "(Empty PDF)"), ("ok.md", "# Ok"),
+                               ("latin1.txt", "caf\ufffd")):
+        doc_id = _insert_legacy(conn, filename, markdown, created_at=1.0)
+        chunk_id = conn.execute(
+            "INSERT INTO document_chunks (document_id, chunk_index, content, "
+            "from_char, to_char) VALUES (?,0,?,0,?)",
+            (doc_id, markdown, len(markdown))).lastrowid
         conn.execute(
-            "INSERT INTO documents (filename, title, summary, mime_type, "
-            "source_type, source_url, markdown, char_count, sections_json, "
-            "created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (filename, filename, "", "text/plain", "upload", None,
-             markdown, len(markdown), "[]", 0.0),
-        )
+            "INSERT INTO document_chunk_embeddings VALUES (?, x'00')",
+            (chunk_id,))
     conn.commit()
+    # 004 and 013 end by switching it on; a reopened connection has it off.
+    conn.execute("PRAGMA foreign_keys=OFF")
     migrator._migrations_done.discard(db_path)
     migrator.run_migrations(conn, lock, db_path, real_dir)
 
-    rows = dict(conn.execute(
-        "SELECT filename, fidelity FROM documents").fetchall())
+    rows = {name: (fidelity, chunks, embeddings) for name, fidelity, chunks,
+            embeddings in conn.execute(
+        "SELECT d.filename, d.fidelity, COUNT(c.id), COUNT(e.chunk_id) "
+        "FROM documents d "
+        "LEFT JOIN document_chunks c ON c.document_id = d.id "
+        "LEFT JOIN document_chunk_embeddings e ON e.chunk_id = c.id "
+        "GROUP BY d.id")}
+    orphans = conn.execute(
+        "SELECT COUNT(*) FROM document_chunk_embeddings WHERE chunk_id "
+        "NOT IN (SELECT id FROM document_chunks)").fetchone()[0]
     conn.close()
-    assert rows == {"scan.pdf": "degraded", "ok.md": "full"}
+    assert rows == {"scan.pdf": ("degraded", 0, 0), "ok.md": ("full", 1, 1),
+                    "latin1.txt": ("degraded", 1, 1)}
+    assert orphans == 0

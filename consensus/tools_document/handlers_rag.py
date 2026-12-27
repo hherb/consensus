@@ -298,8 +298,8 @@ async def _doc_ask_handler(
         # the default threshold of 0.0 let every row through (issue #78).
         if ranking.skipped_dim_mismatch:
             return ToolResult(content=_reindex_message(ranking), is_error=True)
-        # The #80 case: an '(Empty PDF)' row matches nothing, and only the
-        # warning says the text is missing rather than off-topic.
+        # A degraded document may match nothing because its text is missing,
+        # not off-topic; only the warning says so.
         return ToolResult(content=_with_warning(
             f"No passage in '{doc['title']}' is relevant to that question "
             "(nothing scored above the relevance threshold).", doc))
