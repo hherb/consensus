@@ -1,10 +1,10 @@
 # HANDOVER
 
-_Last updated: 2026-12-27. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #188 (#185).
-PR #192 (open) closes #80, #156, #187 and #189. The suite is at **4815
-passed, 1 skipped** on macOS (4804 passed, 12 skipped expected on Linux,
-where the Seatbelt tests are among the skips)._
+_Last updated: 2026-12-28. `main` is at **v2.0.0** (released 2026-07-20) plus
+everything merged since (git history; contracts below), up to PR #192 (#80,
+#156, #187, #189). PR #197 (open) closes #190. The suite is at **4839 passed,
+1 skipped** on macOS (4828 passed, 12 skipped expected on Linux, where the
+Seatbelt tests are among the skips)._
 
 ## Where the project stands
 
@@ -14,7 +14,7 @@ where the Seatbelt tests are among the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4815 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4839 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -301,7 +301,15 @@ the rotation, roles, or a `method_state` write.
 (never add a catch-all there), `app_providers.fetch_models` returns
 `{"models": [...]}` plus, on a failure, an `error` worded by
 `describe_flow_error`, and `static/model-list.js` prints it under both model
-pickers. Tests: `tests/test_model_list.py`; the UI was checked in a browser.
+pickers. **A transient fault is retried first** (#190):
+`http_retry.get_with_retry` makes `GET_MAX_RETRIES` attempts with backoff (or
+the server's longer `Retry-After`) and starts no retry whose wait would end
+past `GET_RETRY_BUDGET` (10 s), because the user is waiting at the picker. So a
+host that hangs until the timeout is asked once, and a wrong key or URL is
+answered at once. It returns the response or raises the exception unchanged;
+use it for another interactive GET instead of copying `_post_with_retry`.
+Tests: `tests/test_model_list.py` (mutation-checked); the #187 UI was checked
+in a browser.
 
 The `auth/` and `server/` contracts, the public-hosts-only rule for a
 `--multi-user` visitor's provider and MCP URLs (#185), tool packages that
@@ -329,7 +337,7 @@ A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
 **Watch:** `pricing.py` (498), `app_discussion_state.py` (488),
-`tools_document/handlers_rag.py` (484), `ai_client.py` (478) and
+`tools_document/handlers_rag.py` (484), `ai_client.py` (481) and
 `tools_python/execution.py` (477): split before the next addition.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
 are over the cap; split them when next touched.
@@ -380,18 +388,23 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- No call needed: #190 the model-list fetch makes one attempt, with no retry
-  or backoff (golden rule 5; keep the budget short, the picker is
-  interactive).
+- No call needed: #194 four model-picker follow-ups to #187 (a late failure
+  shown under another provider, "No models found" above a failure note,
+  `httpx.InvalidURL` worded as our bug, no page cap in the Anthropic listing);
+  #196 `install_python_package` runs `uv` with the app's whole environment
+  (needs a list of what `uv` needs: proxy, index and certificate variables).
 - Need the repo owner's call: #186 a `--multi-user` visitor can point the
   embedding endpoint at an internal host (its default is `localhost`, so
   "public only" does not fit; the issue lists two options); #191 whether the
   Python worker gets an operating-system sandbox on Linux (bubblewrap or a
   user namespace); #139 registration reveals a taken email and #128 an
   unverified OAuth sign-up can pre-hijack an address (both want an
-  email-verification design).
-- Suggested next: #190; then ask about #186 and #191, or a ⬜ item in
-  `ROADMAP.md` (Argument Mapping, Tournament / Superforecasting, lazy
+  email-verification design); #193 text that is not valid UTF-8 is stored as
+  `full` (flag it at ingest, or try charset detection first); #195 a
+  malformed API key reaches the log in a traceback (refuse the key in
+  `AIClient`, or drop the traceback for `httpx.LocalProtocolError`).
+- Suggested next: #194, then #196; then ask about #186 and #191, or a ⬜
+  item in `ROADMAP.md` (Argument Mapping, Tournament / Superforecasting, lazy
   message loading).
 
 ## Conventions and gotchas for the next session
