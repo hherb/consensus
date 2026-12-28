@@ -18,6 +18,7 @@ from .ai_response import (  # re-exported: this is the client's
     _parse_completion_body,
     model_ids,
 )
+from .http_retry import get_with_retry
 from .visitor_urls import public_hosts_only, visitor_client_kwargs
 
 logger = logging.getLogger(__name__)
@@ -292,7 +293,8 @@ class AIClient:
         """Fetch available model IDs from the provider's models endpoint.
 
         A failure is raised, never returned as an empty list (#187): the
-        caller words it for the user.
+        caller words it for the user. A transient one is retried first; no
+        retry starts past `GET_RETRY_BUDGET` (`get_with_retry`, #190).
 
         Raises:
             httpx.HTTPError: The request failed, or the status was an error.
@@ -301,7 +303,8 @@ class AIClient:
         """
         if self._is_anthropic():
             return await self._list_models_anthropic()
-        response = await self._get_client().get(f"{self.base_url}/models")
+        response = await get_with_retry(
+            self._get_client(), f"{self.base_url}/models")
         response.raise_for_status()
         return sorted(model_ids(
             _parse_completion_body(response, MODELS_ENDPOINT)))
@@ -319,7 +322,7 @@ class AIClient:
             models: list[str] = []
             url = f"{self.base_url}/models?limit=100"
             while url:
-                response = await client.get(url)
+                response = await get_with_retry(client, url)
                 response.raise_for_status()
                 data = _parse_completion_body(response, MODELS_ENDPOINT)
                 models.extend(model_ids(data))

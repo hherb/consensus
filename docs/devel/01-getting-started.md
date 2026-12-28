@@ -146,6 +146,8 @@ consensus/
                            process-global state cannot collide across sessions
   http_fetch.py            fetch_capped(): the one URL-fetch policy (retry/backoff,
                            Retry-After, deadline, size cap, SSRF guard)
+  http_retry.py            get_with_retry(): a GET that retries a transient fault
+                           briefly; used for the provider model list (#190)
   http_pinning.py          Connects a guarded fetch only to the addresses its SSRF
                            guard checked (DNS rebinding)
   visitor_urls.py          In --multi-user, a visitor's provider or MCP URL reaches
