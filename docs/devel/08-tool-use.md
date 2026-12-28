@@ -785,7 +785,7 @@ Bio, shapely, pyproj, pint, uncertainties, regex
 4. Handler emits `user_input_request` event via `app._pending_user_inputs` (same pattern as `ask_user`)
 5. Frontend shows approval prompt with package name, reason, and exact `uv pip install` command
 6. User approves or denies
-7. On approval, handler runs `uv pip install --python sys.executable <package>` with a 2-minute timeout (killed on timeout). `--python` matters: without it uv installs into whatever venv `VIRTUAL_ENV` or the working directory resolves to
+7. On approval, handler runs `uv pip install --python sys.executable <package>` with a 2-minute timeout (killed on timeout). `--python` matters: without it uv installs into whatever venv `VIRTUAL_ENV` or the working directory resolves to. uv runs with `environment.install_environment()`: the worker's allow-list plus proxy, certificate, index (`UV_*`, `PIP_*`) and compiler settings, so a package's build code sees no provider API key (#196)
 8. Returns success/failure as ToolResult
 
 ### Dynamic resource limits
