@@ -41,6 +41,11 @@ ERROR_KIND_PROVIDER = "provider"
 ERROR_KIND_CONFIG = "config"
 ERROR_KIND_INTERNAL = "internal"
 
+#: What the user reads for an ``httpx.InvalidURL``, whose own text embeds
+#: the URL and with it any credential in it (issue #194).
+INVALID_URL_DETAIL = (
+    "the provider's base URL is not a valid URL; correct it under Providers")
+
 
 def _unwrap_flow_error(e: Exception) -> Exception:
     """Return the underlying fault behind a wrapper exception.
@@ -76,7 +81,8 @@ def classify_flow_error(e: Exception) -> str:
 
     ``ConnectionError`` is listed rather than its ``OSError`` base on
     purpose: a tool reading a missing file also raises ``OSError``, and
-    that is our problem, not the provider's.
+    that is our problem, not the provider's.  ``httpx.InvalidURL`` is no
+    ``httpx.HTTPError``; it is a mistyped base URL, so a setting (#194).
 
     Returns one of :data:`ERROR_KIND_PROVIDER`, :data:`ERROR_KIND_CONFIG`
     or :data:`ERROR_KIND_INTERNAL`.
@@ -87,7 +93,7 @@ def classify_flow_error(e: Exception) -> str:
     from ..structured_output import StructuredOutputError
 
     e = _unwrap_flow_error(e)
-    if isinstance(e, ConfigurationError):
+    if isinstance(e, (ConfigurationError, httpx.InvalidURL)):
         return ERROR_KIND_CONFIG
     if isinstance(
         e, (httpx.HTTPError, TimeoutError, ConnectionError,
@@ -115,8 +121,11 @@ def describe_internal_error(e: Exception) -> str:
     path or a URL with a credential in it, so it stays in the log (#157),
     and the class name is followed by a pointer to that log (#160).
     A kept message is truncated on the same budget as a provider body, to
-    stay readable in a transcript notice and a toast.
+    stay readable in a transcript notice and a toast.  An invalid URL gets
+    our own wording in place of its message (#194).
     """
+    if isinstance(e, httpx.InvalidURL):
+        return INVALID_URL_DETAIL
     name = type(e).__name__
     message = ""
     if isinstance(e, PublicMessageError):

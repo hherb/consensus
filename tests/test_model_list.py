@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from consensus import ai_client, http_retry
+from consensus.app_discussion_flow.helpers import INVALID_URL_DETAIL
 from consensus.app_providers import fetch_models
 from consensus.http_retry import (
     GET_MAX_RETRIES, GET_RETRY_BASE_DELAY, GET_RETRY_BUDGET, retry_wait,
@@ -176,6 +177,28 @@ async def test_the_anthropic_listing_follows_its_pages(tmp_db, monkeypatch):
         lambda r: httpx.Response(200, json=pages[r.url.query.decode()]),
         base_url="https://api.anthropic.com/v1")
     assert await _fetch(tmp_db, provider_id) == {"models": ["a", "b"]}
+
+
+async def test_an_anthropic_listing_that_never_ends_is_cut_off(
+        tmp_db, monkeypatch):
+    """A server that always answers ``has_more`` is not followed for ever (#194)."""
+    handler = _in_turn(lambda r: httpx.Response(
+        200, json={"data": [{"id": "a"}], "has_more": True, "last_id": "a"}))
+    provider_id = _provider(
+        tmp_db, monkeypatch, handler, base_url="https://api.anthropic.com/v1")
+    result = await _fetch(tmp_db, provider_id)
+    assert result["models"] == []
+    assert f"after {ai_client.MODEL_LIST_MAX_PAGES} pages" in result["error"]
+    assert len(handler.calls) == ai_client.MODEL_LIST_MAX_PAGES
+
+
+async def test_a_mistyped_base_url_is_a_setting_to_fix(tmp_db):
+    """Real httpx refuses the URL; the user is not sent to the log (#194)."""
+    provider_id = tmp_db.add_provider(
+        "Typo", f"http://user:{SECRET}@localhost:abc/v1", "TEST_KEY")
+    result = await _fetch(tmp_db, provider_id)
+    assert result == {"models": [], "error": INVALID_URL_DETAIL}
+    assert "log" not in result["error"]
 
 
 async def test_a_deleted_provider_is_an_error_not_an_empty_list(tmp_db):
