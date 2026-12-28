@@ -34,7 +34,8 @@ def install_environment(env: Mapping[str, str]) -> dict[str, str]:
     Installing from an sdist runs the package's build code, so uv gets the
     worker's variables plus the proxy, certificate, index and compiler
     settings it needs, and none of the provider API keys (issue #196). The
-    names left out are logged at debug level, for when an install misses one.
+    names left out are logged at debug level, for when an install misses one;
+    a uv setting among them at info level, which reaches the log file.
 
     Args:
         env: The application's environment (``os.environ``).
@@ -48,7 +49,14 @@ def install_environment(env: Mapping[str, str]) -> dict[str, str]:
                          WORKER_ENV_PREFIXES + INSTALL_ENV_PREFIXES)
         or INSTALL_INDEX_CREDENTIAL_RE.match(name.upper())
     }
-    logger.debug("Not passed to uv: %s", ", ".join(sorted(set(env) - set(kept))))
+    left_out = sorted(set(env) - set(kept))
+    logger.debug("Not passed to uv: %s", ", ".join(left_out))
+    withheld = [
+        name for name in left_out if name.upper().startswith(INSTALL_ENV_PREFIXES)]
+    if withheld:
+        logger.info(
+            "uv settings not passed to uv pip install, as their names read as "
+            "credentials: %s", ", ".join(withheld))
     return kept
 
 

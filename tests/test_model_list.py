@@ -192,10 +192,12 @@ async def test_an_anthropic_listing_that_never_ends_is_cut_off(
     assert len(handler.calls) == ai_client.MODEL_LIST_MAX_PAGES
 
 
-async def test_a_mistyped_base_url_is_a_setting_to_fix(tmp_db):
+@pytest.mark.parametrize("base_url", [
+    f"http://user:{SECRET}@localhost:abc/v1", "example.test/v1",
+], ids=["bad-port", "no-scheme"])
+async def test_a_mistyped_base_url_is_a_setting_to_fix(tmp_db, base_url):
     """Real httpx refuses the URL; the user is not sent to the log (#194)."""
-    provider_id = tmp_db.add_provider(
-        "Typo", f"http://user:{SECRET}@localhost:abc/v1", "TEST_KEY")
+    provider_id = tmp_db.add_provider("Typo", base_url, "TEST_KEY")
     result = await _fetch(tmp_db, provider_id)
     assert result == {"models": [], "error": INVALID_URL_DETAIL}
     assert "log" not in result["error"]

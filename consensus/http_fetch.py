@@ -415,8 +415,8 @@ async def _fetch_with_retries(
                 raise FetchRejected(
                     f"{shown} led to too many redirects") from e
             except _PERMANENT_FAULTS as e:
-                # Retrying cannot help, and InvalidURL's text embeds the
-                # raw URL, so only the type name is reported.
+                # Retrying cannot help, and InvalidURL's text quotes part
+                # of the raw URL, so only the type name is reported.
                 raise FetchRejected(
                     f"{shown} could not be fetched ({type(e).__name__})"
                 ) from e

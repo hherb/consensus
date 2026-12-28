@@ -60,7 +60,7 @@ export async function loadModelsForProvider(providerId, currentModel) {
     }
 
     const list = await fetchModelList(providerId, customInput);
-    if (!list) return;  // another provider was picked meanwhile (#194)
+    if (!list) return;  // the picker has moved on: a newer fetch or a reset (#194)
     const { models, failed } = list;
 
     if (models.length > 0) {

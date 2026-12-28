@@ -6,6 +6,7 @@ import os
 import sys
 import uuid
 
+from ..error_text import public_error
 from ..frozen import is_frozen
 from ..tools import ToolContext, ToolResult
 from .constants import (
@@ -197,9 +198,9 @@ async def _install_package_handler(
             is_error=True,
         )
     except Exception as e:
-        logger.error("Failed to install package '%s': %s", package_name, e)
+        logger.exception("Failed to install package '%s'", package_name)
         return ToolResult(
-            content=f"Installation failed: {e}",
+            content=public_error("Installation failed", e),
             is_error=True,
         )
     finally:

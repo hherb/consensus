@@ -301,6 +301,7 @@ class AIClient:
 
         Raises:
             httpx.HTTPError: The request failed, or the status was an error.
+            httpx.InvalidURL: The base URL cannot be parsed.
             AIResponseFormatError: A success status without a model list,
                 or an Anthropic listing that never ends.
             ConfigurationError: In ``--multi-user``, the host is not public.

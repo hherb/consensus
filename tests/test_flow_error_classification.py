@@ -136,11 +136,18 @@ class TestDescribeFlowError:
             "LocalProtocolError (details in the application log)")
 
     def test_an_invalid_url_is_a_setting_to_fix_and_is_not_quoted(self):
-        """Its text embeds the URL, which may hold a credential (#194)."""
-        err = httpx.InvalidURL("Invalid port: 'abc' in http://u:s3cret@h:abc")
+        """Its text quotes part of the URL; a typo can make that a credential (#194)."""
+        err = httpx.InvalidURL("Invalid port: 's3cret'")
         assert classify_flow_error(err) == ERROR_KIND_CONFIG
         assert describe_flow_error(err) == INVALID_URL_DETAIL
         assert "s3cret" not in describe_flow_error(err)
+
+    def test_a_url_without_a_scheme_is_a_setting_to_fix(self):
+        """``UnsupportedProtocol`` is an ``HTTPError``, yet no provider fault."""
+        err = httpx.UnsupportedProtocol(
+            "Request URL is missing an 'http://' or 'https://' protocol.")
+        assert classify_flow_error(err) == ERROR_KIND_CONFIG
+        assert describe_flow_error(err) == INVALID_URL_DETAIL
 
     def test_recommender_error_unwraps_to_the_provider_body(self):
         cause = _http_status_error(401, '{"error":{"message":"Invalid key"}}')

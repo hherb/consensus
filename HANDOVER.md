@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-28. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #197 (#190).
-PR #198 (open) closes #194 and #196. The suite is at **4850 passed, 1
-skipped** on macOS (4839 passed, 12 skipped expected on Linux, where the
+PR #198 (open) closes #194 and #196. The suite is at **4854 passed, 1
+skipped** on macOS (4843 passed, 12 skipped expected on Linux, where the
 Seatbelt tests are among the skips)._
 
 ## Where the project stands
@@ -14,7 +14,7 @@ Seatbelt tests are among the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4850 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4854 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -30,9 +30,11 @@ Seatbelt tests are among the skips)._
   `AIClient` raises `AIResponseFormatError` (`consensus/ai_response.py`) at
   its parse sites, because a gateway answering HTTP 200 with an HTML body
   otherwise surfaces as a bare `KeyError` reported to the user as our bug.
-  `models.ConfigurationError` marks "this deployment is set up wrong"; an
-  `httpx.InvalidURL` (a mistyped base URL) is the same kind, and
-  `INVALID_URL_DETAIL` words it, because its own text embeds the URL (#194).
+  `models.ConfigurationError` marks "this deployment is set up wrong"; a
+  mistyped base URL is the same kind (`httpx.InvalidURL`, and
+  `httpx.UnsupportedProtocol` for one without a scheme), and
+  `INVALID_URL_DETAIL` words it, because the text of an `InvalidURL` quotes
+  the part it could not parse, which a typo can make a credential (#194).
   **Add new failure modes to the classifier, not to the notice wording** —
   notices live in `turns._SKIP_NOTICES` keyed by kind, and the toast wording
   in `static/turn-notices.js` is keyed by the result's `error_kind`.
@@ -221,7 +223,7 @@ once stored, a document is not cancelled, #162),
 `tests/test_app_characterization.py` (`failed_provider_record`); each new
 branch was mutation-checked.
 
-## Sandbox worker (#97, #163, #166, #169, #179, #189 — keep this contract)
+## Sandbox worker (#97, #163, #166, #169, #179, #189, #196 — keep this contract)
 
 **The worker's environment is an allow-list** (#189):
 `tools_python/environment.worker_environment()` passes on only
@@ -238,13 +240,18 @@ in a frozen build, nor on Linux or Windows.
 **`uv pip install` gets an allow-list too** (#196), since an sdist build runs
 the package's code: `install_environment()` passes the worker's list plus
 `INSTALL_ENV_NAMES` (temp dirs, proxy, certificates, `NETRC`, compiler
-settings) and the `UV_` / `PIP_` prefixes, under the same secret-word rule.
-The one exception is `INSTALL_INDEX_CREDENTIAL_RE`, uv's own
-`UV_INDEX_<NAME>_USERNAME` / `_PASSWORD`. A proxy or index URL may hold a
-credential; uv needs it. An install that misses a variable (`JAVA_HOME`,
-`SSH_AUTH_SOCK`, keyring settings are not passed) gets it added there. Checked
-with a real `uv pip install --dry-run` on macOS; not with a private index, a
-proxy or an sdist that compiles.
+settings, the `ProgramFiles` variables setuptools finds Visual C++ by) and the
+`UV_` prefix, under the same secret-word rule. Not `PIP_`: uv does not read
+pip's variables, so `PIP_INDEX_URL` would only show its credential to the
+build code. A uv setting whose name holds a secret word is listed by name
+(`UV_KEYRING_PROVIDER`, `UV_CREDENTIALS_DIR`); the one pattern is
+`INSTALL_INDEX_CREDENTIAL_RE`, uv's own `UV_INDEX_<NAME>_USERNAME` /
+`_PASSWORD`. A proxy or index URL may hold a credential; uv needs it. A `UV_`
+name that is held back is logged at info level, the rest at debug level. An
+install that misses a variable (`JAVA_HOME`, `SSH_AUTH_SOCK` are not passed)
+gets it added there. Checked with a real `uv pip install --dry-run` on macOS;
+not with a private index, a keyring, a proxy, an sdist that compiles, or on
+Windows.
 
 The handler's per-run dir is the worker's `TMPDIR`, `MPLCONFIGDIR` and `cwd`
 (its `os.getcwd()` fails in an unreadable dir). The Seatbelt profile names
@@ -336,7 +343,7 @@ A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
 **Watch:** `pricing.py` (498), `app_discussion_state.py` (488),
-`ai_client.py` (486), `tools_document/handlers_rag.py` (484) and
+`ai_client.py` (487), `tools_document/handlers_rag.py` (484) and
 `tools_python/execution.py` (477): split before the next addition.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
 are over the cap; split them when next touched.
@@ -400,7 +407,7 @@ doc naming the old file.
   same call covers a key with a non-ASCII character, which still reads
   `UnicodeEncodeError (details in the application log)` (left from #194).
 - Suggested next: ask about #195, #186 and #191; or split `ai_client.py`
-  (486 lines, on the watch list); or a ⬜ item in `ROADMAP.md` (Argument
+  (487 lines, on the watch list); or a ⬜ item in `ROADMAP.md` (Argument
   Mapping, Tournament / Superforecasting, lazy message loading).
 
 ## Conventions and gotchas for the next session

@@ -3,10 +3,10 @@
 Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
 2026-12-25; the speaking rotation on 2026-12-27; the model list on
 2026-12-28) to keep the handover short; the #185 visitor URLs section, with
-its #187 bullet, was written here. Each rule was found by a characterization
-net during the #61 split or in the follow-up issues named; keep them when
-touching `consensus/auth/`, `consensus/server/`,
-`ConsensusApp._init_*_tools`, `consensus/pricing.py`,
+its #187 bullet, and the #194 rules of the model list were written here. Each
+rule was found by a characterization net during the #61 split or in the
+follow-up issues named; keep them when touching `consensus/auth/`,
+`consensus/server/`, `ConsensusApp._init_*_tools`, `consensus/pricing.py`,
 `consensus/static/model-list.js`, `consensus/http_retry.py`,
 `consensus/app_discussion_rotation.py` or the method-state helpers in
 `consensus/app_discussion_flow/`.
@@ -238,7 +238,8 @@ unchanged; use it for another interactive GET instead of copying
 **A model picker shows only the answer to its newest fetch** (#194):
 `model-list.js` `fetchModelList` returns `null` when a newer fetch or
 `resetModelList` has taken the picker over, and the caller must then leave the
-select alone. A new picker goes through both, and uses
+select alone. A new picker fetches through `fetchModelList`, calls
+`resetModelList` when it is cleared without a new fetch, and uses
 `emptyModelListOption(failed)`, so a failed fetch reads "Could not load
 models", never "No models found" above its own failure note. Tests:
 `tests/test_model_list.py` (mutation-checked); the #187 and #194 UI was
