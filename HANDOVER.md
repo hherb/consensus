@@ -2,9 +2,9 @@
 
 _Last updated: 2026-12-28. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #197 (#190).
-The open PR from branch `fix/model-picker-194-uv-env-196` closes #194 and
-#196. The suite is at **4850 passed, 1 skipped** on macOS (4839 passed, 12
-skipped expected on Linux, where the Seatbelt tests are among the skips)._
+PR #198 (open) closes #194 and #196. The suite is at **4850 passed, 1
+skipped** on macOS (4839 passed, 12 skipped expected on Linux, where the
+Seatbelt tests are among the skips)._
 
 ## Where the project stands
 
