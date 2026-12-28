@@ -1,26 +1,55 @@
-"""The environment the sandbox worker is started with (issue #189)."""
+"""The environments the sandbox worker (issue #189) and uv (#196) start with."""
 
 import logging
 from collections.abc import Mapping
 
 from .constants import (
+    INSTALL_ENV_NAMES, INSTALL_ENV_PREFIXES, INSTALL_INDEX_CREDENTIAL_RE,
     WORKER_ENV_NAMES, WORKER_ENV_PREFIXES, WORKER_ENV_SECRET_WORDS,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def _is_passed_on(name: str) -> bool:
-    """Return True if the worker inherits the variable called *name*.
+def _is_passed_on(
+    name: str,
+    names: frozenset[str] = WORKER_ENV_NAMES,
+    prefixes: tuple[str, ...] = WORKER_ENV_PREFIXES,
+) -> bool:
+    """Return True if a child process inherits the variable called *name*.
 
     A listed name passes. A listed prefix passes unless the name reads as a
     credential, since a provider's key variable can be named anything.
     """
     upper = name.upper()
-    if upper in WORKER_ENV_NAMES:
+    if upper in names:
         return True
-    return upper.startswith(WORKER_ENV_PREFIXES) and not any(
+    return upper.startswith(prefixes) and not any(
         word in upper for word in WORKER_ENV_SECRET_WORDS)
+
+
+def install_environment(env: Mapping[str, str]) -> dict[str, str]:
+    """Return the environment ``uv pip install`` runs with: an allow-list.
+
+    Installing from an sdist runs the package's build code, so uv gets the
+    worker's variables plus the proxy, certificate, index and compiler
+    settings it needs, and none of the provider API keys (issue #196). The
+    names left out are logged at debug level, for when an install misses one.
+
+    Args:
+        env: The application's environment (``os.environ``).
+
+    Returns:
+        A new dict; ``env`` is not changed.
+    """
+    kept = {
+        name: value for name, value in env.items()
+        if _is_passed_on(name, WORKER_ENV_NAMES | INSTALL_ENV_NAMES,
+                         WORKER_ENV_PREFIXES + INSTALL_ENV_PREFIXES)
+        or INSTALL_INDEX_CREDENTIAL_RE.match(name.upper())
+    }
+    logger.debug("Not passed to uv: %s", ", ".join(sorted(set(env) - set(kept))))
+    return kept
 
 
 def worker_environment(env: Mapping[str, str], sandbox_dir: str) -> dict[str, str]:

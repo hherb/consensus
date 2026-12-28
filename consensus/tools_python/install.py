@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import sys
 import uuid
 
@@ -12,6 +13,7 @@ from .constants import (
     INSTALL_DENIAL_WORDS, INSTALL_ERROR_MAX_CHARS, INSTALL_EXEC_TIMEOUT,
     PACKAGE_NAME_RE, REQUEST_ID_HEX_CHARS,
 )
+from .environment import install_environment
 from .execution import kill_if_running
 
 logger = logging.getLogger(__name__)
@@ -162,12 +164,14 @@ async def _install_package_handler(
 
     # Run uv pip install into the interpreter the sandbox worker and the
     # already-installed check use — without --python, uv picks whatever venv
-    # VIRTUAL_ENV or the working directory resolves to.
+    # VIRTUAL_ENV or the working directory resolves to. A package's build
+    # code may run, so uv gets an allow-listed environment (issue #196).
     logger.info("Installing package '%s' (approved by user)", package_name)
     install_proc = None
     try:
         install_proc = await asyncio.create_subprocess_exec(
             "uv", "pip", "install", "--python", sys.executable, package_name,
+            env=install_environment(os.environ),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
