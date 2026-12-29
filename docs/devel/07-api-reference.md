@@ -185,10 +185,11 @@ They are protected by the CSRF middleware (except OAuth callbacks).
 
 | Endpoint | Method | Body / Params | Returns |
 |----------|--------|--------------|---------|
-| `/auth/register` | POST | `email`, `password`, `display_name?` | `{"user": {...}}` + sets cookie |
+| `/auth/register` | POST | `email`, `password`, `display_name?` | `{"user": {...}}` + sets cookie. With `CONSENSUS_SMTP_HOST` set only `email` counts: 202 `{"confirmation_sent": true}`, no cookie; 429 after 3 mails to one address in an hour, 503 when the mail fails |
+| `/auth/register/confirm` | POST | `token` (from the mailed link), `password`, `display_name?` | `{"user": {...}}` + sets cookie; 404 without mail |
 | `/auth/login` | POST | `email`, `password` | `{"user": {...}}` + sets cookie |
 | `/auth/logout` | POST | *(none)* | `{"ok": true}` + clears cookie |
-| `/auth/status` | GET | *(none)* | `{"auth_required", "authenticated", "user", "oauth_providers"}` |
+| `/auth/status` | GET | *(none)* | `{"auth_required", "authenticated", "user", "oauth_providers", "email_confirmation"}` |
 | `/auth/me` | GET | *(none)* | `{"user": {...}}` |
 | `/auth/me` | POST | `display_name?`, `avatar_url?` (strings; anything else is ignored -- email is never editable) | `{"user": {...}}` |
 | `/auth/oauth/providers` | GET | *(none)* | `{"providers": [...]}` (configured OAuth providers) |

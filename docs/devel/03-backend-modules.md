@@ -339,8 +339,9 @@ the client goes away.
 ## `auth/` -- Authentication
 
 The auth package (`constants`, `models`, `passwords`, `database`, `oauth`,
-`manager`) provides email/password registration and OAuth sign-in
-(GitHub, Google, LinkedIn, Apple). It is only used in multi-user web mode.
+`mailer`, `manager`) provides email/password registration, optionally
+confirmed by email, and OAuth sign-in (GitHub, Google, LinkedIn, Apple). It is
+only used in multi-user web mode.
 
 **Key classes:**
 - `AuthDatabase` — SQLite persistence for users, tokens, OAuth state, and

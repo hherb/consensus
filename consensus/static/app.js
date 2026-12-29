@@ -6,7 +6,7 @@
 import { $, $$, show, hide, showToast } from './utils.js';
 import { state, onStateUpdate, registerSetupCallback } from './state.js';
 import { api, initApi } from './api.js';
-import { checkAuthStatus, showAuthPhase, showAppPhase, authUser, authRequired, setAuthUser } from './auth.js';
+import { checkAuthStatus, showAuthPhase, showAppPhase, authUser, authRequired, setAuthUser, confirmToken } from './auth.js';
 import { renderProviders, openProviderDialog, confirmProvider, editProvider, removeProvider, promptByokKey, confirmByokKey, removeByokKey } from './providers.js';
 import { renderProfiles, openEntityDialog, confirmEntity, editProfile, removeProfile, reactivateProfile, renderInactiveProfiles, loadModelsForProvider, selectColorSwatch, loadEntityTools } from './profiles.js';
 import { renderPrompts, openPromptDialog, confirmPrompt, editPrompt, removePrompt } from './prompts.js';
@@ -289,7 +289,7 @@ async function bootstrap() {
     // In web mode, check auth status before initializing the app
     if (!window.pywebview) {
         await checkAuthStatus();
-        if (authRequired && !authUser) {
+        if (authRequired && (!authUser || confirmToken())) {
             showAuthPhase();
             return;
         }

@@ -13,8 +13,8 @@ import pytest
 
 from consensus import auth
 
-SUBMODULES = ["constants", "database", "manager", "models", "oauth",
-              "passwords"]
+SUBMODULES = ["constants", "database", "mailer", "manager", "models",
+              "oauth", "passwords"]
 
 CONSTANTS = {
     "AUTH_TOKEN_BYTES", "AUTH_TOKEN_TTL", "MIN_PASSWORD_LENGTH",
@@ -29,11 +29,15 @@ DEFINED_IN = {
     "AuthDatabase": "database",
     "AuthManager": "manager",
     "AuthToken": "models",
+    "MailError": "mailer",
+    "MailSettings": "mailer",
+    "RegistrationLimitError": "manager",
     "User": "models",
     "build_oauth_authorize_url": "oauth",
     "exchange_oauth_code": "oauth",
     "get_available_oauth_providers": "oauth",
     "hash_password": "passwords",
+    "load_mail_settings": "mailer",
     "needs_rehash": "passwords",
     "verify_password": "passwords",
 }

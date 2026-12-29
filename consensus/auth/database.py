@@ -1,4 +1,4 @@
-"""SQLite persistence for users, auth tokens, OAuth identities and states."""
+"""SQLite persistence for users, tokens, OAuth data and pending sign-ups."""
 
 import os
 import secrets
@@ -7,7 +7,14 @@ import threading
 import time
 from typing import Optional
 
-from .constants import AUTH_TOKEN_BYTES, AUTH_TOKEN_TTL, OAUTH_STATE_TTL
+from .constants import (
+    AUTH_TOKEN_BYTES,
+    AUTH_TOKEN_TTL,
+    CONFIRMATION_MAX_PER_ADDRESS,
+    CONFIRMATION_TTL_HOURS,
+    CONFIRMATION_WINDOW,
+    OAUTH_STATE_TTL,
+)
 from .models import User
 from .passwords import _hash_token, hash_password
 
@@ -80,6 +87,15 @@ class AuthDatabase:
                     redirect_uri TEXT NOT NULL DEFAULT '',
                     created_at  REAL NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS pending_registrations (
+                    token_hash  TEXT PRIMARY KEY,
+                    email       TEXT NOT NULL,
+                    created_at  REAL NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_pending_registrations_email
+                    ON pending_registrations(email);
             """)
 
     def _query_one(self, sql: str,
@@ -351,4 +367,42 @@ class AuthDatabase:
             (time.time() - OAUTH_STATE_TTL,),
         )
 
+    # -- Registrations waiting for their mailed link (#139) ----------------
 
+    def create_pending_registration(self, email: str) -> Optional[str]:
+        """Record that *email* asked to register; return the link's token.
+
+        Expired rows are pruned first. Returns ``None`` when the address has
+        had ``CONFIRMATION_MAX_PER_ADDRESS`` mails within the window. The
+        caller records a taken address too, so the limit treats both alike.
+        """
+        raw_token = secrets.token_urlsafe(AUTH_TOKEN_BYTES)
+        now = time.time()
+        with self._lock, self.conn:
+            self.conn.execute(
+                "DELETE FROM pending_registrations WHERE created_at < ?",
+                (now - CONFIRMATION_TTL_HOURS * 3600,))
+            cur = self.conn.execute(
+                """INSERT INTO pending_registrations
+                   (token_hash, email, created_at)
+                   SELECT ?, ?, ? WHERE (
+                       SELECT COUNT(*) FROM pending_registrations
+                       WHERE email = ? AND created_at > ?) < ?""",
+                (_hash_token(raw_token), email, now, email,
+                 now - CONFIRMATION_WINDOW, CONFIRMATION_MAX_PER_ADDRESS))
+        return raw_token if cur.rowcount else None
+
+    def pending_registration_email(self, raw_token: str) -> Optional[str]:
+        """The address an unexpired link confirms, or None."""
+        row = self._query_one(
+            """SELECT email FROM pending_registrations
+               WHERE token_hash = ? AND created_at > ?""",
+            (_hash_token(raw_token),
+             time.time() - CONFIRMATION_TTL_HOURS * 3600))
+        return row["email"] if row else None
+
+    def delete_pending_registration(self, raw_token: str) -> None:
+        """Forget a link whose mail was never sent."""
+        self._execute_write(
+            "DELETE FROM pending_registrations WHERE token_hash = ?",
+            (_hash_token(raw_token),))

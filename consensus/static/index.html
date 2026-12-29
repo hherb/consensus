@@ -46,9 +46,10 @@
             <!-- Register form -->
             <div id="auth-register-form" class="card auth-card hidden">
                 <h2>Create Account</h2>
-                <div id="register-error" class="auth-error hidden"></div>
+                <div id="register-error" class="auth-error hidden" role="alert"></div>
+                <div id="register-notice" class="auth-notice hidden" role="status"></div>
 
-                <div class="form-group">
+                <div id="register-name-group" class="form-group">
                     <label for="register-name">Display Name</label>
                     <input id="register-name" type="text" placeholder="Your name" autocomplete="name">
                 </div>
@@ -56,7 +57,7 @@
                     <label for="register-email">Email</label>
                     <input id="register-email" type="email" placeholder="you@example.com" autocomplete="email">
                 </div>
-                <div class="form-group">
+                <div id="register-password-group" class="form-group">
                     <label for="register-password">Password</label>
                     <input id="register-password" type="password" placeholder="At least 8 characters" autocomplete="new-password">
                 </div>
@@ -70,6 +71,26 @@
                 <p class="auth-switch">
                     Already have an account?
                     <a href="#" id="show-login-link">Sign in</a>
+                </p>
+            </div>
+
+            <!-- Opened from the link in a confirmation email -->
+            <div id="auth-confirm-form" class="card auth-card hidden">
+                <h2>Finish Creating Your Account</h2>
+                <div id="confirm-error" class="auth-error hidden" role="alert"></div>
+
+                <div class="form-group">
+                    <label for="confirm-name">Display Name</label>
+                    <input id="confirm-name" type="text" placeholder="Your name" autocomplete="name">
+                </div>
+                <div class="form-group">
+                    <label for="confirm-password">Choose a Password</label>
+                    <input id="confirm-password" type="password" placeholder="At least 8 characters" autocomplete="new-password">
+                </div>
+                <button id="confirm-btn" class="btn btn-primary btn-large" style="width:100%">Create Account</button>
+
+                <p class="auth-switch">
+                    <a href="#" id="confirm-login-link">Back to sign in</a>
                 </p>
             </div>
         </div>

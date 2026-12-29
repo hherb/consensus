@@ -12,11 +12,15 @@ from aiohttp import web
 
 from ..auth import (
     AUTH_TOKEN_TTL,
+    MailError,
+    RegistrationLimitError,
+    User,
     build_oauth_authorize_url,
     get_available_oauth_providers,
 )
+from ..error_text import log_pointer
 from .constants import AUTH_COOKIE, LOGIN_RATE_LIMIT_MAX, LOGIN_RATE_LIMIT_WINDOW
-from .context import CTX_KEY, extract_auth_token, prune_stale
+from .context import CTX_KEY, ServerContext, extract_auth_token, prune_stale
 from .request_io import non_string_field, read_json_object
 
 logger = logging.getLogger(__name__)
@@ -36,8 +40,40 @@ async def _hash_off_loop(request: web.Request, fn: Callable[..., _T],
         return await asyncio.to_thread(fn, **kwargs)
 
 
+def _signed_in(ctx: ServerContext, user: User, token: str) -> web.Response:
+    """Answer with *user*'s profile and set the auth cookie."""
+    resp = web.json_response({"user": user.to_dict()})
+    resp.set_cookie(
+        AUTH_COOKIE, token,
+        max_age=AUTH_TOKEN_TTL, httponly=True,
+        samesite="Lax", secure=bool(ctx.allowed_origins),
+    )
+    return resp
+
+
+async def _mail_confirmation(ctx: ServerContext, email: str) -> web.Response:
+    """Mail a confirmation link; the reply is the same for a taken address."""
+    assert ctx.auth_mgr is not None  # the caller checks
+    try:
+        async with ctx.mail_slots:
+            await ctx.auth_mgr.request_registration(email)
+    except RegistrationLimitError as e:
+        return web.json_response({"error": str(e)}, status=429)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    except MailError as e:
+        return web.json_response(
+            {"error": f"{e} Please try again later ({log_pointer()})."},
+            status=503)
+    return web.json_response({"confirmation_sent": True}, status=202)
+
+
 async def handle_auth_register(request: web.Request) -> web.StreamResponse:
-    """Register a new user with email/password."""
+    """Register a new user with email/password.
+
+    With mail configured, only the email counts here: the reply is a 202 and
+    ``handle_auth_register_confirm`` creates the account (#139).
+    """
     ctx = request.app[CTX_KEY]
     if not ctx.auth_mgr:
         return web.json_response(
@@ -49,6 +85,8 @@ async def handle_auth_register(request: web.Request) -> web.StreamResponse:
     bad = non_string_field(data, ("email", "password", "display_name"))
     if bad:
         return bad
+    if ctx.auth_mgr.mail:
+        return await _mail_confirmation(ctx, data.get("email", ""))
 
     try:
         user, token = await _hash_off_loop(
@@ -60,13 +98,34 @@ async def handle_auth_register(request: web.Request) -> web.StreamResponse:
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
 
-    resp = web.json_response({"user": user.to_dict()})
-    resp.set_cookie(
-        AUTH_COOKIE, token,
-        max_age=AUTH_TOKEN_TTL, httponly=True,
-        samesite="Lax", secure=bool(ctx.allowed_origins),
-    )
-    return resp
+    return _signed_in(ctx, user, token)
+
+
+async def handle_auth_register_confirm(
+        request: web.Request) -> web.StreamResponse:
+    """Create the account a mailed link confirms, and sign it in (#139)."""
+    ctx = request.app[CTX_KEY]
+    if not ctx.auth_mgr or not ctx.auth_mgr.mail:
+        return web.json_response(
+            {"error": "Email confirmation not enabled"}, status=404,
+        )
+    data = await read_json_object(request)
+    if data is None:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    bad = non_string_field(data, ("token", "password", "display_name"))
+    if bad:
+        return bad
+
+    try:
+        user, token = await _hash_off_loop(
+            request, ctx.auth_mgr.confirm_registration,
+            link_token=data.get("token", ""),
+            password=data.get("password", ""),
+            display_name=data.get("display_name", ""),
+        )
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return _signed_in(ctx, user, token)
 
 
 async def handle_auth_login(request: web.Request) -> web.StreamResponse:
@@ -118,13 +177,7 @@ async def handle_auth_login(request: web.Request) -> web.StreamResponse:
         if current and now in current:
             current.remove(now)
 
-    resp = web.json_response({"user": user.to_dict()})
-    resp.set_cookie(
-        AUTH_COOKIE, token,
-        max_age=AUTH_TOKEN_TTL, httponly=True,
-        samesite="Lax", secure=bool(ctx.allowed_origins),
-    )
-    return resp
+    return _signed_in(ctx, user, token)
 
 
 async def handle_auth_logout(request: web.Request) -> web.StreamResponse:
@@ -163,6 +216,7 @@ async def handle_auth_status(request: web.Request) -> web.StreamResponse:
         "authenticated": user is not None,
         "user": user.to_dict() if user else None,
         "oauth_providers": get_available_oauth_providers(),
+        "email_confirmation": ctx.auth_mgr.mail is not None,
     })
 
 

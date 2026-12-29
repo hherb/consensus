@@ -30,6 +30,7 @@ TEST_PASSWORD = "correct horse battery"
 # shell cannot leak into a test.
 _SERVER_ENV = (
     "CONSENSUS_ALLOWED_ORIGINS", "CONSENSUS_BASE_URL", "XDG_DATA_HOME",
+    "CONSENSUS_SMTP_HOST",
 )
 
 

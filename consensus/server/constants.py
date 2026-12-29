@@ -22,6 +22,9 @@ LOGIN_RATE_LIMIT_WINDOW = 300  # 5-minute window
 # a login burst from taking every thread of the default executor, which
 # also serves DNS lookups; later logins wait on the event loop instead.
 PASSWORD_HASH_CONCURRENCY = 4
+# Confirmation mails sent at once in worker threads, bounded for the same
+# reason: a slow SMTP server must not hold every thread.
+MAIL_CONCURRENCY = 4
 
 # Session cookie name
 SESSION_COOKIE = "consensus_sid"

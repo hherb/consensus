@@ -16,11 +16,11 @@ from dataclasses import dataclass, field
 from aiohttp import web
 
 from ..app import ConsensusApp
-from ..auth import AuthDatabase, AuthManager
+from ..auth import AuthDatabase, AuthManager, load_mail_settings
 from ..session import SessionManager
 from .constants import (
-    AUTH_COOKIE, AUTH_HEADER, NO_SESSION_ERROR, PASSWORD_HASH_CONCURRENCY,
-    SESSION_COOKIE,
+    AUTH_COOKIE, AUTH_HEADER, MAIL_CONCURRENCY, NO_SESSION_ERROR,
+    PASSWORD_HASH_CONCURRENCY, SESSION_COOKIE,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,6 +48,7 @@ class ServerContext:
             purged.
         password_slots: Bounds the password hashes running in worker
             threads at once (``PASSWORD_HASH_CONCURRENCY``, #141).
+        mail_slots: The same for mails being sent (``MAIL_CONCURRENCY``).
     """
 
     host: str
@@ -64,6 +65,8 @@ class ServerContext:
     login_attempts_last_cleanup: float = 0.0
     password_slots: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY))
+    mail_slots: asyncio.Semaphore = field(
+        default_factory=lambda: asyncio.Semaphore(MAIL_CONCURRENCY))
 
 
 CTX_KEY = web.AppKey("consensus_server_context", ServerContext)
@@ -111,9 +114,15 @@ def build_context(host: str, port: int, multi_user: bool) -> ServerContext:
     auth_mgr: AuthManager | None = None
     if multi_user:
         from ..config import get_data_dir
+        mail = load_mail_settings()
+        if mail is None:
+            logger.warning(
+                "No CONSENSUS_SMTP_HOST set: registration does not verify "
+                "email addresses, and it reveals whether an address already "
+                "has an account.")
         auth_db_path = os.path.join(get_data_dir(), "auth.db")
         auth_db = AuthDatabase(auth_db_path)
-        auth_mgr = AuthManager(auth_db)
+        auth_mgr = AuthManager(auth_db, mail)
 
     return ServerContext(
         host=host, port=port, static_dir=static_dir,

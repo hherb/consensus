@@ -11,6 +11,12 @@ export let authUser = null;
 /** @type {boolean} Whether the server requires authentication */
 export let authRequired = false;
 
+/** @type {boolean} Whether registration is confirmed through a mailed link */
+let _emailConfirmation = false;
+
+/** Start of the URL fragment a confirmation email links to */
+const CONFIRM_HASH = '#confirm=';
+
 /** @type {boolean} Whether auth event listeners have been attached */
 let _authListenersAttached = false;
 
@@ -20,6 +26,22 @@ let _authListenersAttached = false;
  */
 export function setAuthUser(user) {
     authUser = user;
+}
+
+/**
+ * The token of the confirmation link this page was opened from.
+ * @returns {string} The token, or '' when it was opened any other way or the
+ *   server does not confirm registrations by email
+ */
+export function confirmToken() {
+    const hash = window.location.hash;
+    return _emailConfirmation && hash.startsWith(CONFIRM_HASH)
+        ? hash.slice(CONFIRM_HASH.length) : '';
+}
+
+/** Drop the confirmation token from the address bar and the history entry. */
+function clearConfirmToken() {
+    window.history.replaceState(null, '', window.location.pathname);
 }
 
 /** SVG icons for OAuth providers */
@@ -40,6 +62,7 @@ export async function checkAuthStatus() {
         if (!resp.ok) return;
         const data = await resp.json();
         authRequired = data.auth_required;
+        _emailConfirmation = Boolean(data.email_confirmation);
         if (data.authenticated && data.user) {
             authUser = data.user;
         }
@@ -77,7 +100,8 @@ function renderOAuthButtons(providers) {
 }
 
 /**
- * Show the authentication phase (login/register screen).
+ * Show the authentication phase (login/register screen, or the form that
+ * finishes a registration when the page was opened from a confirmation link).
  */
 export function showAuthPhase() {
     show('#auth-phase');
@@ -85,8 +109,16 @@ export function showAuthPhase() {
     hide('#discussion-phase');
     hide('#user-bar');
 
-    show('#auth-login-form');
+    const confirming = confirmToken();
+    (confirming ? hide : show)('#auth-login-form');
+    (confirming ? show : hide)('#auth-confirm-form');
     hide('#auth-register-form');
+    if (_emailConfirmation) {
+        // Name and password are chosen once the address is confirmed.
+        hide('#register-name-group');
+        hide('#register-password-group');
+        $('#register-btn').textContent = 'Email Me a Confirmation Link';
+    }
 
     if (!_authListenersAttached) {
         _authListenersAttached = true;
@@ -105,6 +137,21 @@ export function showAuthPhase() {
         $('#register-password').addEventListener('keydown', (e) => {
             if (e.key === 'Enter') doRegister();
         });
+        $('#register-email').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && _emailConfirmation) doRegister();
+        });
+
+        $('#confirm-btn').addEventListener('click', doConfirm);
+        $('#confirm-password').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') doConfirm();
+        });
+        $('#confirm-login-link').addEventListener('click', (e) => {
+            e.preventDefault();
+            clearConfirmToken();
+            // Reload: whoever opened the link may be signed in already.
+            window.location.reload();
+        });
+
         $('#show-login-link').addEventListener('click', (e) => {
             e.preventDefault();
             hide('#auth-register-form');
@@ -171,8 +218,9 @@ async function doRegister() {
     const email = $('#register-email').value.trim();
     const password = $('#register-password').value;
     hide('#register-error');
+    hide('#register-notice');
 
-    if (!email || !password) {
+    if (!email || (!password && !_emailConfirmation)) {
         showAuthError('register-error', 'Please fill in all fields');
         return;
     }
@@ -188,11 +236,52 @@ async function doRegister() {
             showAuthError('register-error', data.error || 'Registration failed');
             return;
         }
+        if (data.confirmation_sent) {
+            const notice = $('#register-notice');
+            notice.textContent = `We sent an email to ${email}. Open the link `
+                + 'in it to finish. If it does not arrive, check your spam folder.';
+            show(notice);
+            return;
+        }
         // Reload rather than resume: bootstrap() returned before init() and
         // the SSE stream for a signed-out page, so neither has run yet.
         window.location.reload();
     } catch (err) {
         showAuthError('register-error', 'Connection error. Please try again.');
+    }
+}
+
+/**
+ * Finish a registration: set name and password for the confirmed address.
+ */
+async function doConfirm() {
+    const password = $('#confirm-password').value;
+    hide('#confirm-error');
+
+    if (!password) {
+        showAuthError('confirm-error', 'Please choose a password');
+        return;
+    }
+
+    try {
+        const resp = await fetch('/auth/register/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                token: confirmToken(),
+                password,
+                display_name: $('#confirm-name').value.trim(),
+            }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            showAuthError('confirm-error', data.error || 'Registration failed');
+            return;
+        }
+        clearConfirmToken();
+        window.location.reload();
+    } catch (err) {
+        showAuthError('confirm-error', 'Connection error. Please try again.');
     }
 }
 

@@ -337,7 +337,8 @@ In **multi-user mode**, users provide their own API keys via the browser UI (sto
 | `CONSENSUS_MCP_CONFIG` | Path to MCP server config file (JSON or TOML); overrides default search paths |
 | `CONSENSUS_ALLOWED_ORIGINS` | Comma-separated origins allowed to call the API besides `http://<host>:<port>` — set it to your public URL behind a reverse proxy |
 | `CONSENSUS_SESSION_DIR` | Custom directory for per-session SQLite databases |
-| `CONSENSUS_BASE_URL` | Public base URL for OAuth redirects (e.g. `https://yourdomain.com`) |
+| `CONSENSUS_BASE_URL` | Public base URL for OAuth redirects and mailed links (e.g. `https://yourdomain.com`) |
+| `CONSENSUS_SMTP_HOST`, `_FROM`, `_USERNAME`, `_PASSWORD`, `_SECURITY`, `_PORT` | Mail server for confirming registrations by email (multi-user; optional, see [the manual](docs/user_manual/14_multi_user_and_auth.md)) |
 | `CONSENSUS_GITHUB_CLIENT_ID` | GitHub OAuth app client ID |
 | `CONSENSUS_GITHUB_CLIENT_SECRET` | GitHub OAuth app client secret |
 | `CONSENSUS_GOOGLE_CLIENT_ID` | Google OAuth client ID |

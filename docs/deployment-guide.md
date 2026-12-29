@@ -272,6 +272,15 @@ CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
 XDG_DATA_HOME=/opt/consensus/data
 HOME=/opt/consensus/data/home
 
+# === RECOMMENDED: confirm registrations by email ===
+# Without these, anyone can register any address and can find out whether an
+# address has an account. STARTTLS on port 587; for TLS on port 465 add
+# CONSENSUS_SMTP_SECURITY=ssl
+# CONSENSUS_SMTP_HOST=smtp.example.com
+# CONSENSUS_SMTP_FROM=noreply@yourdomain.com
+# CONSENSUS_SMTP_USERNAME=
+# CONSENSUS_SMTP_PASSWORD=
+
 # === OPTIONAL: OAuth providers ===
 # Uncomment and fill in to enable OAuth login (see Section 12)
 # CONSENSUS_GITHUB_CLIENT_ID=

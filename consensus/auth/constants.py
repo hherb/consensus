@@ -29,6 +29,28 @@ MIN_PASSWORD_LENGTH = 8
 #: Characters of a provider's error reply body kept in the log.
 SIGN_IN_ERROR_BODY_LOG_CHARS = 300
 
+#: Longest address an SMTP path can carry (RFC 5321).
+MAX_EMAIL_LENGTH = 254
+#: Highest TCP port number.
+MAX_PORT = 65535
+#: ``CONSENSUS_SMTP_SECURITY`` values and the port each one uses by default.
+SMTP_DEFAULT_PORTS = {"starttls": 587, "ssl": 465, "none": 25}
+#: Display name mail is sent under.
+MAIL_SENDER_NAME = "Consensus"
+MAIL_TIMEOUT = 10  # seconds per SMTP operation
+#: Attempts per mail, the first included (shared fetch policy).
+MAIL_MAX_RETRIES = FETCH_MAX_RETRIES
+#: Seconds before the first retry; doubled for each later one.
+MAIL_RETRY_BASE_DELAY = FETCH_BASE_DELAY
+#: Seconds one mail may take, retries included; under a proxy's 60 s too.
+MAIL_DEADLINE_SECONDS = SIGN_IN_DEADLINE_SECONDS
+#: How long a mailed confirmation link works.
+CONFIRMATION_TTL_HOURS = 24
+#: Confirmation mails one address may get per window, whoever asks, so that
+#: registration cannot be used to flood someone's inbox.
+CONFIRMATION_MAX_PER_ADDRESS = 3
+CONFIRMATION_WINDOW = 3600  # 1 hour
+
 # OAuth provider definitions (client IDs/secrets come from env vars)
 SIGN_IN_PROVIDERS = {
     "github": {
