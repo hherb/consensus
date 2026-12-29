@@ -1,15 +1,15 @@
 # Contracts to keep: authentication, web server, visitor URLs, model list, tool loading, pricing, rotation
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
-2026-12-25; the speaking rotation on 2026-12-27; the model list on
-2026-12-28; URL fetches on 2026-12-29) to keep the handover short; the #185 visitor URLs section, with
-its #187 bullet, and the #194 rules of the model list were written here. Each
-rule was found by a characterization net during the #61 split or in the
-follow-up issues named; keep them when touching `consensus/auth/`,
-`consensus/server/`, `ConsensusApp._init_*_tools`, `consensus/pricing.py`,
-`consensus/static/model-list.js`, `consensus/http_retry.py`,
-`consensus/app_discussion_rotation.py` or the method-state helpers in
-`consensus/app_discussion_flow/`.
+2026-12-25; the speaking rotation on 2026-12-27; the model list on 2026-12-28;
+URL fetches on 2026-12-29) to keep the handover short; the #185 visitor URLs
+section, with its #187 bullet, and the #194 rules of the model list were
+written here. Each rule was found by a characterization net during the #61
+split or in the follow-up issues named; keep them when touching
+`consensus/auth/`, `consensus/server/`, `ConsensusApp._init_*_tools`,
+`consensus/pricing.py`, `consensus/static/model-list.js`,
+`consensus/http_retry.py`, `consensus/app_discussion_rotation.py` or the
+method-state helpers in `consensus/app_discussion_flow/`.
 
 ## Authentication (`auth/`, #61 slice 15 — keep these contracts)
 
