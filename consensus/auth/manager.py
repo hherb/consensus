@@ -141,23 +141,26 @@ class AuthManager:
             token = self.db.create_token(user.id)
             return user, token
 
-        # Try to find existing user by email and link OAuth.  Only auto-link
-        # when the provider asserts the email is verified — otherwise an
-        # attacker controlling a provider account with the victim's email
-        # could take over an existing (e.g. password) account.
+        # Only an email the provider asserts is verified may open or link an
+        # account: otherwise whoever holds the provider account could take
+        # over an existing one, or squat the address of someone who signs up
+        # later (#128).  Checked before the lookup, so the refusal does not
+        # tell whether the address has an account.
+        if not _coerce_verified(userinfo.get("email_verified")):
+            # A failed lookup says nothing about verification.
+            if userinfo.get("email_lookup_failed"):
+                raise ValueError(_lookup_failed_message(provider))
+            raise ValueError(
+                f"{provider} did not confirm that {email} is verified.  "
+                f"Verify the address with {provider} first, or use another "
+                "sign-in method."
+            )
+
+        # Try to find existing user by email and link OAuth.
         user = self.db.get_user_by_email(email)
         if user:
-            if not _coerce_verified(userinfo.get("email_verified")):
-                # A failed lookup says nothing about verification.
-                if userinfo.get("email_lookup_failed"):
-                    raise ValueError(_lookup_failed_message(provider))
-                raise ValueError(
-                    f"An account already exists for {email}, but {provider} "
-                    "did not confirm this email is verified.  Sign in with "
-                    "your existing method instead."
-                )
-            # Registration never verifies the email, so a password may have
-            # been set by someone who does not own the address; the provider
+            # Registration may not have verified the email, so a password may
+            # have been set by someone who does not own it; the provider
             # just proved who does.  Lock that someone out, in the same
             # transaction as the link.
             had_password = bool(user.password_hash)
