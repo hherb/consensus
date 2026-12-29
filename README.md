@@ -179,7 +179,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 
 ### Sandboxed Python Code Execution
 - **`execute_python` tool** — AI participants can write and run Python code during discussions for calculations, data analysis, and ML experiments
-- **Multi-layered sandbox** — AST pre-analysis, subprocess isolation, restricted builtins, whitelisted imports, sandboxed file I/O, and on macOS a `sandbox-exec` (Seatbelt) profile that denies network access, confines writes to the run's own directory and blocks reads of user data (home folders, other temp files, external drives, Homebrew service data)
+- **Multi-layered sandbox** — AST pre-analysis, subprocess isolation, restricted builtins, whitelisted imports, sandboxed file I/O, and an operating-system sandbox that denies network access, confines writes to the run's own directory and blocks reads of user data: `sandbox-exec` (Seatbelt) on macOS, `bubblewrap` on Linux when it is installed
 - **Dynamic resource limits** — allocates 70% of available free RAM and 70% of CPU cores, scaling automatically with the host machine
 - **Scientific/ML libraries** — numpy, scipy, pandas, torch, hypercomplex, matplotlib, sympy, and many more are allowed if installed
 - **REPL-like output** — captures stdout, stderr, and the last expression value (like a Jupyter cell)

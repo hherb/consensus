@@ -528,12 +528,14 @@ stores leaves nothing behind; once stored, a document is not cancelled.
 Parsing runs in `asyncio.to_thread`, so a large PDF does not stall the
 event loop.
 
-A degraded extraction is recorded on the document (`fidelity` =
-`degraded` plus `parse_notes`, migration 017) and shown on every read:
-`doc_list` prints it under the entry, `doc_ask` and `doc_summary` return it
-as `extraction_warning`, and `doc_get_text` / `doc_get_chapter` prefix it to
-the text (`handlers_rag._extraction_warning` is the one wording; the
-Documents panel copies it in `static/documents.js`). A scanned PDF or
+A degraded extraction (HTML read by stripping its tags, or text that is not
+valid UTF-8 and so lost characters, #193) is recorded on the document
+(`fidelity` = `degraded` plus `parse_notes`, migration 017) and shown on
+every read: `doc_list` prints it under the entry, `doc_ask` and
+`doc_summary` return it as `extraction_warning`, and `doc_get_text` /
+`doc_get_chapter` prefix it to the text (`handlers_rag._extraction_warning`
+is the one wording; the Documents panel copies it in
+`static/documents.js`). A scanned PDF or
 binary content raises a `DocumentParseError` naming the remedy instead of
 storing garbage. Contract detail: HANDOVER.md, "Document failure
 visibility".
@@ -718,7 +720,8 @@ these tools, allowing them to manage their own timeout internally.
 ## Sandboxed Python Code Execution
 
 Defined in the `tools_python/` package (`constants`, `schemas`, `environment`,
-`execution`, `result`, `install`, `provider`) and `sandbox_worker.py`. Created via
+`process`, `read_paths`, `bubblewrap`, `execution`, `result`, `install`,
+`provider`) and `sandbox_worker.py`. Created via
 `create_python_provider(app)` and registered in
 `ConsensusApp._init_python_tools()`. No optional dependencies required — uses
 only Python stdlib.
@@ -755,7 +758,8 @@ ConsensusApp._init_python_tools()
 | **5. File I/O sandbox** | `_make_sandboxed_open()` restricts `open()` to temp dir; `io.open`/`io.FileIO` patched | No filesystem access outside the per-execution temp directory |
 | **6. Resource limits** | `RLIMIT_AS` (memory) and `RLIMIT_CPU` (CPU time) via `resource.setrlimit()` | Dynamic: 70% of free RAM, 70% of CPU cores × 30s base. Floors: 256 MB, 10s |
 | **7. Wall-clock timeout** | `asyncio.wait_for()` with `CPU_limit × 1.5` (min 30s) | Kills runaway processes even if RLIMIT_CPU isn't reached |
-| **8. macOS sandbox-exec** | Optional Seatbelt profile denying network; writes allowed only under the per-run sandbox dir (the worker's `TMPDIR`, `MPLCONFIGDIR` and cwd, named in the profile by its resolved `/private/var/...` path, #97); no file reads or listings under `SEATBELT_PRIVATE_ROOTS` (`/Users`, `/Volumes`, the temp roots, and Homebrew's `/opt/homebrew/var` and `/usr/local/var`, #166) except `worker_read_paths()` (interpreter prefixes, `sys.path[1:]`, editable-install and `.pth` paths — so a package installed since startup imports —, a frozen bundle's `Contents`; never the parent's cwd or `sys.path[0]`, nor an entry that is or contains `$HOME` or a root) and the run dir, re-allowed with `file-read-data` because a later `file-read*` does not override that deny; `stat` allowed everywhere (#163). A run dir the profile cannot quote refuses the run. An import the profile blocks ends in `ModuleNotFoundError`; when `result.blocked_import` finds that module in a path entry the worker searches but the profile hides (`hidden_path_entries()`), `result.format_result` adds a note that it is a sandbox fault, not a missing package, and logs where the module is (#169). On every platform, tracebacks, warnings and a crashed worker's output reach the model through `sandbox_worker.shorten_paths()`, which cuts `sys.path` entries and interpreter prefixes out of them; a crashed worker's output is logged with full paths, up to `WORKER_DIAGNOSTIC_MAX_CHARS` per stream (#179) | OS-level enforcement on macOS; graceful fallback on other platforms. Contract detail: HANDOVER.md, "Sandbox worker" |
+| **8. macOS sandbox-exec** | Optional Seatbelt profile denying network; writes allowed only under the per-run sandbox dir (the worker's `TMPDIR`, `MPLCONFIGDIR` and cwd, named in the profile by its resolved `/private/var/...` path, #97); no file reads or listings under `SEATBELT_PRIVATE_ROOTS` (`/Users`, `/Volumes`, the temp roots, and Homebrew's `/opt/homebrew/var` and `/usr/local/var`, #166) except `worker_read_paths()` (interpreter prefixes, `sys.path[1:]`, editable-install and `.pth` paths — so a package installed since startup imports —, a frozen bundle's `Contents`; never the parent's cwd or `sys.path[0]`, nor an entry that is or contains `$HOME` or a root) and the run dir, re-allowed with `file-read-data` because a later `file-read*` does not override that deny; `stat` allowed everywhere (#163). A run dir the profile cannot quote refuses the run. An import the profile blocks ends in `ModuleNotFoundError`; when `result.blocked_import` finds that module in a path entry the worker searches but the profile hides (`hidden_path_entries()`), `result.format_result` adds a note that it is a sandbox fault, not a missing package, and logs where the module is (#169). On every platform, tracebacks, warnings and a crashed worker's output reach the model through `sandbox_worker.shorten_paths()`, which cuts `sys.path` entries and interpreter prefixes out of them; a crashed worker's output is logged with full paths, up to `WORKER_DIAGNOSTIC_MAX_CHARS` per stream (#179) | OS-level enforcement on macOS. Contract detail: HANDOVER.md, "Sandbox worker" |
+| **9. Linux bubblewrap** | `bubblewrap.sandboxed_command()` wraps the worker in `bwrap --unshare-all` with read-only binds of `BWRAP_SYSTEM_PATHS` and the interpreter's own directories (`visible_paths()`, from the same `read_paths.readable_paths()` the Seatbelt profile uses), the symlinks that lead to them made again (`links_to()`), and a writable bind of the run dir. An empty run of the same command must succeed first; a success is remembered for the process, a failure is logged and tried again on the next run. A signal that killed the worker arrives as `128 + N` and is turned back by `worker_returncode()` | OS-level enforcement on Linux where `bwrap` is installed and may create namespaces. Otherwise, and on Windows, the run goes ahead and its result ends with `NO_BWRAP_NOTE` / `NO_OS_SANDBOX_NOTE` (#191) |
 
 ### Tools
 

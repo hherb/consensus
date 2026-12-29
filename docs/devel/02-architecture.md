@@ -243,6 +243,9 @@ API** using `httpx.AsyncClient`.
   `MAX_RETRIES` (3) with exponential backoff; a 400 naming an optional
   sampling parameter the model rejects (`DROPPABLE_PARAMS`, e.g.
   `temperature`) drops it and retries once without using a retry slot
+- An API key no HTTP header can carry (a line break, a non-ASCII character)
+  is a `ConfigurationError` before anything is sent: httpx's own error would
+  quote it into the log (#195)
 - Response bodies are parsed by `ai_response.py`; an HTTP 200 whose body is
   not a usable completion (HTML from a gateway, `{"error": ...}` instead of
   `choices`) raises `AIResponseFormatError`, so the flow layer reports a

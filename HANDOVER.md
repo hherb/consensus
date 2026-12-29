@@ -1,10 +1,10 @@
 # HANDOVER
 
-_Last updated: 2026-12-28. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #197 (#190).
-PR #198 (open) closes #194 and #196. The suite is at **4854 passed, 1
-skipped** on macOS (4843 passed, 12 skipped expected on Linux, where the
-Seatbelt tests are among the skips)._
+_Last updated: 2026-12-29. `main` is at **v2.0.0** (released 2026-07-20) plus
+everything merged since (git history; contracts below), up to PR #198 (#194,
+#196). PR #199 (open) closes #186, #191, #193 and #195. The suite is at **4909
+passed, 8 skipped** on macOS and 4905 passed, 12 skipped on Linux with a
+working bubblewrap (each skips the other's sandbox tests)._
 
 ## Where the project stands
 
@@ -14,7 +14,7 @@ Seatbelt tests are among the skips)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4854 passed, 1 skipped on macOS (`uv run pytest`, ~90 s, offline; runs in `.venv` via the `dev` group) |
+| Tests | 4909 passed, 8 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 6`, ~45 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -109,8 +109,9 @@ fact. Keep these before touching the package:
   search find nothing to answer from; the row, its text and its warning stay
   (#80). 020 flags rows stored before 017 whose text holds U+FFFD (#156).
   Other rows older than 017 read as `full`: their parse was never recorded.
-  Text that is not valid UTF-8 is still decoded with `errors="replace"` and
-  stored as `full` (#193).
+  Text that is not valid UTF-8 is decoded with `errors="replace"` and stored
+  as `degraded` with `LOSSY_DECODE_NOTE` (#193, repo owner's call: flag it,
+  guess no charset); U+FFFD already in valid UTF-8 stays `full`.
 - **Retrieval has a relevance floor** (`MIN_SIMILARITY_THRESHOLD`) and
   reports embedding-dimension mismatches as errors, not silence.
 - **`validation.chapter_range()` owns chapter extent**; `extract_sections`
@@ -168,7 +169,9 @@ ourselves — shows as `"<summary>: <message>"`. Repo owner's call
   `mcp_http_client.connection_error_text` (httpx errors: HTTP status, or class
   and log pointer; JSON-RPC errors keep their text, #160), a stdio server's
   `last_error` stays raw (missing binary); `describe_turn_error` names an
-  `httpx.LocalProtocolError` by class, as h11 quotes the API key it rejects;
+  `httpx.LocalProtocolError` by class, as h11 quotes the API key it rejects
+  (and the log would hold it with the traceback, so `AIClient._check_api_key`
+  refuses such a key first, #195);
   `RecommenderError` wraps a cause with `public_error`, and the judge's own
   reply check is a `JudgeReplyError` (a `PublicMessageError`), so its wording
   stays.
@@ -223,7 +226,26 @@ once stored, a document is not cancelled, #162),
 `tests/test_app_characterization.py` (`failed_provider_record`); each new
 branch was mutation-checked.
 
-## Sandbox worker (#97, #163, #166, #169, #179, #189, #196 — keep this contract)
+## Sandbox worker (#97, #163, #166, #169, #179, #189, #191, #196 — keep this contract)
+
+**On Linux the worker runs under bubblewrap when that works** (#191, repo
+owner's call): `tools_python/bubblewrap.py` shows it only
+`BWRAP_SYSTEM_PATHS`, the interpreter's directories
+(`read_paths.readable_paths()`, shared with Seatbelt) and the run dir, all
+under resolved paths. The symlinks leading there are made again
+(`links_to()`): uv's venv `python` names its base through a link that no `sys`
+path mentions, and **mounting a link's parent would show user data**
+(`~/.local`). An empty run of the same command must succeed first, as `bwrap`
+is often installed where user namespaces are forbidden; only a success is
+remembered. **Never let the failure of a real run** start the code again
+without the sandbox: that code could write bwrap's error text itself. Without
+bwrap, and on Windows, the code runs as before and every result ends with
+`NO_BWRAP_NOTE` / `NO_OS_SANDBOX_NOTE`. GPU devices are not bound, so CUDA is
+unavailable under it. Checked in a Debian 13 arm64 VM (bwrap 0.12, uv, system
+and `~/.local/bin` interpreters, numpy, namespaces forbidden); not with torch
+or a GPU, nor on x86-64, NixOS or Windows. Tests:
+`tests/test_tools_python_bubblewrap.py`; `conftest.no_bubblewrap` hides `bwrap`
+from every other test, as the trial would take a fake worker's turn.
 
 **The worker's environment is an allow-list** (#189):
 `tools_python/environment.worker_environment()` passes on only
@@ -342,9 +364,8 @@ refused; `max_rounds` / `cost_limit` 0 = unlimited (repo owner's calls, #146).
 A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
-**Watch:** `pricing.py` (498), `app_discussion_state.py` (488),
-`ai_client.py` (487), `tools_document/handlers_rag.py` (484) and
-`tools_python/execution.py` (477): split before the next addition.
+**Watch:** `pricing.py` (498), `app_discussion_state.py` (488) and
+`tools_document/handlers_rag.py` (484): split before the next addition.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
 are over the cap; split them when next touched.
 
@@ -394,20 +415,10 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- Need the repo owner's call: #186 a `--multi-user` visitor can point the
-  embedding endpoint at an internal host (its default is `localhost`, so
-  "public only" does not fit; the issue lists two options); #191 whether the
-  Python worker gets an operating-system sandbox on Linux (bubblewrap or a
-  user namespace); #139 registration reveals a taken email and #128 an
-  unverified OAuth sign-up can pre-hijack an address (both want an
-  email-verification design); #193 text that is not valid UTF-8 is stored as
-  `full` (flag it at ingest, or try charset detection first); #195 a
-  malformed API key reaches the log in a traceback (refuse the key in
-  `AIClient`, or drop the traceback for `httpx.LocalProtocolError`); the
-  same call covers a key with a non-ASCII character, which still reads
-  `UnicodeEncodeError (details in the application log)` (left from #194).
-- Suggested next: ask about #195, #186 and #191; or split `ai_client.py`
-  (487 lines, on the watch list); or a ⬜ item in `ROADMAP.md` (Argument
+- Need the repo owner's call: #139 registration reveals a taken email and
+  #128 an unverified OAuth sign-up can pre-hijack an address. Both want an
+  email-verification design.
+- Suggested next: that design; or a ⬜ item in `ROADMAP.md` (Argument
   Mapping, Tournament / Superforecasting, lazy message loading).
 
 ## Conventions and gotchas for the next session
@@ -485,5 +496,4 @@ doc naming the old file.
   {"triage"}`.
 - **Evidence gating annotates, never blocks** — see
   `memory/evidence-gating-philosophy.md`.
-- **#156 (2026-12-27):** `add_document` keeps its `fidelity` default. (The
-  two migrations decided the same day, for #80 and #156, are 019 and 020.)
+- **#156 (2026-12-27):** `add_document` keeps its `fidelity` default.

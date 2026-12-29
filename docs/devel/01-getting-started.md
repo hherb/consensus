@@ -114,6 +114,7 @@ consensus/
   ai_client.py             Async OpenAI-compatible HTTP client (httpx, retry/backoff)
   ai_response.py           Pure response parsing; raises AIResponseFormatError on a
                            malformed provider body
+  dsml.py                  DeepSeek DSML tool calls written as text
   moderator/               Moderator: core, context, turn (tool loop), synthesis
   app.py                   ConsensusApp orchestrator (construction, tool loading,
                            BYOK keys, event emitter, get_state)
@@ -163,7 +164,8 @@ consensus/
   tools_memory/            Institutional memory tool provider package (constants,
                            embedding, schemas, handlers, handlers_kg, provider)
   tools_python/            Sandboxed Python execution package (constants, schemas,
-                           environment, execution, result, install, provider)
+                           environment, process, read_paths, bubblewrap,
+                           execution, result, install, provider)
   sandbox_worker.py        Subprocess entry point for sandboxed code (stdlib only)
   frozen.py                PyInstaller helpers (is_frozen, worker_command)
   mcp_client.py            MCPToolProvider — JSON-RPC 2.0 over stdio to MCP servers

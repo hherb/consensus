@@ -168,11 +168,11 @@ middleware through aiohttp's `TestClient` (sessions and SSE in
   (`__main__.py`) and every route → handler. **A new route goes in
   `app_factory.py` and that table; a new dispatch entry in `DISPATCH`.**
 
-## A visitor's URLs reach public hosts only (#185 — keep this contract)
+## A visitor's URLs reach public hosts only (#185, #186 — keep this contract)
 
-In `--multi-user` a visitor chooses a provider's base URL and an HTTP MCP
-server's URL, and the server connects to both. `consensus/visitor_urls.py`
-keeps those connections to public hosts:
+In `--multi-user` a visitor chooses a provider's base URL, an HTTP MCP
+server's URL and the embedding endpoint, and the server connects to all
+three. `consensus/visitor_urls.py` keeps those connections to public hosts:
 
 - **The mode is a `ContextVar`, `public_hosts_only`**, set for every route by
   `visitor_urls_middleware` (true when the server has a `SessionManager`). No
@@ -199,8 +199,13 @@ keeps those connections to public hosts:
   The guard resolves the name on the server, as every guarded fetch does, so
   a `--multi-user` server needs working DNS even when a proxy carries its
   traffic.
-- **Not covered:** the embedding endpoint in the memory config (#186; its
-  default is `localhost`, so it needs its own rule).
+- **The embedding endpoint has one exemption** (#186, repo owner's call): the
+  seeded `DEFAULT_EMBEDDING_ENDPOINT` itself, the operator's Ollama on
+  `localhost`, compared as a whole string (a trailing slash aside), so another
+  port, path or spelling of that host is refused. `EmbeddingClient` follows
+  the rules above; a refused host is a `MemoryUnavailableError` with the
+  guard's wording. An operator cannot set another internal endpoint for all
+  sessions; that would take a setting.
 - **A refused host shows in the model picker** (#187): `AIClient.list_models`
   raises, `app_providers.fetch_models` returns `{"models": [], "error": ...}`
   worded by `describe_flow_error`, and `static/model-list.js` prints the
@@ -263,8 +268,9 @@ Tests: `tests/test_app_characterization.py` (`tool_package` / `tool_load` /
 
 **Visitors get no code execution.** In `--multi-user`, `_init_python_tools`
 registers nothing: `execute_python` and `install_python_package` would run a
-visitor's code and installs as the server, with its environment, and only
-macOS has an operating-system sandbox. It is off on purpose, so `get_state()`
+visitor's code and installs as the server, with its environment, and an
+operating-system sandbox is not there on every host (bubblewrap on Linux is
+used only when it works, #191). It is off on purpose, so `get_state()`
 does not list it as a failure. Keep it so until the operating system isolates
 each run (no network, an empty environment, its own file system): the checks
 written in Python are not a barrier against a visitor. Tests:
