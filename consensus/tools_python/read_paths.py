@@ -1,5 +1,6 @@
 """The directories the sandbox worker's interpreter reads, for either OS sandbox."""
 
+import contextlib
 import locale
 import logging
 import os
@@ -26,13 +27,16 @@ def interpreter_paths() -> set[str]:
     frozen app needs its bundle's ``Contents`` directory; otherwise the
     worker script's own directory is added. Editable namespace packages and
     ``.pth`` files written after startup (``install_python_package``) are
-    included too.
+    included too, and so are the directories in ``LD_LIBRARY_PATH``, which
+    the worker inherits.
 
     Returns:
         The paths that exist, not resolved.
     """
     paths = {sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix}
     paths.update(sys.path[1:])
+    paths.update(filter(os.path.isabs, os.environ.get(
+        "LD_LIBRARY_PATH", "").split(os.pathsep)))
     # setuptools editable installs map a package to its source dir in a finder.
     for name, module in list(sys.modules.items()):
         if name.startswith("__editable__"):
@@ -64,7 +68,8 @@ def readable_paths(private_roots: Iterable[str]) -> list[str]:
         ``interpreter_paths`` without those: sorted, de-duplicated real paths.
     """
     real = {os.path.realpath(p) for p in interpreter_paths()}
-    real.discard(os.path.realpath(os.getcwd()))
+    with contextlib.suppress(FileNotFoundError):  # the cwd was deleted
+        real.discard(os.path.realpath(os.getcwd()))
     covered = [os.path.realpath(Path.home()), *private_roots]
     broad = {p for p in real if any(_is_same_or_ancestor(p, c) for c in covered)}
     for path in sorted(broad):
@@ -82,7 +87,7 @@ def hidden_path_entries() -> list[str]:
     """Return the ``sys.path`` entries the worker searches but may not read.
 
     The worker's path is the parent's ``sys.path[1:]`` (see
-    ``worker_read_paths``). The profile hides an entry under a
+    ``interpreter_paths``). The profile hides an entry under a
     ``SEATBELT_PRIVATE_ROOTS`` root that no re-allowed directory holds: the
     launch directory when it is on ``PYTHONPATH``, or an entry that is or
     contains ``$HOME``. A module there fails to import in the worker with a

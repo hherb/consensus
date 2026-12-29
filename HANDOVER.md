@@ -2,8 +2,8 @@
 
 _Last updated: 2026-12-29. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #198 (#194,
-#196). PR #199 (open) closes #186, #191, #193 and #195. The suite is at **4909
-passed, 8 skipped** on macOS and 4905 passed, 12 skipped on Linux with a
+#196). PR #199 (open) closes #186, #191, #193 and #195. The suite is at **4928
+passed, 9 skipped** on macOS and 4925 passed, 12 skipped on Linux with a
 working bubblewrap (each skips the other's sandbox tests)._
 
 ## Where the project stands
@@ -14,7 +14,7 @@ working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4909 passed, 8 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 6`, ~45 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 4928 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 6`, ~45 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -111,7 +111,8 @@ fact. Keep these before touching the package:
   Other rows older than 017 read as `full`: their parse was never recorded.
   Text that is not valid UTF-8 is decoded with `errors="replace"` and stored
   as `degraded` with `LOSSY_DECODE_NOTE` (#193, repo owner's call: flag it,
-  guess no charset); U+FFFD already in valid UTF-8 stays `full`.
+  guess no charset); U+FFFD already in valid UTF-8 stays `full`. Text that
+  lost characters between 017 and #193 was stored as `full` and is not flagged.
 - **Retrieval has a relevance floor** (`MIN_SIMILARITY_THRESHOLD`) and
   reports embedding-dimension mismatches as errors, not silence.
 - **`validation.chapter_range()` owns chapter extent**; `extract_sections`
@@ -229,23 +230,27 @@ branch was mutation-checked.
 ## Sandbox worker (#97, #163, #166, #169, #179, #189, #191, #196 — keep this contract)
 
 **On Linux the worker runs under bubblewrap when that works** (#191, repo
-owner's call): `tools_python/bubblewrap.py` shows it only
-`BWRAP_SYSTEM_PATHS`, the interpreter's directories
-(`read_paths.readable_paths()`, shared with Seatbelt) and the run dir, all
-under resolved paths. The symlinks leading there are made again
-(`links_to()`): uv's venv `python` names its base through a link that no `sys`
-path mentions, and **mounting a link's parent would show user data**
-(`~/.local`). An empty run of the same command must succeed first, as `bwrap`
-is often installed where user namespaces are forbidden; only a success is
-remembered. **Never let the failure of a real run** start the code again
-without the sandbox: that code could write bwrap's error text itself. Without
-bwrap, and on Windows, the code runs as before and every result ends with
-`NO_BWRAP_NOTE` / `NO_OS_SANDBOX_NOTE`. GPU devices are not bound, so CUDA is
-unavailable under it. Checked in a Debian 13 arm64 VM (bwrap 0.12, uv, system
-and `~/.local/bin` interpreters, numpy, namespaces forbidden); not with torch
-or a GPU, nor on x86-64, NixOS or Windows. Tests:
-`tests/test_tools_python_bubblewrap.py`; `conftest.no_bubblewrap` hides `bwrap`
-from every other test, as the trial would take a fake worker's turn.
+owner's call): `tools_python/bubblewrap.py` shows it only `BWRAP_SYSTEM_PATHS`,
+the interpreter's directories (`read_paths.readable_paths()`, shared with
+Seatbelt) and the run dir, the last two under resolved paths. The symlinks
+leading there are made again (`links_to()`): uv's venv `python` names its base
+through a link that no `sys` path mentions, and **mounting a link's parent
+would show user data** (`~/.local`). An empty run of the same command must
+succeed first, as `bwrap` is often installed where user namespaces are
+forbidden; only a success is remembered, until a real run ends in bwrap's own
+error (`forget_trial()`), and then the next run tries again. **Never let the
+failure of a real run** start the code again without the sandbox: that code
+could write bwrap's error text itself. Without bwrap, and on Windows, the code
+runs as before and every result ends with `NO_BWRAP_NOTE` /
+`NO_OS_SANDBOX_NOTE`. The directories in `LD_LIBRARY_PATH` are shown too, as
+the worker inherits it (never `$HOME` or a private root). A venv whose files
+link into uv's cache (`UV_LINK_MODE=symlink`) does not work under it: the cache
+is not shown. GPU devices are not bound, so CUDA is unavailable under it.
+Checked in a Debian 13 arm64 VM (bwrap 0.12, uv, system and `~/.local/bin`
+interpreters, numpy, namespaces forbidden); not with torch or a GPU, nor on
+x86-64, NixOS or Windows. Tests: `tests/test_tools_python_bubblewrap.py`;
+`conftest.no_bubblewrap` hides `bwrap` from every other test, as the trial
+would take a fake worker's turn.
 
 **The worker's environment is an allow-list** (#189):
 `tools_python/environment.worker_environment()` passes on only
@@ -256,8 +261,8 @@ holds a word in `WORKER_ENV_SECRET_WORDS` (`PYTHON_GATEWAY_API_KEY`); a key
 stored under a prefix name with none of those words would pass. The names left
 out are logged at debug level. A library that needs another variable gets it
 added there; never add a prefix that could cover a credential (`HF_` has
-`HF_TOKEN`). Checked with numpy, matplotlib and torch on macOS, unfrozen; not
-in a frozen build, nor on Linux or Windows.
+`HF_TOKEN`). Checked with numpy, matplotlib and torch on macOS, unfrozen,
+and with numpy on Linux; not in a frozen build, nor on Windows.
 
 **`uv pip install` gets an allow-list too** (#196), since an sdist build runs
 the package's code: `install_environment()` passes the worker's list plus
@@ -300,7 +305,8 @@ A blocked import inside user code ends in `ModuleNotFoundError` (the import
 system reads an unlistable directory as empty), so under the profile
 `result.blocked_import` looks, from the host, for the top-level module in
 `hidden_path_entries()`: the `sys.path[1:]` entries under a root that
-nothing re-allows (the cwd on `PYTHONPATH`, an entry that covers `$HOME`).
+nothing re-allows (the cwd on `PYTHONPATH`, an entry that covers `$HOME`);
+under bubblewrap in `bubblewrap.hidden_entries()`, those that are not mounted.
 A hit adds a "not a missing package" note to the result and an ERROR with
 the module's location to the log (a host path, so log only, #169). **Search
 only those entries**: "the host finds it" alone also fires for a module on
@@ -339,11 +345,11 @@ the rotation, roles, or a `method_state` write.
 ## Authentication, web server, visitor URLs, model list, tool loading, pricing
 
 The `auth/` and `server/` contracts, the public-hosts-only rule for a
-`--multi-user` visitor's provider and MCP URLs (#185), the model list and its
-pickers (#187, #190, #194), tool packages that fail to load (#96) and pricing
-downloads (#115, #118) live in
-[`docs/devel/contracts.md`](docs/devel/contracts.md); read it before
-touching `auth/`, `server/`, `ConsensusApp._init_*_tools`, `pricing.py`,
+`--multi-user` visitor's provider, MCP and embedding URLs (#185, #186), the
+model list and its pickers (#187, #190, #194), tool packages that fail to load
+(#96) and pricing downloads (#115, #118) live in
+[`docs/devel/contracts.md`](docs/devel/contracts.md); read it before touching
+`auth/`, `server/`, `ConsensusApp._init_*_tools`, `pricing.py`,
 `static/model-list.js`, `http_retry.py`, or code that builds an `AIClient`.
 
 ## Open work

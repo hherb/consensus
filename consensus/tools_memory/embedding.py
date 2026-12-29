@@ -33,6 +33,19 @@ class EmbeddingContextLengthError(Exception):
     """Raised when input text exceeds the embedding model's context window."""
 
 
+def must_be_public(endpoint: str, visitor: bool) -> bool:
+    """Return True if *endpoint* is held to public hosts (#186).
+
+    A ``--multi-user`` visitor's is, unless it is the seeded default: that is
+    the operator's Ollama on ``localhost``, which every session starts with.
+
+    Args:
+        endpoint: The embedding endpoint.
+        visitor: ``public_hosts_only`` for the request it came with.
+    """
+    return visitor and endpoint.rstrip("/") != DEFAULT_EMBEDDING_ENDPOINT
+
+
 class EmbeddingClient:
     """Thin async client for the ollama embeddings endpoint."""
 
@@ -60,9 +73,7 @@ class EmbeddingClient:
         between them, on timeouts and 5xx responses; connection and other
         transport errors fail immediately.
 
-        For a ``--multi-user`` visitor the endpoint must be on a public host,
-        unless it is the seeded default: that is the operator's Ollama on
-        ``localhost``, which every session starts with (#186).
+        An endpoint that ``must_be_public`` is checked on every request.
 
         Raises:
             MemoryUnavailableError: The service cannot be reached, keeps
@@ -74,8 +85,7 @@ class EmbeddingClient:
         model = config.get("embedding_model", DEFAULT_EMBEDDING_MODEL)
         url = endpoint.rstrip("/") + "/api/embeddings"
         where = redact_url(endpoint)
-        guarded = (self._public_only
-                   and endpoint.rstrip("/") != DEFAULT_EMBEDDING_ENDPOINT)
+        guarded = must_be_public(endpoint, self._public_only)
 
         last_exc: Exception | None = None
         for attempt in range(EMBED_MAX_RETRIES):

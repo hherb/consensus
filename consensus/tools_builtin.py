@@ -12,6 +12,7 @@ from typing import Optional
 import httpx
 
 from .error_text import public_error
+from .header_values import require_sendable
 from .http_fetch import FetchError, fetch_capped, redact_url, require_public_host
 from .tools import (
     TOOL_FETCH_DEADLINE, PythonToolProvider, ToolContext, ToolDefinition,
@@ -78,6 +79,7 @@ async def _brave_search(query: str, num_results: int,
     params = {"q": query, "count": min(num_results, 10)}
 
     try:
+        require_sendable(api_key, "The Brave Search API key")
         async with httpx.AsyncClient(timeout=BRAVE_SEARCH_TIMEOUT) as client:
             response = await client.get(
                 BRAVE_SEARCH_URL, headers=headers, params=params,

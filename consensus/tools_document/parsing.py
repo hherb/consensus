@@ -34,9 +34,10 @@ class ParsedDocument:
     Attributes:
         markdown: The extracted text.
         fidelity: ``FIDELITY_FULL`` when a real extractor produced the
-            text, ``FIDELITY_DEGRADED`` when a fallback did.  A degraded
-            extraction is still usable, but the AI is told so rather than
-            being handed cookie banners as the document (issue #78).
+            text, ``FIDELITY_DEGRADED`` when a fallback did or the bytes
+            were not valid UTF-8 (issue #193).  A degraded extraction is
+            still usable, but the AI is told so rather than being handed
+            cookie banners as the document (issue #78).
         notes: Human-readable reasons for a degraded result.
     """
 
@@ -98,7 +99,7 @@ def _parse_text(
 
     Args:
         content: The raw document bytes.
-        filename: Used only for the error message.
+        filename: Used only in the error message and the log.
         mime_type: Used only for the error message.
 
     Returns:
@@ -132,7 +133,7 @@ def _decode_text(
 
     Args:
         content: The raw bytes.
-        filename: Used only for the error message.
+        filename: Used only in the error message and the log.
         mime_type: Used only for the error message.
 
     Returns:
@@ -157,7 +158,8 @@ def _decode_text(
             raise DocumentParseError(
                 f"{filename} does not decode as UTF-8 text "
                 f"({ratio:.0%} unreadable characters) — it looks binary",
-                hint="only PDF, HTML, plain text and markdown can be ingested",
+                hint="only PDF, HTML, plain text and markdown can be ingested; "
+                     "save a text file as UTF-8",
             )
     try:
         content.decode("utf-8")

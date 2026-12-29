@@ -11,7 +11,7 @@ In the **New Discussion** tab, the **Reference Documents** card lets you add doc
 - **+ Upload File** — Click to select a file from your computer (`.pdf`, `.html`, `.htm`, `.txt`, `.md`). In web mode a file may be up to 50 MB. Supported formats:
   - PDF (text extraction via pdfplumber; PyPDF2 is used as a fallback if it is installed)
   - HTML (text extraction via trafilatura)
-  - Plain text / Markdown (must be UTF-8)
+  - Plain text / Markdown (should be UTF-8)
 - **Add URL** — Paste a URL and click **Add URL**. Consensus fetches the page and extracts text content. Works with web pages, PDFs hosted online, and plain text files.
 
 A toast confirms each addition (and appends any warning, see below). Each attached document is listed in the card with its title, size in characters and the start of its summary; the **✕** button removes it from the discussion.
@@ -23,7 +23,7 @@ A toast confirms each addition (and appends any warning, see below). Each attach
 Some files cannot be turned into usable text, and Consensus refuses them with a message saying what to do rather than storing garbage:
 
 - **Scanned or image-only PDFs** — there is no text to extract. Run OCR on the file first, then add the OCR'd version.
-- **Text files that are not UTF-8** — re-save the file as UTF-8.
+- **Text files with many characters that are not UTF-8** (more than about 10%) — re-save the file as UTF-8. With fewer, the file is kept and marked as a degraded extraction (see below).
 - **Binary files** disguised as text or HTML, and pages with no readable text at all (e.g. pages that need JavaScript).
 - **Private or internal addresses** — URLs whose host resolves to a private, loopback, link-local or otherwise non-public address (`localhost`, intranet hosts, cloud metadata endpoints) are refused, on every redirect, in every mode — including the desktop app. Consensus also connects only to the address it checked, so a host cannot switch to an internal address between the check and the download (when an HTTP proxy is configured in your environment or system settings, the proxy resolves the name instead).
 
@@ -31,7 +31,7 @@ URL fetches retry transient failures with backoff (honouring a server's `Retry-A
 
 ### Degraded Extractions and Failed Summaries
 
-Not every problem is a rejection. If readability extraction fails on an HTML page — typically one behind a paywall or cookie wall — Consensus falls back to stripping the HTML tags. The text it keeps may contain navigation, cookie banners or script content rather than the article, so the document is marked as a **degraded extraction**, with the reason.
+Not every problem is a rejection. If readability extraction fails on an HTML page — typically one behind a paywall or cookie wall — Consensus falls back to stripping the HTML tags. The text it keeps may contain navigation, cookie banners or script content rather than the article, so the document is marked as a **degraded extraction**, with the reason. Text that is not valid UTF-8 is marked the same way: the characters that could not be read were replaced.
 
 This warning is never lost:
 

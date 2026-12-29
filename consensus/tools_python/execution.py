@@ -17,9 +17,12 @@ from ..error_text import public_error
 from ..frozen import worker_command
 from ..sandbox_worker import shorten_paths
 from ..tools import ToolContext, ToolResult
-from .bubblewrap import hidden_entries, sandboxed_command, worker_returncode
+from .bubblewrap import (
+    forget_trial, hidden_entries, sandboxed_command, worker_returncode,
+)
 from .constants import (
-    BLOCKED_ATTRS, BLOCKED_BUILTINS, BLOCKED_MODULES, FALLBACK_CPU_LIMIT_SECONDS,
+    BLOCKED_ATTRS, BLOCKED_BUILTINS, BLOCKED_MODULES, BWRAP_ERROR_PREFIX,
+    FALLBACK_CPU_LIMIT_SECONDS,
     MIN_WALL_TIMEOUT_SECONDS, NO_BWRAP_NOTE, NO_OS_SANDBOX_NOTE,
     SANDBOX_BWRAP, SANDBOX_NONE, SANDBOX_SEATBELT, SEATBELT_PRIVATE_ROOTS,
     SEATBELT_UNSAFE_PATH_CHARS, WALL_TIMEOUT_MULTIPLIER,
@@ -170,7 +173,7 @@ def _build_macos_sandbox_cmd(
     sandbox_real = os.path.realpath(sandbox_dir)
     if SEATBELT_UNSAFE_PATH_CHARS.intersection(sandbox_real):
         raise ValueError(f"sandbox profile cannot quote the run directory {sandbox_real!r}")
-    readable =_seatbelt_subpaths(worker_read_paths() + [sandbox_real])
+    readable = _seatbelt_subpaths(worker_read_paths() + [sandbox_real])
     private = _seatbelt_subpaths(SEATBELT_PRIVATE_ROOTS)
     profile = f"""
 (version 1)
@@ -275,6 +278,16 @@ async def _run_worker(
                     "its own files. This is a server configuration problem, "
                     "not an error in your code; the operator should check the "
                     "server log."
+                )
+            elif sandbox == SANDBOX_BWRAP and error_msg.startswith(BWRAP_ERROR_PREFIX):
+                logger.error("bubblewrap did not start the sandbox worker: %s",
+                             stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:])
+                forget_trial()
+                error_msg = (
+                    "The Linux sandbox (bubblewrap) could not start the code "
+                    "runner. This is a server configuration problem, not an "
+                    "error in your code; the operator should check the server "
+                    "log. The next run tries the sandbox again."
                 )
             elif "MemoryError" in error_msg:
                 error_msg = "Code execution exceeded the memory limit."

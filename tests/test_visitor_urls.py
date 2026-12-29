@@ -256,8 +256,9 @@ async def test_the_seeded_endpoint_and_local_modes_are_not_guarded(
 
 async def test_a_visitor_is_told_why_their_embedding_endpoint_is_refused(
         signed_in, monkeypatch, wire, no_sleep):  # noqa: F811
-    """End to end: the Memory tab's save and Test Connection. The memory and
-    document tools keep a client built with the session's app: guarded too."""
+    """End to end: the Memory tab's save, and Test Connection once the name
+    points elsewhere. The memory and document tools keep a client built with
+    the session's app: guarded too."""
     fake_dns(monkeypatch, {"internal.test": LOOPBACK})
     clients: list[EmbeddingClient] = []
     real_init = EmbeddingClient.__init__
@@ -268,9 +269,18 @@ async def test_a_visitor_is_told_why_their_embedding_endpoint_is_refused(
 
     monkeypatch.setattr(EmbeddingClient, "__init__", record)
     await api(signed_in, "get_state")  # creates the session
-    saved = await signed_in.put("/api/memory/config", json={
-        "embedding_endpoint": f"http://internal.test:{CLOSED_PORT}"})
+    internal = {"embedding_endpoint": f"http://internal.test:{CLOSED_PORT}"}
+    refused = await signed_in.put("/api/memory/config", json=internal)
+    assert refused.status == 400
+    error = (await refused.json())["error"]
+    assert "public" in error and "internal.test" in error
+    stored = await (await signed_in.get("/api/memory/config")).json()
+    assert stored["embedding_endpoint"] == DEFAULT_EMBEDDING_ENDPOINT
+    # The name pointed to a public host when it was saved.
+    fake_dns(monkeypatch, {"internal.test": PUBLIC_IP})
+    saved = await signed_in.put("/api/memory/config", json=internal)
     assert saved.status == 200, await saved.text()
+    fake_dns(monkeypatch, {"internal.test": LOOPBACK})
     tested = await signed_in.post("/api/memory/test", json={})
     reply = await tested.json()
     assert reply["ok"] is False
@@ -278,6 +288,26 @@ async def test_a_visitor_is_told_why_their_embedding_endpoint_is_refused(
     assert wire.connected == []
     assert len(clients) >= 3, "memory tools, document tools, Test Connection"
     assert all(client._public_only for client in clients)
+
+
+@pytest.mark.parametrize("endpoint", [
+    DEFAULT_EMBEDDING_ENDPOINT, "", "http://no-such-host.test"])
+async def test_a_visitor_can_save_these_embedding_endpoints(
+        signed_in, monkeypatch, endpoint):  # noqa: F811
+    """The seeded one, none, and one whose name does not resolve for now."""
+    fake_dns(monkeypatch, {"localhost": LOOPBACK}, fail={"no-such-host.test"})
+    await api(signed_in, "get_state")  # creates the session
+    saved = await signed_in.put(
+        "/api/memory/config", json={"embedding_endpoint": endpoint})
+    assert saved.status == 200, await saved.text()
+
+
+async def test_a_local_mode_saves_an_internal_embedding_endpoint(
+        single_client, monkeypatch):  # noqa: F811
+    fake_dns(monkeypatch, {"nas.local": "10.0.0.5"})
+    saved = await single_client.put("/api/memory/config", json={
+        "embedding_endpoint": "http://nas.local:11434"})
+    assert saved.status == 200, await saved.text()
 
 
 # -- the mode reaches the clients through the real server -------------------

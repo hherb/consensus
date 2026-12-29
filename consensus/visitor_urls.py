@@ -2,9 +2,9 @@
 
 A visitor chooses a provider's base URL, an HTTP MCP server's URL and the
 embedding endpoint, and the server then connects to them. Without a check
-each could name an internal host (``127.0.0.1``, a cloud metadata address, a name that
-resolves to a private one), which is an SSRF. So a client built for such a
-URL while a visitor's request is served runs :func:`public_host_guard`
+each could name an internal host (``127.0.0.1``, a cloud metadata address, a
+name that resolves to a private one), which is an SSRF. So a client built for
+such a URL while a visitor's request is served runs :func:`public_host_guard`
 before every request and connects only to the addresses it checked, as
 guarded document and image fetches do (#102). The seeded embedding endpoint,
 the operator's own Ollama on ``localhost``, is the one exception (#186).
@@ -41,8 +41,8 @@ HOST_REFUSED = (
 def public_host_guard(url: str) -> list[str]:
     """Check a visitor's URL and return the addresses it may reach.
 
-    ``require_public_host`` with its errors turned into the ones the AI and
-    MCP clients already handle.
+    ``require_public_host`` with its errors turned into the ones the AI, MCP
+    and embedding clients handle.
 
     Args:
         url: The request URL about to be sent.
@@ -53,8 +53,8 @@ def public_host_guard(url: str) -> list[str]:
     Raises:
         ConfigurationError: The host is not public or the URL has none; a
             setting for the visitor to fix, shown in our own words.
-        httpx.ConnectError: The host does not resolve; retried and reported
-            as a connection failure, as it is without the guard.
+        httpx.ConnectError: The host does not resolve; handled as a
+            connection failure, as it is without the guard.
     """
     try:
         return require_public_host(url)

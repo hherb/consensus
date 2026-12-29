@@ -237,9 +237,9 @@ async def test_complete_captures_finish_reason(monkeypatch):
 
 @pytest.mark.parametrize("key", [
     "sk-SECRET\nX", "sk-SECRET\r", "sk-SECRET\x00", "sk-SECRET ",
-    " sk-SECRET", "sk-SECRET\u2026", "sk-S\u00c9CRET",
+    " sk-SECRET", "sk-SECRET\u2026", "sk-S\u00c9CRET", "sk-SE\tCRET",
 ], ids=["newline", "return", "nul", "space_after", "space_before",
-        "ellipsis", "accent"])
+        "ellipsis", "accent", "tab"])
 @pytest.mark.parametrize("call", [
     lambda client: client.complete([{"role": "user", "content": "x"}], "m"),
     lambda client: client.list_models(),

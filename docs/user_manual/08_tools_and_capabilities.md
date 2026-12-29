@@ -58,7 +58,7 @@ Allows AI participants to write and execute Python code in a secure sandbox. Not
 - Resource limits: 70% of free RAM, 70% of CPU cores, and a wall-clock timeout
 - Only the environment variables Python and the numerical libraries need, so the API keys Consensus has loaded are not passed to it
 - On macOS, an additional operating-system sandbox (`sandbox-exec`) that blocks the network, lets the code write only inside its run directory, and stops it reading files in user-data locations (home folders, external volumes, temp folders, Homebrew service data) beyond what Python itself needs
-- On Linux, the same kind of sandbox when `bubblewrap` is installed and allowed to run (`apt install bubblewrap`): no network, and nothing visible but the system's libraries, Python and the run directory. Graphics cards are not visible to the code either
+- On Linux, the same kind of sandbox when `bubblewrap` is installed and allowed to run (`apt install bubblewrap`): no network, and nothing visible but the system's programs and libraries, Python and the run directory. Graphics cards are not visible to the code either
 
 On Windows, and on Linux without a working bubblewrap, there is no operating-system sandbox; each result then ends with a note that says so.
 

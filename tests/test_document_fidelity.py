@@ -10,13 +10,17 @@ deletes their chunks so nothing is retrieved from them (issue #80), and 020
 flags pre-017 rows whose text holds U+FFFD (issue #156).
 """
 
+import json
+import re
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
 from consensus.tools import ToolContext
 from consensus.tools_document import chunking, handlers, handlers_rag, ingestion
+from consensus.tools_document.constants import LOSSY_DECODE_NOTE
 from tests.document_helpers import (
     FakeApp, FakeEmbedClient, embed_all, patch_where_defined,
 )
@@ -407,3 +411,10 @@ def test_upgrade_from_016_backfills_and_flags_existing_rows(tmp_path):
     assert rows == {"scan.pdf": ("degraded", 0, 0), "ok.md": ("full", 1, 1),
                     "latin1.txt": ("degraded", 1, 1)}
     assert orphans == 0
+
+
+def test_migration_020_words_its_note_as_the_parser_does():
+    migrations = Path(chunking.__file__).parents[1] / "migrations"
+    [sql] = migrations.glob("020_*.sql")
+    [note] = re.findall(r"parse_notes = '(.*)'", sql.read_text(encoding="utf-8"))
+    assert json.loads(note) == [LOSSY_DECODE_NOTE]

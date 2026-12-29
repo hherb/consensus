@@ -55,7 +55,7 @@ async def ingest_document(
       content for a scanned PDF or an unrecognised binary format; a
       successful parse still carries a ``fidelity``/``notes`` pair, surfaced
       below, that says whether a degraded fallback produced the text
-      (issue #78 defect 7).
+      (issue #78 defect 7) or characters were lost in decoding (issue #193).
     """
     # Parse to markdown.  Parsing raises rather than returning placeholder
     # text, so a scanned PDF no longer ingests as a real document.

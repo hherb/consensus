@@ -137,7 +137,7 @@ Code is executed in an isolated subprocess with multiple defense layers:
 | **CPU time limit** | `RLIMIT_CPU` set to `num_cores × 30s × 0.70` (minimum 10s) |
 | **Wall-clock timeout** | Process killed after `CPU_limit × 1.5` seconds (minimum 30s); also killed if the turn is cancelled |
 | **macOS sandbox-exec** | On macOS, wraps the subprocess with a Seatbelt profile that denies network access and allows writes only under the per-execution directory, which the worker gets as `TMPDIR` (so library caches land there too, and are deleted with it). Under `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp`, `/private/var/folders` and Homebrew's data dirs (`/opt/homebrew/var`, `/usr/local/var`) it can read no file or listing except the interpreter's own directories (prefixes, `sys.path`, editable-install sources and namespace dirs, paths added by `.pth` files, the worker script's directory, the app bundle) and its run directory, so your home folder, other temp files, external drives and local service data (Postgres, Redis, ...) stay unreadable unless they are on the interpreter's import path (an import-path entry that is or contains your home folder is never re-allowed) ([#97](https://github.com/hherb/consensus/issues/97), [#163](https://github.com/hherb/consensus/issues/163), [#166](https://github.com/hherb/consensus/issues/166)). If the profile stops an import of a module that is on the import path, in a directory it does not re-allow, the error says it is a sandbox configuration problem, not a missing package ([#169](https://github.com/hherb/consensus/issues/169)) |
-| **Linux bubblewrap** | On Linux, when [`bwrap`](https://github.com/containers/bubblewrap) is installed (`apt install bubblewrap`, `dnf install bubblewrap`) and may create namespaces, the process runs in its own: no network, no other processes, and a file system that holds only the system's libraries and the interpreter's directories, read-only, plus the writable per-execution directory. GPU devices are not in it, so CUDA is unavailable there. The first run tries it out; if that fails (many containers and some distributions forbid unprivileged user namespaces) the reason is in the application log ([#191](https://github.com/hherb/consensus/issues/191)) |
+| **Linux bubblewrap** | On Linux, when [`bwrap`](https://github.com/containers/bubblewrap) is installed (`apt install bubblewrap`, `dnf install bubblewrap`) and may create namespaces, the process runs in its own: no network, no other processes, and a file system that holds only the system's programs and libraries (all of `/usr`, `/usr/local` included), a few lookup files from `/etc`, and the interpreter's and `LD_LIBRARY_PATH`'s directories, read-only, plus the writable per-execution directory. GPU devices are not in it, so CUDA is unavailable there; nor are the targets of a virtual environment whose files are links into a cache (`UV_LINK_MODE=symlink`), so its packages fail to import. The first run tries it out; if that fails (many containers and some distributions forbid unprivileged user namespaces) the reason is in the application log ([#191](https://github.com/hherb/consensus/issues/191)) |
 | **No operating-system sandbox** | On Windows, and on Linux without a working bubblewrap, only the other layers apply, and the result of each run says so |
 
 ### Allowed modules
@@ -290,12 +290,14 @@ included) on every redirect hop, with the connection pinned to the checked
 addresses.
 
 Supports PDF (via pdfplumber), HTML (via trafilatura), and plain
-text/Markdown, with three deliberate rejections:
+text/Markdown. What cannot be read faithfully is rejected or marked:
 
 - **Scanned or image-only PDFs are rejected** with a hint naming OCR. No text
   is extracted from page images.
-- **Text files must be UTF-8.** Other encodings are rejected rather than
-  ingested as mojibake (charset detection is a recorded follow-up).
+- **Text files should be UTF-8.** Other encodings are not detected: characters
+  that do not decode are replaced and the document is marked `degraded`. A
+  file with a NUL byte or more than 10% unreadable characters is rejected as
+  binary.
 - **HTML that readability extraction cannot handle** falls back to
   tag-stripping, is marked `degraded`, and says so in the result — the text
   may contain navigation or cookie banners rather than the article.

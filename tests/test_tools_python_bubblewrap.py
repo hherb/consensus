@@ -19,8 +19,9 @@ import pytest
 from consensus.tools_python import bubblewrap, create_python_provider
 from consensus.tools_python.bubblewrap import find_bwrap  # the real one
 from consensus.tools_python.constants import (
-    BWRAP_SYSTEM_PATHS, NO_BWRAP_NOTE, NO_OS_SANDBOX_NOTE,
+    BWRAP_PRIVATE_ROOTS, BWRAP_SYSTEM_PATHS, NO_BWRAP_NOTE, NO_OS_SANDBOX_NOTE,
 )
+from consensus.tools_python.read_paths import interpreter_paths, readable_paths
 
 from .test_tools_python_failures import CTX, FakeProc, FakeSpawner
 
@@ -77,8 +78,10 @@ async def test_a_bubblewrap_that_does_not_work_is_logged_and_tried_again(
     assert spawner.calls[1][0] != BWRAP
     assert not without.is_error
     assert without.content.endswith(NO_BWRAP_NOTE)
-    assert any("bubblewrap" in r.getMessage() and r.levelname == "WARNING"
-               for r in caplog.records)
+    [warning] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert "bubblewrap" in warning
+    assert ("No permissions" if isinstance(trial, FakeProc) else "PermissionError"
+            ) in warning, "the operator's only clue"
     within = await run()
     assert spawner.calls[3][0] == BWRAP, "it was permitted since; no restart needed"
     assert NO_OS_SANDBOX_NOTE not in within.content
@@ -103,9 +106,42 @@ async def test_a_run_without_a_sandbox_says_so(monkeypatch, system, note):
     assert result.content.endswith(note)
 
 
-async def test_a_killed_worker_is_recognised_through_bwrap(linux, monkeypatch):
-    spawn(monkeypatch, FakeProc(), FakeProc(returncode=128 + 9))
-    assert "SIGKILL" in (await run()).content
+async def test_a_failed_run_has_the_note_and_the_trial_no_api_key(linux, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-SECRET")
+    spawner = spawn(monkeypatch, FakeProc(returncode=1),
+                    FakeProc(returncode=1, stderr=b"boom"))
+    result = await run()
+    assert result.is_error
+    assert result.content.endswith(NO_BWRAP_NOTE)
+    assert "OPENAI_API_KEY" not in spawner.kwargs[0]["env"]
+
+
+async def test_a_bubblewrap_that_stops_working_is_tried_again(
+        linux, monkeypatch, caplog):
+    """Namespaces forbidden since the trial: not the code's fault, and the next
+    run finds out by a trial of its own, never by running this code again."""
+    spawner = spawn(
+        monkeypatch, FakeProc(), FakeProc(stdout=RESULT),
+        FakeProc(returncode=1, stderr=b"bwrap: Creating new namespace failed"),
+        FakeProc(returncode=1), FakeProc(stdout=RESULT))
+    assert not (await run()).is_error
+    broken = await run()
+    assert broken.is_error
+    assert "not an error in your code" in broken.content
+    assert "namespace" not in broken.content
+    assert any("namespace failed" in r.getMessage() and r.levelname == "ERROR"
+               for r in caplog.records)
+    assert len(spawner.calls) == 3, "the code is not started again"
+    without = await run()
+    assert not without.is_error
+    assert without.content.endswith(NO_BWRAP_NOTE)
+
+
+@pytest.mark.parametrize("signal, message", [(9, "SIGKILL"), (24, "CPU time limit")])
+async def test_a_killed_worker_is_recognised_through_bwrap(
+        linux, monkeypatch, signal, message):
+    spawn(monkeypatch, FakeProc(), FakeProc(returncode=128 + signal))
+    assert message in (await run()).content
 
 
 async def test_an_import_bubblewrap_hides_gets_the_hint(linux, monkeypatch, tmp_path):
@@ -134,6 +170,62 @@ def test_find_bwrap_looks_on_linux_only(monkeypatch):
 def _pairs(cmd: list[str], option: str) -> list[tuple[str, str]]:
     """Return the two arguments of every *option* in *cmd*."""
     return [(cmd[i + 1], cmd[i + 2]) for i, arg in enumerate(cmd) if arg == option]
+
+
+def test_the_command_isolates_the_worker(tmp_path, monkeypatch):
+    """The boundary itself, checked on hosts without ``bwrap`` too. The run
+    directory is under a link, like a symlinked ``TMPDIR``."""
+    root = Path(os.path.realpath(tmp_path))
+    (root / "real" / "run").mkdir(parents=True)
+    (root / "link").symlink_to(root / "real")
+    (root / "python").symlink_to(root / "real")
+    monkeypatch.setattr(f"{MODULE}.interpreter_paths", lambda: {str(root / "python")})
+    monkeypatch.setattr(f"{READ_PATHS}.interpreter_paths", lambda: set())
+    worker = ["/usr/bin/python3", "-P", "worker.py"]
+    cmd = bubblewrap.build_command(BWRAP, worker, str(root / "link" / "run"))
+    end = cmd.index("--")
+    options, run_dir = cmd[:end], str(root / "real" / "run")
+    assert cmd[end + 1:] == worker
+    assert {"--unshare-all", "--die-with-parent", "--new-session"} <= set(options)
+    assert options[options.index("--cap-drop") + 1] == "ALL"
+    assert _pairs(options, "--bind") == [(run_dir, run_dir)], "all it may write"
+    assert not {"--share-net", "--bind-try", "--dev-bind", "--dev-bind-try"} & {*options}
+    assert options[options.index("--remount-ro") + 1] == "/"
+    assert options.index("--remount-ro") > options.index("--bind")
+    assert options[options.index("--chdir") + 1] == run_dir
+    assert set(_pairs(options, "--symlink")) == {
+        (str(root / "real"), str(root / "link")),
+        (str(root / "real"), str(root / "python"))}
+
+
+def test_the_real_lists_show_no_user_data():
+    assert not {"/", "/etc", "/home", "/root", "/tmp", "/var", "/run", "/mnt",
+                "/media", "/srv", "/opt", "/proc"} & {*BWRAP_SYSTEM_PATHS}
+    assert {"/home", "/root", "/tmp", "/var/tmp", "/mnt", "/media", "/run",
+            "/srv"} <= {*BWRAP_PRIVATE_ROOTS}
+
+
+def test_loader_directories_are_readable_but_not_home(tmp_path, monkeypatch):
+    """The worker gets ``LD_LIBRARY_PATH``, so it must see what that names."""
+    home, libs = Path(os.path.realpath(tmp_path)) / "home", tmp_path / "libs"
+    home.mkdir()
+    libs.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("LD_LIBRARY_PATH", f"{libs}:{home}::relative:/missing191")
+    monkeypatch.chdir(home)
+    (home / "relative").mkdir()
+    assert str(libs) in interpreter_paths()
+    assert "relative" not in interpreter_paths()
+    shown = readable_paths(())
+    assert os.path.realpath(libs) in shown
+    assert not {str(home), str(home / "relative")} & {*shown}
+
+
+def test_a_deleted_working_directory_is_no_error(monkeypatch):
+    def gone() -> str:
+        raise FileNotFoundError("cwd")
+    monkeypatch.setattr(f"{READ_PATHS}.os.getcwd", gone)
+    assert readable_paths(BWRAP_PRIVATE_ROOTS)
 
 
 def test_the_links_to_the_interpreter_are_made_again(tmp_path, monkeypatch):
@@ -260,14 +352,25 @@ for path in {targets!r}:
 def test_user_data_and_other_processes_are_not_visible(sandbox_dir, tmp_path):
     secret = tmp_path / "secret.txt"
     secret.write_text("s")
-    result = _python(f"""
+    with tempfile.NamedTemporaryFile(dir=Path.home(), prefix="consensus-test-") as mine:
+        result = _python(f"""
 import os
-print([p for p in ({str(secret)!r}, {str(Path.home())!r} + "/.profile",
+print([p for p in ({str(secret)!r}, {mine.name!r},
                    "/etc/passwd", "/root", "/proc/{os.getpid()}/environ")
        if os.path.exists(p)])
 print(len([p for p in os.listdir("/proc") if p.isdigit()]) <= 2)
 """, sandbox_dir)
     assert result.stdout.split() == ["[]", "True"], result.stderr
+
+
+@needs_bwrap
+def test_a_loader_directory_is_visible(sandbox_dir, tmp_path, monkeypatch):
+    (tmp_path / "libs").mkdir()
+    lib = tmp_path / "libs" / "lib191.so"
+    lib.touch()
+    monkeypatch.setenv("LD_LIBRARY_PATH", str(lib.parent))
+    result = _python(f"import os; print(os.path.exists({str(lib)!r}))", sandbox_dir)
+    assert result.stdout.split() == ["True"], result.stderr
 
 
 @needs_bwrap

@@ -1,11 +1,12 @@
 """The Linux sandbox around the ``execute_python`` worker: bubblewrap (issue #191).
 
 ``bwrap`` starts the worker in new namespaces: no network, its own processes
-only, and a file system holding nothing but the system's libraries and the
-interpreter's directories, read-only, and the run directory. It is used when
-it is installed and works; many hosts and containers forbid unprivileged user
-namespaces, so an empty run finds out first. Where it does not work the code
-runs as it did before, and the result says so.
+only, and a file system holding nothing but the system's programs and
+libraries (``/usr``) and the interpreter's directories, read-only, and the run
+directory. It is used when it is installed and works; many hosts and
+containers forbid unprivileged user namespaces, so an empty run finds out
+first. Where it does not work the code runs as it did before, and the result
+says so.
 """
 
 import asyncio
@@ -36,7 +37,8 @@ def find_bwrap() -> Optional[str]:
 
 
 def visible_paths() -> list[str]:
-    """Return the resolved paths the worker sees read-only, the system's first."""
+    """Return the paths the worker sees read-only: the system's as spelled, then
+    the interpreter's, resolved."""
     return [*BWRAP_SYSTEM_PATHS, *readable_paths(BWRAP_PRIVATE_ROOTS)]
 
 
@@ -170,6 +172,15 @@ async def sandboxed_command(
             return None
         _working.add(bwrap)
     return cmd
+
+
+def forget_trial() -> None:
+    """Have the next run try bubblewrap again: it failed after a good trial.
+
+    The code that was running is never started again without the sandbox, as
+    it could have written bwrap's error text itself.
+    """
+    _working.clear()
 
 
 def worker_returncode(returncode: int) -> int:

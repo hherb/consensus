@@ -151,8 +151,9 @@ consensus/
                            briefly; used for the provider model list (#190)
   http_pinning.py          Connects a guarded fetch only to the addresses its SSRF
                            guard checked (DNS rebinding)
-  visitor_urls.py          In --multi-user, a visitor's provider or MCP URL reaches
-                           public hosts only
+  visitor_urls.py          In --multi-user, a visitor's provider, MCP or
+                           embedding URL reaches public hosts only
+  header_values.py         Refuses an API key no HTTP header can carry, unquoted
   tools.py                 Pluggable tool framework (ToolProvider, ToolRegistry)
   tools_builtin.py         Built-in web search (Brave + DuckDuckGo) and fetch_webpage
   tools_ask_user.py        ask_user: an AI pauses mid-turn for human input

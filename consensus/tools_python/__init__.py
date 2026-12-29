@@ -10,8 +10,9 @@ to write and run code during discussions. Uses multi-layered security:
 5. Optional macOS sandbox-exec: no network; writes only to the per-run
    directory (#97); no reads under the user-data roots except the
    interpreter's own directories and the run directory (#163)
-6. On Linux, bubblewrap when it is installed and works: no network; only
-   the system's libraries, the interpreter and the run directory exist (#191)
+6. On Linux, bubblewrap when it is installed and works: no network; only the
+   system's programs and libraries, the interpreter and the run directory
+   exist (#191)
 
 Also provides an install_python_package tool that lets participants
 request library installation with user approval.

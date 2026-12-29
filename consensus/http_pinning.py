@@ -99,9 +99,9 @@ def pinned_transport(pins: dict[str, list[str]]
             _proxy_notice_logged = True
             logger.warning(
                 "A proxy is configured: guarded connections (fetches, and "
-                "in --multi-user a visitor's provider and MCP URLs) are "
-                "not pinned to their checked addresses; DNS rebinding is "
-                "left to the proxy (#102, #185)")
+                "in --multi-user a visitor's provider, MCP and embedding "
+                "URLs) are not pinned to their checked addresses; DNS "
+                "rebinding is left to the proxy (#102, #185, #186)")
         return None
     transport = httpx.AsyncHTTPTransport()
     # httpx takes no network backend, so its pool is rebuilt with one;

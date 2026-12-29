@@ -192,14 +192,18 @@ maintain these invariants:
   `visitor_urls.public_host_guard` before every request and connects only to
   the addresses it checked, as guarded fetches do. A refused host is a
   `ConfigurationError` with our own wording; a host that does not resolve is
-  an `httpx.ConnectError`, retried like any connection failure. Local modes
-  are not guarded: a provider on `localhost` is normal there. The seeded
-  embedding endpoint, the operator's Ollama on `localhost`, is exempt (#186).
+  an `httpx.ConnectError`, retried like any connection failure
+  (`EmbeddingClient` raises a `MemoryUnavailableError` for both, without a
+  retry). Local modes are not guarded: a provider on `localhost` is normal
+  there. The seeded embedding endpoint, the operator's Ollama on
+  `localhost`, is exempt; another one that is not public is also refused when
+  it is saved (#186).
 
-- **An API key that no HTTP header can carry is refused** (#195). `AIClient`
-  checks it when it builds its HTTP client and raises a `ConfigurationError`
-  that does not quote it; httpx's own error holds the whole header, and a
-  failed call is logged with its traceback.
+- **An API key that no HTTP header can carry is refused** (#195).
+  `header_values.require_sendable()` raises a `ConfigurationError` that does
+  not quote the value; httpx's own error holds the whole header, and a failed
+  call is logged. `AIClient`, the Brave search and `MCPHTTPToolProvider` (its
+  configured headers) call it before they send anything.
 
 - **BYOK keys are never persisted server-side.** In multi-user mode, API keys
   sent via `X-API-Keys` headers are used for the duration of the request and

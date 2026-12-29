@@ -202,10 +202,13 @@ three. `consensus/visitor_urls.py` keeps those connections to public hosts:
 - **The embedding endpoint has one exemption** (#186, repo owner's call): the
   seeded `DEFAULT_EMBEDDING_ENDPOINT` itself, the operator's Ollama on
   `localhost`, compared as a whole string (a trailing slash aside), so another
-  port, path or spelling of that host is refused. `EmbeddingClient` follows
-  the rules above; a refused host is a `MemoryUnavailableError` with the
-  guard's wording. An operator cannot set another internal endpoint for all
-  sessions; that would take a setting.
+  port, path or spelling of that host is refused (`must_be_public()`).
+  `EmbeddingClient` follows the rules above, except that both errors reach the
+  caller as a `MemoryUnavailableError` (a refused host with the guard's
+  wording) and a host that does not resolve is not retried. The Memory tab's
+  save refuses such an endpoint too, since most uses fall back or run in the
+  background; a name that does not resolve is saved. An operator cannot set
+  another internal endpoint for all sessions; that would take a setting.
 - **A refused host shows in the model picker** (#187): `AIClient.list_models`
   raises, `app_providers.fetch_models` returns `{"models": [], "error": ...}`
   worded by `describe_flow_error`, and `static/model-list.js` prints the
@@ -234,11 +237,11 @@ the statuses of `http_fetch.is_retryable_status`. So a host that hangs until
 the timeout is asked once, a rejected key or a 404 is answered at once, and a
 host that cannot be reached is tried three times (about 1.5 s more). Do not
 widen `TRANSIENT_ERRORS` to `httpx.TransportError`: a URL without a scheme
-and a malformed key would be retried. The log line of a retry carries the
-discarded answer's body. It returns the response or raises the exception
-unchanged; use it for another interactive GET instead of copying
-`_post_with_retry`. The Anthropic listing reads at most
-`MODEL_LIST_MAX_PAGES` pages, then raises `AIResponseFormatError` (#194).
+would be retried. The log line of a retry carries the discarded answer's body.
+It returns the response or raises the exception unchanged; use it for another
+interactive GET instead of copying `_post_with_retry`. The Anthropic listing
+reads at most `MODEL_LIST_MAX_PAGES` pages, then raises `AIResponseFormatError`
+(#194).
 
 **A model picker shows only the answer to its newest fetch** (#194):
 `model-list.js` `fetchModelList` returns `null` when a newer fetch or

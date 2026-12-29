@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-import re
 import time
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Optional
@@ -18,8 +17,8 @@ from .ai_response import (  # re-exported: this is the client's
     model_ids,
 )
 from .dsml import _parse_dsml_tool_calls
+from .header_values import require_sendable
 from .http_retry import get_with_retry
-from .models import ConfigurationError
 from .visitor_urls import public_hosts_only, visitor_client_kwargs
 
 logger = logging.getLogger(__name__)
@@ -46,12 +45,6 @@ MODEL_LIST_MAX_PAGES = 20
 DROPPABLE_PARAMS = ("temperature", "top_p", "frequency_penalty",
                     "presence_penalty")
 
-# What a header value may hold: printable ASCII with no space at either end.
-_SENDABLE_KEY_RE = re.compile(r"[!-~]([ -~]*[!-~])?")
-UNSENDABLE_KEY = (
-    "The provider's API key cannot be sent: it holds a line break, a space at "
-    "the start or end, or a character that is not plain ASCII. Set the key again."
-)
 
 def _normalize_content(raw: object) -> str:
     """Ensure content is a plain string.
@@ -211,16 +204,8 @@ class AIClient:
             return response
 
     def _check_api_key(self) -> None:
-        """Refuse a key no header can carry, before httpx quotes it (#195).
-
-        The error h11 raises holds the whole header, and callers log errors
-        with a traceback.
-
-        Raises:
-            ConfigurationError: The key holds such a character.
-        """
-        if self.api_key and not _SENDABLE_KEY_RE.fullmatch(self.api_key):
-            raise ConfigurationError(UNSENDABLE_KEY)
+        """Raise a ``ConfigurationError`` for a key no header can carry (#195)."""
+        require_sendable(self.api_key, "The provider's API key")
 
     def _get_client(self) -> httpx.AsyncClient:
         """Return the shared AsyncClient, creating it lazily."""

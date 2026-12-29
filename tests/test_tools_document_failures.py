@@ -1461,7 +1461,7 @@ def test_nul_free_binary_is_rejected_as_mojibake():
     """
     payload = b"\xc3\x28" * 200  # invalid UTF-8, no NUL byte
     assert b"\x00" not in payload
-    with pytest.raises(DocumentParseError, match="looks binary"):
+    with pytest.raises(DocumentParseError, match="looks binary.*as UTF-8"):
         parsing.parse_document(payload, "weird.txt", "text/plain")
 
 
