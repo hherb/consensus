@@ -5,7 +5,6 @@ import json
 import logging
 import re
 import time
-import uuid
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Optional
 
@@ -18,7 +17,9 @@ from .ai_response import (  # re-exported: this is the client's
     _parse_completion_body,
     model_ids,
 )
+from .dsml import _parse_dsml_tool_calls
 from .http_retry import get_with_retry
+from .models import ConfigurationError
 from .visitor_urls import public_hosts_only, visitor_client_kwargs
 
 logger = logging.getLogger(__name__)
@@ -45,68 +46,12 @@ MODEL_LIST_MAX_PAGES = 20
 DROPPABLE_PARAMS = ("temperature", "top_p", "frequency_penalty",
                     "presence_penalty")
 
-# Regex patterns for DeepSeek DSML tool-call markup that some models
-# (notably deepseek-reasoner) emit as plain text instead of structured
-# tool_calls in the JSON response.
-_DSML_INVOKE_RE = re.compile(
-    r'<\uff5cDSML\uff5cinvoke\s+name="([^"]+)"\s*>(.*?)</\uff5cDSML\uff5cinvoke>',
-    re.DOTALL,
+# What a header value may hold: printable ASCII with no space at either end.
+_SENDABLE_KEY_RE = re.compile(r"[!-~]([ -~]*[!-~])?")
+UNSENDABLE_KEY = (
+    "The provider's API key cannot be sent: it holds a line break, a space at "
+    "the start or end, or a character that is not plain ASCII. Set the key again."
 )
-_DSML_PARAM_RE = re.compile(
-    r'<\uff5cDSML\uff5cparameter\s+name="([^"]+)"(?:\s+string="[^"]*")?\s*>'
-    r'(.*?)'
-    r'</\uff5cDSML\uff5cparameter>',
-    re.DOTALL,
-)
-_DSML_BLOCK_RE = re.compile(
-    r'<\uff5cDSML\uff5cfunction_calls>.*?</\uff5cDSML\uff5cfunction_calls>',
-    re.DOTALL,
-)
-
-
-def _parse_dsml_tool_calls(content: str) -> tuple[list[dict], str]:
-    """Extract DSML-formatted tool calls from content text.
-
-    Returns (tool_calls, remaining_content) where tool_calls is in OpenAI
-    format and remaining_content is the text with DSML blocks removed.
-    """
-    if '\uff5cDSML\uff5c' not in content:
-        return [], content
-
-    tool_calls = []
-    for match in _DSML_INVOKE_RE.finditer(content):
-        func_name = match.group(1)
-        body = match.group(2)
-        arguments = {}
-        for param_match in _DSML_PARAM_RE.finditer(body):
-            param_name = param_match.group(1)
-            param_value = param_match.group(2).strip()
-            # Try to parse as JSON value (numbers, booleans, etc.)
-            try:
-                arguments[param_name] = json.loads(param_value)
-            except (json.JSONDecodeError, ValueError):
-                arguments[param_name] = param_value
-
-        tool_calls.append({
-            "id": f"dsml_{uuid.uuid4().hex[:8]}",
-            "type": "function",
-            "function": {
-                "name": func_name,
-                "arguments": json.dumps(arguments),
-            },
-        })
-
-    if tool_calls:
-        logger.info(
-            "Parsed %d DSML tool call(s) from content: %s",
-            len(tool_calls),
-            [tc["function"]["name"] for tc in tool_calls],  # type: ignore[index]
-        )
-
-    # Remove DSML blocks from content
-    remaining = _DSML_BLOCK_RE.sub('', content).strip()
-    return tool_calls, remaining
-
 
 def _normalize_content(raw: object) -> str:
     """Ensure content is a plain string.
@@ -265,9 +210,22 @@ class AIClient:
                 )
             return response
 
+    def _check_api_key(self) -> None:
+        """Refuse a key no header can carry, before httpx quotes it (#195).
+
+        The error h11 raises holds the whole header, and callers log errors
+        with a traceback.
+
+        Raises:
+            ConfigurationError: The key holds such a character.
+        """
+        if self.api_key and not _SENDABLE_KEY_RE.fullmatch(self.api_key):
+            raise ConfigurationError(UNSENDABLE_KEY)
+
     def _get_client(self) -> httpx.AsyncClient:
         """Return the shared AsyncClient, creating it lazily."""
         if self._client is None or self._client.is_closed:
+            self._check_api_key()
             headers: dict[str, str] = {"Content-Type": "application/json"}
             if self.api_key:
                 headers["Authorization"] = f"Bearer {self.api_key}"
@@ -304,7 +262,8 @@ class AIClient:
             httpx.InvalidURL: The base URL cannot be parsed.
             AIResponseFormatError: A success status without a model list,
                 or an Anthropic listing that never ends.
-            ConfigurationError: In ``--multi-user``, the host is not public.
+            ConfigurationError: The API key cannot be sent (#195) or, in
+                ``--multi-user``, the host is not public.
         """
         if self._is_anthropic():
             return await self._list_models_anthropic()
@@ -316,6 +275,7 @@ class AIClient:
 
     async def _list_models_anthropic(self) -> list[str]:
         """Fetch models from Anthropic's API (uses x-api-key auth)."""
+        self._check_api_key()
         headers = {
             "x-api-key": self.api_key,
             "anthropic-version": "2023-06-01",
