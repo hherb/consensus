@@ -59,7 +59,7 @@ const OAUTH_ICONS = {
 export async function checkAuthStatus() {
     try {
         const resp = await fetch('/auth/status');
-        if (!resp.ok) return;
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         authRequired = data.auth_required;
         _emailConfirmation = Boolean(data.email_confirmation);
@@ -69,8 +69,11 @@ export async function checkAuthStatus() {
         if (authRequired && data.oauth_providers) {
             renderOAuthButtons(data.oauth_providers);
         }
-    } catch {
-        // Auth endpoint not available (e.g. desktop mode) — continue without auth
+    } catch (err) {
+        // Web mode only (bootstrap()), where the server always answers this.
+        console.error('Could not check the sign-in status:', err);
+        showToast('Could not check whether you are signed in. '
+            + 'Reload the page to try again.');
     }
 }
 
@@ -120,46 +123,59 @@ export function showAuthPhase() {
         $('#register-btn').textContent = 'Email Me a Confirmation Link';
     }
 
-    if (!_authListenersAttached) {
-        _authListenersAttached = true;
+    attachAuthListeners();
+}
 
-        $('#login-btn').addEventListener('click', doLogin);
-        $('#login-password').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') doLogin();
-        });
-        $('#show-register-link').addEventListener('click', (e) => {
-            e.preventDefault();
-            hide('#auth-login-form');
-            show('#auth-register-form');
-        });
+/**
+ * Attach every listener of the auth forms and the user bar, once. Both phases
+ * call it: a page that starts signed in shows the forms after a sign-out.
+ */
+function attachAuthListeners() {
+    if (_authListenersAttached) return;
+    _authListenersAttached = true;
 
-        $('#register-btn').addEventListener('click', doRegister);
-        $('#register-password').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') doRegister();
-        });
-        $('#register-email').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && _emailConfirmation) doRegister();
-        });
+    $('#login-btn').addEventListener('click', doLogin);
+    $('#login-password').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') doLogin();
+    });
+    $('#show-register-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        hide('#auth-login-form');
+        show('#auth-register-form');
+    });
 
-        $('#confirm-btn').addEventListener('click', doConfirm);
-        $('#confirm-password').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') doConfirm();
-        });
-        $('#confirm-login-link').addEventListener('click', (e) => {
-            e.preventDefault();
-            clearConfirmToken();
-            // Reload: whoever opened the link may be signed in already.
-            window.location.reload();
-        });
+    $('#register-btn').addEventListener('click', submitRegister);
+    $('#register-password').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitRegister();
+    });
+    $('#register-email').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && _emailConfirmation) submitRegister();
+    });
 
-        $('#show-login-link').addEventListener('click', (e) => {
-            e.preventDefault();
-            hide('#auth-register-form');
-            show('#auth-login-form');
-        });
+    $('#confirm-btn').addEventListener('click', submitConfirm);
+    $('#confirm-password').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitConfirm();
+    });
+    $('#confirm-login-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        clearConfirmToken();
+        // Reload: whoever opened the link may be signed in already.
+        window.location.reload();
+    });
 
-        $('#logout-btn').addEventListener('click', doLogout);
-    }
+    $('#show-login-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        hide('#auth-register-form');
+        show('#auth-login-form');
+    });
+
+    $('#logout-btn').addEventListener('click', doLogout);
+
+    // A confirmation link pasted into a tab already on this page changes
+    // only the fragment, which loads nothing by itself.
+    window.addEventListener('hashchange', () => {
+        if (confirmToken()) window.location.reload();
+    });
 }
 
 /**
@@ -171,10 +187,7 @@ export function showAppPhase() {
     if (authUser) {
         show('#user-bar');
         $('#user-bar-name').textContent = authUser.display_name || authUser.email;
-        if (!_authListenersAttached) {
-            _authListenersAttached = true;
-            $('#logout-btn').addEventListener('click', doLogout);
-        }
+        attachAuthListeners();
     }
 }
 
@@ -211,6 +224,27 @@ async function doLogin() {
 }
 
 /**
+ * Run a form's request with its button disabled, so that it is sent once
+ * however often the button or Enter is pressed.
+ * @param {string} selector - The form's button
+ * @param {string} label - Button text while the request runs
+ * @param {() => Promise<void>} request - Sends the form
+ */
+async function whileBusy(selector, label, request) {
+    const button = $(selector);
+    if (button.disabled) return;
+    const idleLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = label;
+    try {
+        await request();
+    } finally {
+        button.disabled = false;
+        button.textContent = idleLabel;
+    }
+}
+
+/**
  * Handle registration form submission.
  */
 async function doRegister() {
@@ -238,9 +272,10 @@ async function doRegister() {
         }
         if (data.confirmation_sent) {
             const notice = $('#register-notice');
+            // Shown first: a status region is announced when its text changes.
+            show(notice);
             notice.textContent = `We sent an email to ${email}. Open the link `
                 + 'in it to finish. If it does not arrive, check your spam folder.';
-            show(notice);
             return;
         }
         // Reload rather than resume: bootstrap() returned before init() and
@@ -284,6 +319,12 @@ async function doConfirm() {
         showAuthError('confirm-error', 'Connection error. Please try again.');
     }
 }
+
+/** Send the registration form once. */
+const submitRegister = () => whileBusy('#register-btn', 'Sending…', doRegister);
+
+/** Send the confirmation form once. */
+const submitConfirm = () => whileBusy('#confirm-btn', 'Creating…', doConfirm);
 
 /**
  * Handle logout.

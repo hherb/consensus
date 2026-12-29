@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import smtplib
 import ssl
+import threading
 
 import pytest
 
@@ -68,6 +70,7 @@ class TestLoadMailSettings:
         ("CONSENSUS_BASE_URL", "consensus.example.com"),
         ("CONSENSUS_SMTP_USERNAME", "only-a-name"),
         ("CONSENSUS_SMTP_PASSWORD", "only-a-password"),
+        ("CONSENSUS_SMTP_FROM", "a@["),
     ])
     def test_a_setting_that_cannot_work_is_refused(self, smtp_env, name,
                                                    value):
@@ -80,6 +83,12 @@ class TestLoadMailSettings:
                  CONSENSUS_SMTP_SECURITY="none")
         with pytest.raises(ConfigurationError, match="unencrypted"):
             load_mail_settings()
+
+    def test_credentials_smtplib_cannot_encode_are_refused(self, smtp_env):
+        smtp_env(CONSENSUS_SMTP_USERNAME="u", CONSENSUS_SMTP_PASSWORD="pä55")
+        with pytest.raises(ConfigurationError, match="ASCII") as exc:
+            load_mail_settings()
+        assert "ä" not in str(exc.value)
 
     def test_repr_hides_the_password(self, smtp_env):
         smtp_env(CONSENSUS_SMTP_USERNAME="u",
@@ -102,6 +111,13 @@ class TestLoadMailSettings:
     ("a(comment)@example.com", False),
     ("é@example.com", False),
     ("a" * 250 + "@example.com", False),
+    # The stdlib parser crashes on these, or reads another recipient.
+    ("a@[", False),
+    ("=a@[ ", False),
+    ("a@[]", False),
+    ("a@[127.0.0.1]", False),
+    ('" 1[+"@b.c', False),
+    ('"a b"@example.com', False),
 ])
 def test_is_mailable(address, ok):
     assert mailer.is_mailable(address) is ok
@@ -127,6 +143,48 @@ class TestSendMail:
         assert smtp_server.connections == 2
         assert len(smtp_server.mails) == 1
 
+    @pytest.mark.parametrize("reply", ["421 closing", "500 what", "250 ok"])
+    async def test_an_accepted_mail_is_sent_whatever_quit_says(
+            self, smtp_server, no_backoff, reply):  # noqa: F811
+        smtp_server.quit_reply = reply
+        await mailer.send_mail(settings(smtp_server.port), "a@example.com",
+                               "s", "b")
+        assert len(smtp_server.mails) == 1
+
+    async def test_a_lost_acknowledgement_is_not_sent_again(
+            self, smtp_server, no_backoff):  # noqa: F811
+        smtp_server.drop_after_data = True
+        with pytest.raises(MailError) as exc:
+            await mailer.send_mail(settings(smtp_server.port),
+                                   "a@example.com", "s", "b")
+        assert len(smtp_server.mails) == 1
+        assert exc.value.maybe_sent
+
+    async def test_sends_never_outnumber_the_worker_threads(
+            self, monkeypatch):
+        # A send the deadline gave up on still holds its thread; one that
+        # was waiting for a thread is dropped, not sent later.
+        release = threading.Event()
+        started = []
+
+        def hang(*args):
+            started.append(args)
+            release.wait(10)
+
+        monkeypatch.setattr(mailer, "_deliver", hang)
+        monkeypatch.setattr(mailer, "MAIL_DEADLINE_SECONDS", 0.2)
+        try:
+            results = await asyncio.gather(*(
+                mailer.send_mail(settings(1), "a@example.com", "s", "b")
+                for _ in range(3 * mailer.MAIL_CONCURRENCY)),
+                return_exceptions=True)
+        finally:
+            release.set()
+        assert all(isinstance(r, MailError) for r in results)
+        await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(
+            mailer._executor, lambda: None), 10)
+        assert len(started) == mailer.MAIL_CONCURRENCY
+
     async def test_a_permanent_refusal_is_not_retried(
             self, smtp_server, no_backoff, caplog):  # noqa: F811
         smtp_server.refusals = ["550 no such user"]
@@ -134,7 +192,9 @@ class TestSendMail:
             await mailer.send_mail(settings(smtp_server.port),
                                    "a@example.com", "s", "b")
         assert smtp_server.connections == 1
+        assert not exc.value.maybe_sent
         assert "no such user" in caplog.text
+        assert f"127.0.0.1:{smtp_server.port} (none)" in caplog.text
         assert "no such user" not in str(exc.value)
 
     async def test_a_dead_server_is_retried_then_reported(
@@ -146,24 +206,29 @@ class TestSendMail:
             raise ConnectionRefusedError("refused")
 
         monkeypatch.setattr(mailer, "_deliver", refuse)
-        with pytest.raises(MailError):
+        with pytest.raises(MailError) as exc:
             await mailer.send_mail(settings(1), "a@example.com", "s", "b")
         assert len(attempts) == mailer.MAIL_MAX_RETRIES
+        assert not exc.value.maybe_sent
 
-    async def test_the_deadline_is_a_mail_error(self, monkeypatch):
+    async def test_the_deadline_is_a_mail_error(self, monkeypatch, caplog):
         def refuse(*args):
             raise ConnectionRefusedError("refused")
 
         monkeypatch.setattr(mailer, "_deliver", refuse)
         monkeypatch.setattr(mailer, "MAIL_RETRY_BASE_DELAY", 30)
         monkeypatch.setattr(mailer, "MAIL_DEADLINE_SECONDS", 0.05)
-        with pytest.raises(MailError):
+        with pytest.raises(MailError) as exc:
             await mailer.send_mail(settings(1), "a@example.com", "s", "b")
+        # The thread cannot be stopped, so the mail may still go out.
+        assert exc.value.maybe_sent
+        assert "gave up after 0.05 s" in caplog.text
 
     @pytest.mark.parametrize("error", [
         smtplib.SMTPNotSupportedError("no STARTTLS"),
         ssl.SSLCertVerificationError("wrong host"),
         smtplib.SMTPAuthenticationError(535, b"bad credentials"),
+        smtplib.SMTPException("No suitable authentication method found."),
     ])
     def test_a_setup_fault_is_permanent(self, error):
         assert not mailer._is_transient(error)
@@ -176,11 +241,11 @@ class _FakeSMTP:
         self.calls = calls
         calls.append(("connect", context))
 
-    def __enter__(self):
-        return self
+    def quit(self):
+        self.calls.append(("quit",))
 
-    def __exit__(self, *exc_info):
-        return None
+    def close(self):
+        self.calls.append(("close",))
 
     def starttls(self, context):
         self.calls.append(("starttls", context))

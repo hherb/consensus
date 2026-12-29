@@ -402,7 +402,7 @@ class AuthDatabase:
         return row["email"] if row else None
 
     def delete_pending_registration(self, raw_token: str) -> None:
-        """Forget a link whose mail was never sent."""
+        """Forget a link whose mail was not sent."""
         self._execute_write(
             "DELETE FROM pending_registrations WHERE token_hash = ?",
             (_hash_token(raw_token),))

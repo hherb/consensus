@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 
 import pytest
@@ -11,7 +12,7 @@ from consensus.auth import (
     AuthManager, MIN_PASSWORD_LENGTH, database, mailer)
 from consensus.auth.constants import (
     CONFIRMATION_MAX_PER_ADDRESS, CONFIRMATION_TTL_HOURS, CONFIRMATION_WINDOW)
-from consensus.server import create_web_app
+from consensus.server import create_web_app, routes_auth
 from consensus.server.context import CTX_KEY
 from tests.server_helpers import (  # noqa: F401  (fixtures)
     TEST_EMAIL, TEST_PASSWORD, api, auth_cookie, fast_hashing, make_client,
@@ -115,7 +116,7 @@ async def test_mails_per_address_are_limited(
 
 @pytest.mark.parametrize("email", [
     "", "not-an-email", "a@", "a@example.com, b@example.com",
-    "a@example.com\r\nBcc: b@example.com"])
+    "a@example.com\r\nBcc: b@example.com", "a@["])
 async def test_an_address_that_is_not_one_address_is_a_400(
         mail_client, smtp_server, email):  # noqa: F811
     resp = await ask(mail_client, email=email)
@@ -135,6 +136,50 @@ async def test_a_failed_mail_is_reported_and_does_not_count(
         assert "Could not send" in error
         assert "relaying" not in error
     assert (await ask(mail_client)).status == 202
+
+
+async def test_a_mail_that_may_have_arrived_counts_and_its_link_works(
+        mail_client, smtp_server):  # noqa: F811
+    smtp_server.drop_after_data = True
+    for _ in range(CONFIRMATION_MAX_PER_ADDRESS):
+        resp = await ask(mail_client)
+        assert resp.status == 503
+        assert "Check your inbox" in (await resp.json())["error"]
+    assert (await ask(mail_client)).status == 429
+    assert len(smtp_server.mails) == CONFIRMATION_MAX_PER_ADDRESS
+    assert (await confirm(mail_client, smtp_server.last_token())).status == 200
+
+
+async def test_a_failed_cleanup_still_reports_the_mail_error(
+        mail_client, smtp_server, monkeypatch, caplog):  # noqa: F811
+    def locked(token):
+        raise sqlite3.OperationalError("database is locked")
+
+    smtp_server.refusals = ["550 no"]
+    monkeypatch.setattr(auth_manager(mail_client).db,
+                        "delete_pending_registration", locked)
+    assert (await ask(mail_client)).status == 503
+    assert "database is locked" in caplog.text
+
+
+async def test_mails_per_client_are_limited(
+        mail_client, smtp_server, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(routes_auth, "MAIL_RATE_LIMIT_MAX", 2)
+    window = routes_auth.MAIL_RATE_LIMIT_WINDOW
+    start = time.time()
+    monkeypatch.setattr(database.time, "time", lambda: start)
+    assert (await ask(mail_client, email="v+0@example.com")).status == 202
+    monkeypatch.setattr(database.time, "time", lambda: start + window / 2)
+    assert (await ask(mail_client, email="v+1@example.com")).status == 202
+    resp = await ask(mail_client, email="v+2@example.com")
+    assert resp.status == 429
+    assert "error" in await resp.json()
+    assert len(smtp_server.mails) == 2
+
+    # Only the first request has left the window: room for one more.
+    monkeypatch.setattr(database.time, "time", lambda: start + window + 1)
+    assert (await ask(mail_client, email="v+2@example.com")).status == 202
+    assert (await ask(mail_client, email="v+3@example.com")).status == 429
 
 
 async def test_an_unknown_token_is_a_400(mail_client):
@@ -169,6 +214,7 @@ async def test_a_link_cannot_change_an_existing_account(
     assert (await confirm(mail_client, token)).status == 200
     resp = await confirm(mail_client, token, password="another-password")
     assert resp.status == 400
+    assert "Please sign in" in (await resp.json())["error"]
     login = await mail_client.post("/auth/login", json={
         "email": TEST_EMAIL, "password": TEST_PASSWORD})
     assert login.status == 200

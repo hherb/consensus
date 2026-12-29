@@ -19,8 +19,8 @@ from ..app import ConsensusApp
 from ..auth import AuthDatabase, AuthManager, load_mail_settings
 from ..session import SessionManager
 from .constants import (
-    AUTH_COOKIE, AUTH_HEADER, MAIL_CONCURRENCY, NO_SESSION_ERROR,
-    PASSWORD_HASH_CONCURRENCY, SESSION_COOKIE,
+    AUTH_COOKIE, AUTH_HEADER, NO_SESSION_ERROR, PASSWORD_HASH_CONCURRENCY,
+    SESSION_COOKIE,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,7 +48,7 @@ class ServerContext:
             purged.
         password_slots: Bounds the password hashes running in worker
             threads at once (``PASSWORD_HASH_CONCURRENCY``, #141).
-        mail_slots: The same for mails being sent (``MAIL_CONCURRENCY``).
+        mail_requests: Client IP → times it had a registration mailed.
     """
 
     host: str
@@ -65,8 +65,7 @@ class ServerContext:
     login_attempts_last_cleanup: float = 0.0
     password_slots: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY))
-    mail_slots: asyncio.Semaphore = field(
-        default_factory=lambda: asyncio.Semaphore(MAIL_CONCURRENCY))
+    mail_requests: dict[str, list[float]] = field(default_factory=dict)
 
 
 CTX_KEY = web.AppKey("consensus_server_context", ServerContext)
@@ -130,6 +129,17 @@ def build_context(host: str, port: int, multi_user: bool) -> ServerContext:
         auth_required=multi_user,  # auth only enforced in multi-user mode
         allowed_origins=allowed_origins,
     )
+
+
+def client_ip(request: web.Request) -> str:
+    """The peer IP, the key of the per-client limits.
+
+    A client-supplied cookie or header must never be the key: a caller could
+    rotate it to get a fresh bucket per request and bypass the limit.
+    """
+    transport = request.transport
+    peername = transport.get_extra_info("peername") if transport else None
+    return peername[0] if peername else "unknown"
 
 
 def prune_stale(buckets: dict[str, list[float]], window_start: float) -> None:

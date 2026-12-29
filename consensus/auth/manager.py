@@ -124,8 +124,15 @@ class AuthManager:
                 hours=CONFIRMATION_TTL_HOURS)
         try:
             await send_mail(self.mail, email, subject, body)
-        except MailError:
-            self.db.delete_pending_registration(link_token)
+        except MailError as exc:
+            # A mail that may still arrive keeps its link and counts, or a
+            # slow mail server would switch the limit off.
+            if not exc.maybe_sent:
+                try:
+                    self.db.delete_pending_registration(link_token)
+                except sqlite3.Error:
+                    logger.exception("Could not drop the link of a mail "
+                                     "that was not sent")
             raise
 
     def confirm_registration(self, link_token: str, password: str,
@@ -145,9 +152,13 @@ class AuthManager:
         if not email:
             raise ValueError("This confirmation link is invalid or has "
                              "expired. Please register again.")
-        user = self.db.create_user(
-            email=email, display_name=display_name, password=password,
-        )
+        try:
+            user = self.db.create_user(
+                email=email, display_name=display_name, password=password,
+            )
+        except ValueError:  # the address is taken
+            raise ValueError("This address already has an account. "
+                             "Please sign in.") from None
         return user, self.db.create_token(user.id)
 
     def login(self, email: str, password: str) -> tuple[User, str]:

@@ -153,9 +153,9 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - Both modes share the same backend and feature set
 
 ### Authentication (Multi-User Mode)
-- **Email/password registration** with PBKDF2-SHA256 hashing (600k iterations, OWASP 2023); each hash records its own cost and is upgraded at the next sign-in if the cost is raised
+- **Email/password registration** with PBKDF2-SHA256 hashing (600k iterations, OWASP 2023); each hash records its own cost and is upgraded at the next sign-in if the cost is raised; optionally confirmed through a mailed link (`CONSENSUS_SMTP_HOST`)
 - **OAuth sign-in** via GitHub, Google, LinkedIn, and Apple (Authorization Code flow)
-- **Multiple OAuth identities** per user account (link GitHub + Google to the same account); a provider-verified email links to the existing account and removes any password set on it, since registration does not verify emails
+- **Multiple OAuth identities** per user account (link GitHub + Google to the same account); a provider-verified email links to the existing account and removes any password set on it, since whoever set it may not own the address; an unverified provider email neither links nor creates an account
 - **Secure token management** — SHA-256 hashed token storage, httpOnly cookies, 30-day TTL
 - **CSRF protection** — POSTs to `/api/` and `/auth/` must be JSON or carry the `X-Consensus-Request` header
 - **Brute-force protection** — per-email rate limiting (5 attempts per 5-minute window)

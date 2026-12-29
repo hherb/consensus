@@ -43,9 +43,9 @@ export CONSENSUS_SMTP_PASSWORD="your-smtp-password"
 # CONSENSUS_SMTP_PORT: only if your server uses another port
 ```
 
-**Create one** then asks for the email address alone and sends a link. Opening the link lets the user choose a display name and password, which creates the account. The link works for 24 hours, and one address gets at most 3 mails per hour. An address that already has an account receives a mail saying so, while the page shows the same message either way, so nobody else can find out who has an account.
+**Create one** then asks for the email address alone and sends a link. Opening the link lets the user choose a display name and password, which creates the account. The link works for 24 hours, and one address gets at most 3 mails per hour. One client IP address can request at most 30 mails per hour; behind a reverse proxy Consensus sees only the proxy's address, so all visitors share those 30. An address that already has an account receives a mail saying so, while the page shows the same message either way, so nobody else can find out who has an account.
 
-If one of these settings cannot work (for example no `CONSENSUS_BASE_URL`), the server refuses to start and names the setting. Accounts that existed before are not affected. There is no password reset by email.
+If one of these settings is missing or malformed (for example no `CONSENSUS_BASE_URL`), the server refuses to start and names the setting. It does not contact the mail server at startup: a wrong host or password shows only when someone registers, with the cause in the log, so register once yourself after setting this up. Accounts that existed before are not affected. There is no password reset by email.
 
 ### OAuth Providers
 

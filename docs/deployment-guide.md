@@ -301,7 +301,7 @@ limits (`DEFAULT_MAX_SESSIONS` = 100 concurrent sessions,
 requests per `RATE_LIMIT_WINDOW` = 60 s) and per-email login limit (5 per
 5 minutes) are in `consensus/server/constants.py`.
 
-> **Replace `yourdomain.com`** with your actual domain name in both `CONSENSUS_BASE_URL` and `CONSENSUS_ALLOWED_ORIGINS`.
+> **Replace `yourdomain.com`** with your actual domain name in `CONSENSUS_BASE_URL`, `CONSENSUS_ALLOWED_ORIGINS` and, if used, `CONSENSUS_SMTP_FROM`.
 
 ### 7.2 Protect the Environment File
 

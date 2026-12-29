@@ -19,8 +19,13 @@ from ..auth import (
     get_available_oauth_providers,
 )
 from ..error_text import log_pointer
-from .constants import AUTH_COOKIE, LOGIN_RATE_LIMIT_MAX, LOGIN_RATE_LIMIT_WINDOW
-from .context import CTX_KEY, ServerContext, extract_auth_token, prune_stale
+from .constants import (
+    AUTH_COOKIE, LOGIN_RATE_LIMIT_MAX, LOGIN_RATE_LIMIT_WINDOW,
+    MAIL_RATE_LIMIT_MAX, MAIL_RATE_LIMIT_WINDOW,
+)
+from .context import (
+    CTX_KEY, ServerContext, client_ip, extract_auth_token, prune_stale,
+)
 from .request_io import non_string_field, read_json_object
 
 logger = logging.getLogger(__name__)
@@ -51,20 +56,38 @@ def _signed_in(ctx: ServerContext, user: User, token: str) -> web.Response:
     return resp
 
 
-async def _mail_confirmation(ctx: ServerContext, email: str) -> web.Response:
+def _may_request_mail(ctx: ServerContext, client: str) -> bool:
+    """Count a mail request of *client*; False when it is over the limit."""
+    now = time.time()
+    window_start = now - MAIL_RATE_LIMIT_WINDOW
+    prune_stale(ctx.mail_requests, window_start)
+    recent = [t for t in ctx.mail_requests.get(client, []) if t > window_start]
+    if len(recent) >= MAIL_RATE_LIMIT_MAX:
+        return False
+    ctx.mail_requests[client] = recent + [now]
+    return True
+
+
+async def _mail_confirmation(request: web.Request,
+                             email: str) -> web.Response:
     """Mail a confirmation link; the reply is the same for a taken address."""
+    ctx = request.app[CTX_KEY]
     assert ctx.auth_mgr is not None  # the caller checks
+    if not _may_request_mail(ctx, client_ip(request)):
+        logger.warning("Refused a registration mail: a client reached %d in "
+                       "%d s", MAIL_RATE_LIMIT_MAX, MAIL_RATE_LIMIT_WINDOW)
+        return web.json_response(
+            {"error": "Too many registrations. Please try again later."},
+            status=429)
     try:
-        async with ctx.mail_slots:
-            await ctx.auth_mgr.request_registration(email)
+        await ctx.auth_mgr.request_registration(email)
     except RegistrationLimitError as e:
         return web.json_response({"error": str(e)}, status=429)
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
     except MailError as e:
-        return web.json_response(
-            {"error": f"{e} Please try again later ({log_pointer()})."},
-            status=503)
+        return web.json_response({"error": f"{e} ({log_pointer()})."},
+                                 status=503)
     return web.json_response({"confirmation_sent": True}, status=202)
 
 
@@ -86,7 +109,7 @@ async def handle_auth_register(request: web.Request) -> web.StreamResponse:
     if bad:
         return bad
     if ctx.auth_mgr.mail:
-        return await _mail_confirmation(ctx, data.get("email", ""))
+        return await _mail_confirmation(request, data.get("email", ""))
 
     try:
         user, token = await _hash_off_loop(

@@ -6,10 +6,12 @@ as it answers a new one.
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import smtplib
 import ssl
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from email.errors import MessageError
 from email.headerregistry import Address
@@ -20,6 +22,7 @@ from typing import Optional
 from ..error_text import PublicMessageError
 from ..models import ConfigurationError
 from .constants import (
+    MAIL_CONCURRENCY,
     MAIL_DEADLINE_SECONDS,
     MAIL_MAX_RETRIES,
     MAIL_RETRY_BASE_DELAY,
@@ -32,9 +35,25 @@ from .constants import (
 
 logger = logging.getLogger(__name__)
 
+# A send the deadline gave up on keeps its thread until smtplib returns, so
+# only the size of the pool bounds how many are held.
+_executor = ThreadPoolExecutor(MAIL_CONCURRENCY, thread_name_prefix="mail")
+
 
 class MailError(PublicMessageError):
-    """A mail could not be sent; the log says why."""
+    """A mail was not confirmed as sent; the log says why.
+
+    Attributes:
+        maybe_sent: The server may have taken the mail all the same.
+    """
+
+    def __init__(self, message: str, maybe_sent: bool = False) -> None:
+        super().__init__(message)
+        self.maybe_sent = maybe_sent
+
+
+class _ReplyLostError(smtplib.SMTPException):
+    """The connection failed while a mail was being handed over."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +87,10 @@ def is_mailable(address: str) -> bool:
     """
     if len(address) > MAX_EMAIL_LENGTH or not address.isascii():
         return False
+    # Domain literals and quoted names: nobody registers with one, and the
+    # stdlib parser crashes on some and reads another recipient from others.
+    if "[" in address or '"' in address:
+        return False
     try:
         return Address(addr_spec=address).addr_spec == address
     except (ValueError, IndexError, MessageError):
@@ -78,9 +101,11 @@ def load_mail_settings() -> Optional[MailSettings]:
     """Read ``CONSENSUS_SMTP_*``; ``None`` when no SMTP host is set.
 
     Raises:
-        ConfigurationError: A setting is missing or cannot work. The server
-            must not start then: falling back to unconfirmed registration
-            would undo what the operator asked for.
+        ConfigurationError: A setting is missing, malformed or contradicts
+            another. The server must not start then: falling back to
+            unconfirmed registration would undo what the operator asked for.
+            The SMTP server is not contacted, so a wrong host or password
+            shows only when a mail is sent.
     """
     def env(name: str) -> str:
         return os.environ.get(name, "").strip()
@@ -115,6 +140,9 @@ def load_mail_settings() -> Optional[MailSettings]:
     if bool(username) != bool(password):
         raise ConfigurationError("Set both CONSENSUS_SMTP_USERNAME and "
                                  "CONSENSUS_SMTP_PASSWORD, or neither")
+    if not (username.isascii() and password.isascii()):
+        raise ConfigurationError("CONSENSUS_SMTP_USERNAME and "
+                                 "CONSENSUS_SMTP_PASSWORD must be ASCII")
     if username and security == "none":
         raise ConfigurationError(
             "CONSENSUS_SMTP_SECURITY=none would send the SMTP password "
@@ -141,7 +169,11 @@ def _compose(settings: MailSettings, to: str, subject: str,
 
 
 def _deliver(settings: MailSettings, message: EmailMessage) -> None:
-    """Hand *message* to the SMTP server (blocking; one attempt)."""
+    """Hand *message* to the SMTP server (blocking; one attempt).
+
+    Returns once the server has accepted it; what happens to the connection
+    after that is no failure.
+    """
     context = ssl.create_default_context()
     client: smtplib.SMTP
     if settings.security == "ssl":
@@ -150,12 +182,20 @@ def _deliver(settings: MailSettings, message: EmailMessage) -> None:
     else:
         client = smtplib.SMTP(settings.host, settings.port,
                               timeout=MAIL_TIMEOUT)
-    with client:
+    # Not ``with client``: it raises when the reply to QUIT is not 221.
+    try:
         if settings.security == "starttls":
             client.starttls(context=context)
         if settings.username:
             client.login(settings.username, settings.password)
-        client.send_message(message)
+        try:
+            client.send_message(message)
+        except smtplib.SMTPServerDisconnected as exc:  # a timeout as well
+            raise _ReplyLostError(f"no reply to the mail: {exc}") from exc
+        with contextlib.suppress(OSError):
+            client.quit()
+    finally:
+        client.close()
 
 
 def _reply_codes(exc: Exception) -> list[int]:
@@ -168,12 +208,20 @@ def _reply_codes(exc: Exception) -> list[int]:
 
 
 def _is_transient(exc: Exception) -> bool:
-    """Whether another attempt may succeed (network faults, 4xx replies)."""
+    """Whether another attempt may succeed (network faults, 4xx replies).
+
+    A lost reply is not: the server may have the mail, and a second attempt
+    would send it twice.
+    """
     codes = _reply_codes(exc)
     if codes:
         return all(400 <= code < 500 for code in codes)
-    return isinstance(exc, OSError) and not isinstance(
-        exc, (smtplib.SMTPNotSupportedError, ssl.SSLCertVerificationError))
+    # A bare SMTPException: the server offers no login method we know.
+    return (isinstance(exc, OSError)
+            and type(exc) is not smtplib.SMTPException
+            and not isinstance(exc, (_ReplyLostError,
+                                     smtplib.SMTPNotSupportedError,
+                                     ssl.SSLCertVerificationError)))
 
 
 async def send_mail(settings: MailSettings, to: str, subject: str,
@@ -187,22 +235,35 @@ async def send_mail(settings: MailSettings, to: str, subject: str,
         body: Plain-text body.
 
     Raises:
-        MailError: Every attempt failed, or ``MAIL_DEADLINE_SECONDS`` passed.
+        MailError: Every attempt failed, the server's reply was lost, or
+            ``MAIL_DEADLINE_SECONDS`` passed; after the last two the mail may
+            still arrive (``maybe_sent``).
     """
     message = _compose(settings, to, subject, body)
+    server = f"{settings.host}:{settings.port} ({settings.security})"
+    loop = asyncio.get_running_loop()
+    deadline = asyncio.timeout(MAIL_DEADLINE_SECONDS)
     try:
-        async with asyncio.timeout(MAIL_DEADLINE_SECONDS):
+        async with deadline:
             for attempt in range(1, MAIL_MAX_RETRIES + 1):
                 try:
-                    await asyncio.to_thread(_deliver, settings, message)
+                    await loop.run_in_executor(_executor, _deliver, settings,
+                                               message)
                     return
                 except (OSError, ValueError) as exc:
                     if attempt == MAIL_MAX_RETRIES or not _is_transient(exc):
                         raise
-                    logger.warning("Mail attempt %d of %d failed: %s: %s",
-                                   attempt, MAIL_MAX_RETRIES,
-                                   type(exc).__name__, exc)
+                    logger.warning(
+                        "Mail attempt %d of %d via %s failed: %s: %s", attempt,
+                        MAIL_MAX_RETRIES, server, type(exc).__name__, exc)
                 await asyncio.sleep(MAIL_RETRY_BASE_DELAY * 2 ** (attempt - 1))
     except (OSError, ValueError) as exc:  # smtplib's errors are OSErrors
-        logger.error("Could not send a mail: %s: %s", type(exc).__name__, exc)
-        raise MailError("Could not send the confirmation email.") from exc
+        reason = (f"gave up after {MAIL_DEADLINE_SECONDS} s"
+                  if deadline.expired() else f"{type(exc).__name__}: {exc}")
+        logger.error("Could not send a mail via %s: %s", server, reason)
+        if deadline.expired() or isinstance(exc, _ReplyLostError):
+            raise MailError(
+                "The mail server did not confirm the email in time. Check "
+                "your inbox before you try again", maybe_sent=True) from exc
+        raise MailError("Could not send the confirmation email. Check the "
+                        "address, or try again later") from exc

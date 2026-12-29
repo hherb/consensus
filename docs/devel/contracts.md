@@ -1,12 +1,14 @@
-# Contracts to keep: authentication, web server, visitor URLs, model list, tool loading, pricing, rotation
+# Contracts to keep: authentication, web server, visitor URLs, model list, URL fetches, tool loading, pricing, rotation
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
 2026-12-25; the speaking rotation on 2026-12-27; the model list on 2026-12-28;
 URL fetches on 2026-12-29) to keep the handover short; the #185 visitor URLs
-section, with its #187 bullet, and the #194 rules of the model list were
-written here. Each rule was found by a characterization net during the #61
-split or in the follow-up issues named; keep them when touching
-`consensus/auth/`, `consensus/server/`, `ConsensusApp._init_*_tools`,
+section, with its #187 bullet, the #194 rules of the model list and the #128
+and #139 rules of authentication were written here. Each rule was found by a
+characterization net during the #61 split or in the follow-up issues named;
+keep them when touching `consensus/auth/`, `consensus/server/`,
+`consensus/http_fetch.py`, `consensus/http_pinning.py`, `doc_add` in
+`consensus/tools_document/`, `ConsensusApp._init_*_tools`,
 `consensus/pricing.py`, `consensus/static/model-list.js`,
 `consensus/http_retry.py`, `consensus/app_discussion_rotation.py` or the
 method-state helpers in `consensus/app_discussion_flow/`.
@@ -47,14 +49,26 @@ before the move. Keep these when touching `consensus/auth/`:
     and carries the token in the fragment, which reaches no server log. Opening
     it changes nothing until the form is sent, so a mail scanner cannot use it
     up.
-  - `load_mail_settings` raises `ConfigurationError` for a setting that cannot
-    work, and the server does not start: falling back to unconfirmed
-    registration would undo what the operator asked for.
+  - `load_mail_settings` raises `ConfigurationError` for a setting that is
+    missing, malformed or contradicts another, and the server does not start:
+    falling back to unconfirmed registration would undo what the operator
+    asked for. It never contacts the SMTP server.
   - `is_mailable` accepts exactly one plain ASCII address; `smtplib` takes its
-    recipients from the `To` header, so a list would mail them all.
+    recipients from the `To` header, so a list would mail them all. It refuses
+    `[` and `"` before parsing: the stdlib parser crashes on some such
+    addresses and reads another recipient from others.
   - `send_mail` retries network faults and 4xx replies within
-    `MAIL_DEADLINE_SECONDS`, in worker threads bounded by `MAIL_CONCURRENCY`;
-    the user sees a `MailError`, the log the server's reply.
+    `MAIL_DEADLINE_SECONDS`; the user sees a `MailError`, the log the server's
+    reply. It sends on its own pool of `MAIL_CONCURRENCY` threads, and the wait
+    for one counts towards the deadline.
+  - **A mail that may have arrived is not sent again, and keeps its row**
+    (`MailError.maybe_sent`: the reply was lost, or the deadline passed, which
+    does not stop the thread). Dropping the row would mail dead links and,
+    with a slow server, switch the per-address limit off. For the same reason
+    nothing after the server's acceptance (the reply to QUIT) is a failure.
+  - `/auth/register` is outside the `/api/` limiter, so with mail on it has
+    its own: `MAIL_RATE_LIMIT_MAX` per `MAIL_RATE_LIMIT_WINDOW` and peer IP.
+    Behind a reverse proxy all visitors share that IP and so the count.
 - **An OAuth reply without an email *or* provider user id is refused** —
   an empty id would match another empty-id account via the legacy columns.
   Ids go through `oauth._provider_id`, so a JSON `null` id stays empty
@@ -89,16 +103,16 @@ before the move. Keep these when touching `consensus/auth/`:
   dormant account's old cheaper hash is still distinguishable. Registration
   reveals a taken email only when no mail is configured (#139).
 - **Login and registration hash off the event loop** (#141):
-  `routes_auth._hash_off_loop` runs `AuthManager.login` / `register` via
-  `asyncio.to_thread`, at most `PASSWORD_HASH_CONCURRENCY` at once
-  (`ServerContext.password_slots`), so a burst cannot take the default
-  executor that DNS lookups share. Because the rate-limit check and the
-  result are now split by an await, **the handler counts an attempt before
-  hashing** and removes it on success. `AuthDatabase` reads go through
-  `_query_one` under the write lock, so a worker-thread read never lands
-  inside `link_oauth`'s transaction on the shared connection. Login issues
-  its token with `create_token(password_hash=...)`, one statement that
-  requires the verified hash and `is_active`, so an OAuth lock-out or a
+  `routes_auth._hash_off_loop` runs `AuthManager.login` / `register` /
+  `confirm_registration` via `asyncio.to_thread`, at most
+  `PASSWORD_HASH_CONCURRENCY` at once (`ServerContext.password_slots`), so a
+  burst cannot take the default executor that DNS lookups share. Because the
+  rate-limit check and the result are now split by an await, **the handler
+  counts an attempt before hashing** and removes it on success. `AuthDatabase`
+  reads go through `_query_one` under the write lock, so a worker-thread read
+  never lands inside `link_oauth`'s transaction on the shared connection.
+  Login issues its token with `create_token(password_hash=...)`, one statement
+  that requires the verified hash and `is_active`, so an OAuth lock-out or a
   disable during the verify leaves no session; the rehash runs after it.
 - **An OAuth exchange has a deadline** (#130): `oauth_callback` wraps
   `exchange_oauth_code` in `asyncio.timeout(SIGN_IN_DEADLINE_SECONDS)` (45 s,

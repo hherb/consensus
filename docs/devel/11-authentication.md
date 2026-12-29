@@ -101,14 +101,14 @@ Lookups check that table first and fall back to the `users` columns.
 
 ### `AuthManager`
 
-High-level API used by `server/` (`routes_auth.py`). `login` and
-`register` are synchronous and CPU-bound (PBKDF2), so the route handlers run
-them through `routes_auth._hash_off_loop`: `asyncio.to_thread`, at most
-`PASSWORD_HASH_CONCURRENCY` (4) at once via `ServerContext.password_slots`,
-so a burst of sign-ins never blocks the event loop or takes the default
-executor that DNS lookups share (#141). `AuthDatabase` reads go through
-`_query_one` under the write lock, so a worker-thread read never lands
-inside another write's transaction. Methods:
+High-level API used by `server/` (`routes_auth.py`). `login`, `register` and
+`confirm_registration` are synchronous and CPU-bound (PBKDF2), so the route
+handlers run them through `routes_auth._hash_off_loop`: `asyncio.to_thread`,
+at most `PASSWORD_HASH_CONCURRENCY` (4) at once via
+`ServerContext.password_slots`, so a burst of sign-ins never blocks the event
+loop or takes the default executor that DNS lookups share (#141).
+`AuthDatabase` reads go through `_query_one` under the write lock, so a
+worker-thread read never lands inside another write's transaction. Methods:
 
 | Method | Purpose |
 |--------|---------|
@@ -230,14 +230,16 @@ Two global variables track auth state:
 
 ### Auth UI
 
-- **`#auth-phase`** — login/register forms with toggle between them
+- **`#auth-phase`** — login/register forms with toggle between them, and the
+  form a confirmation link opens
 - **`#user-bar`** — top bar showing authenticated user name + sign out button
 - **OAuth buttons** — rendered dynamically from `/auth/status` response
 - **401 handling** — `WebAPI._post()` intercepts 401 responses and redirects
   to the login screen
 
-Event listeners are attached once via a `_authListenersAttached` guard to
-prevent stacking on repeated `showAuthPhase()` / `showAppPhase()` calls.
+`attachAuthListeners()` attaches every listener once, whichever of
+`showAuthPhase()` / `showAppPhase()` runs first, so the forms also work after
+a sign-out.
 
 ---
 
@@ -246,7 +248,7 @@ prevent stacking on repeated `showAuthPhase()` / `showAppPhase()` calls.
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `CONSENSUS_BASE_URL` | For OAuth and mail | Public base URL (e.g. `https://yourdomain.com`). Used for OAuth redirect URIs and the links in mails |
-| `CONSENSUS_SMTP_HOST` | No | SMTP server. Setting it turns email confirmation on; a mail setting that cannot work then stops the start |
+| `CONSENSUS_SMTP_HOST` | No | SMTP server. Setting it turns email confirmation on; a missing or malformed mail setting then stops the start |
 | `CONSENSUS_SMTP_FROM` | With mail | Plain address mail is sent from |
 | `CONSENSUS_SMTP_SECURITY` | No | `starttls` (default), `ssl` or `none` |
 | `CONSENSUS_SMTP_PORT` | No | Default 587, 465 or 25, by security |
@@ -280,6 +282,8 @@ OAuth providers only appear in the UI when both client ID and secret are set.
 - CSRF: a POST to `/api/` or `/auth/` must be `application/json` or carry
   the `X-Consensus-Request` header
 - Brute-force: 5 attempts per email per 5 minutes
+- Confirmation mails: `CONFIRMATION_MAX_PER_ADDRESS` (3) per address and
+  `MAIL_RATE_LIMIT_MAX` (30) per peer IP, each per hour
 - OAuth state: cryptographically random, 10-minute expiry, single-use
 - OAuth redirect: derived from `CONSENSUS_BASE_URL` (not request headers)
 - OAuth exchange: bounded by `SIGN_IN_DEADLINE_SECONDS`; nothing is written

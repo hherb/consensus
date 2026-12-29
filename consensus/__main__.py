@@ -1,9 +1,13 @@
 """Entry point for the consensus application."""
 
 import argparse
+import logging
 import sys
 
 from .config import load_env, setup_logging
+from .models import ConfigurationError
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
@@ -39,9 +43,13 @@ def main() -> None:
             print("Web mode requires aiohttp. Install with: uv pip install consensus-app")
             sys.exit(1)
         import asyncio
-        asyncio.run(launch_web(
-            host=args.host, port=args.port, multi_user=args.multi_user,
-        ))
+        try:
+            asyncio.run(launch_web(
+                host=args.host, port=args.port, multi_user=args.multi_user,
+            ))
+        except ConfigurationError as exc:
+            logger.error("Not started: %s", exc)
+            sys.exit(f"Not started: {exc}")
     else:
         try:
             from .desktop import launch_desktop

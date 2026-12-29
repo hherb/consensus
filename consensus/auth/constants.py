@@ -42,12 +42,17 @@ MAIL_TIMEOUT = 10  # seconds per SMTP operation
 MAIL_MAX_RETRIES = FETCH_MAX_RETRIES
 #: Seconds before the first retry; doubled for each later one.
 MAIL_RETRY_BASE_DELAY = FETCH_BASE_DELAY
-#: Seconds one mail may take, retries included; under a proxy's 60 s too.
+#: Seconds one mail may take, retries and the wait for a worker thread
+#: included; under a proxy's 60 s too.
 MAIL_DEADLINE_SECONDS = SIGN_IN_DEADLINE_SECONDS
+#: Worker threads that send mail. They are the mailer's own: a slow SMTP
+#: server must not hold the default executor, which also serves DNS lookups.
+MAIL_CONCURRENCY = 4
 #: How long a mailed confirmation link works.
 CONFIRMATION_TTL_HOURS = 24
-#: Confirmation mails one address may get per window, whoever asks, so that
-#: registration cannot be used to flood someone's inbox.
+#: Confirmation mails one address may get per window, whoever asks. Aliases
+#: of one inbox (``a+1@``, ``a+2@``) count apart; the server's per-client
+#: limit (``MAIL_RATE_LIMIT_MAX``) bounds those.
 CONFIRMATION_MAX_PER_ADDRESS = 3
 CONFIRMATION_WINDOW = 3600  # 1 hour
 

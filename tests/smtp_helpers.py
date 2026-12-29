@@ -43,14 +43,20 @@ class _Session(socketserver.StreamRequestHandler):
                 message = email.message_from_bytes(
                     b"".join(lines), policy=email.policy.default)
                 self.server.mails.append((recipients, message))
+                if self.server.drop_after_data:
+                    return
             if verb == "QUIT":
-                self._reply("221 bye")
+                self._reply(self.server.quit_reply)
                 return
             self._reply("250 ok")
 
 
 class StubSMTPServer(socketserver.ThreadingTCPServer):
-    """Records every mail; ``refusals`` answers the next RCPT commands."""
+    """Records every mail.
+
+    ``refusals`` answers the next RCPT commands, ``quit_reply`` every QUIT;
+    with ``drop_after_data`` a mail is taken but never acknowledged.
+    """
 
     allow_reuse_address = True
     daemon_threads = True
@@ -59,6 +65,8 @@ class StubSMTPServer(socketserver.ThreadingTCPServer):
         super().__init__(("127.0.0.1", 0), _Session)
         self.connections = 0
         self.refusals: list[str] = []
+        self.quit_reply = "221 bye"
+        self.drop_after_data = False
         self.mails: list[tuple[list[str], EmailMessage]] = []
 
     @property
