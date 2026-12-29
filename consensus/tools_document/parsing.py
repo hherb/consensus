@@ -14,7 +14,7 @@ from ..http_fetch import (
     require_public_host,
 )
 from .constants import (
-    FIDELITY_DEGRADED, FIDELITY_FULL, MAX_DOCUMENT_BYTES,
+    FIDELITY_DEGRADED, FIDELITY_FULL, LOSSY_DECODE_NOTE, MAX_DOCUMENT_BYTES,
     MAX_REPLACEMENT_CHAR_RATIO, URL_FETCH_BASE_DELAY, URL_FETCH_MAX_RETRIES,
     URL_FETCH_TIMEOUT,
 )
@@ -102,7 +102,7 @@ def _parse_text(
         mime_type: Used only for the error message.
 
     Returns:
-        A full-fidelity ``ParsedDocument``.
+        The text, degraded if it is not valid UTF-8 (issue #193).
 
     Raises:
         DocumentParseError: If the bytes contain a NUL byte (a strong binary
@@ -111,10 +111,19 @@ def _parse_text(
             an unrecognised binary format produces under
             ``errors="replace"`` (issue #78 defect 7).
     """
-    return ParsedDocument(markdown=_decode_text(content, filename, mime_type))
+    return _parsed(*_decode_text(content, filename, mime_type))
 
 
-def _decode_text(content: bytes, filename: str, mime_type: str) -> str:
+def _parsed(markdown: str, notes: tuple[str, ...]) -> ParsedDocument:
+    """Return *markdown* as a parse that is degraded if there are *notes*."""
+    return ParsedDocument(
+        markdown=markdown, notes=notes,
+        fidelity=FIDELITY_DEGRADED if notes else FIDELITY_FULL)
+
+
+def _decode_text(
+    content: bytes, filename: str, mime_type: str,
+) -> tuple[str, tuple[str, ...]]:
     """Decode bytes as UTF-8, rejecting what is really binary.
 
     Shared by the plain-text and HTML parsers: an unrecognised binary blob
@@ -127,7 +136,9 @@ def _decode_text(content: bytes, filename: str, mime_type: str) -> str:
         mime_type: Used only for the error message.
 
     Returns:
-        The decoded text.
+        The decoded text, and a note if characters were lost because the
+        bytes are not valid UTF-8 (issue #193). U+FFFD that was already in
+        the document gets no note.
 
     Raises:
         DocumentParseError: If the bytes contain a NUL byte (a strong binary
@@ -148,7 +159,13 @@ def _decode_text(content: bytes, filename: str, mime_type: str) -> str:
                 f"({ratio:.0%} unreadable characters) — it looks binary",
                 hint="only PDF, HTML, plain text and markdown can be ingested",
             )
-    return text
+    try:
+        content.decode("utf-8")
+    except UnicodeDecodeError as e:
+        logger.warning("%s is not valid UTF-8, characters were lost: %s",
+                       filename, e)
+        return text, (LOSSY_DECODE_NOTE,)
+    return text, ()
 
 
 def _pages_via_pdfplumber(content: bytes) -> list[str]:
@@ -276,19 +293,21 @@ def _parse_pdf(content: bytes) -> ParsedDocument:
 def _parse_html(content: bytes) -> ParsedDocument:
     """Extract readable text from HTML, marking regex fallbacks degraded.
 
+    A page that is not valid UTF-8 is degraded too (issue #193).
+
     Raises:
         DocumentParseError: If the bytes are really binary, or if neither
             trafilatura nor the regex fallback can find any readable text —
             the page is effectively empty.
     """
-    html_text = _decode_text(content, "the HTML document", "text/html")
+    html_text, notes = _decode_text(content, "the HTML document", "text/html")
     try:
         import trafilatura
         text = trafilatura.extract(
             html_text, include_comments=False, include_tables=True,
         )
         if text:
-            return ParsedDocument(markdown=text)
+            return _parsed(text, notes)
         logger.warning(
             "trafilatura extracted nothing — using the regex fallback; "
             "the page may be paywalled, consent-walled or JS-rendered",
@@ -304,15 +323,11 @@ def _parse_html(content: bytes) -> ParsedDocument:
             "No readable text could be extracted from this HTML",
             hint="the page may require JavaScript or be behind a paywall",
         )
-    return ParsedDocument(
-        markdown=stripped,
-        fidelity=FIDELITY_DEGRADED,
-        notes=(
-            "Readability extraction failed; this text was produced by "
-            "stripping HTML tags and may contain navigation, cookie "
-            "banners or script content.",
-        ),
-    )
+    return _parsed(stripped, notes + (
+        "Readability extraction failed; this text was produced by "
+        "stripping HTML tags and may contain navigation, cookie "
+        "banners or script content.",
+    ))
 
 
 def _filename_for(url: str, mime_type: str) -> str:
