@@ -97,8 +97,9 @@ class DocumentsMixin:
             sections_json: JSON-encoded list of extracted section headers.
             summary_status: Why ``summary`` holds what it holds — ``'ok'``,
                 ``'failed'`` or ``'pending'`` (issue #78 defect 1).
-            fidelity: ``'full'`` or ``'degraded'`` — whether a fallback
-                extractor produced ``markdown`` (issue #81).
+            fidelity: ``'full'`` or ``'degraded'`` — whether ``markdown``
+                came from a fallback extractor (issue #81) or lost
+                characters in decoding (issue #193).
             parse_notes: Why a degraded extraction is degraded.
 
         Returns:

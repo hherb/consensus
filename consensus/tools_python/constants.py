@@ -27,6 +27,39 @@ SEATBELT_PRIVATE_ROOTS: tuple[str, ...] = (
     "/Users", "/Volumes", "/private/tmp", "/private/var/tmp", "/private/var/folders",
     "/opt/homebrew/var", "/usr/local/var",
 )
+# The same for Linux: no path that is or holds one of these is shown to a
+# worker under bubblewrap, nor one that is or holds $HOME (issue #191).
+BWRAP_PRIVATE_ROOTS: tuple[str, ...] = (
+    "/home", "/root", "/tmp", "/var/tmp", "/mnt", "/media", "/run", "/srv",
+)
+# What a worker under bubblewrap sees of the system, read-only, besides its
+# interpreter's own directories: programs and libraries (all of /usr), the
+# loader's and alternatives' lookup files, time zone, fonts, and the CPU topology numerical libraries
+# read. Those that do not exist are skipped.
+BWRAP_SYSTEM_PATHS: tuple[str, ...] = (
+    "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32",
+    "/nix/store", "/gnu/store",
+    "/etc/ld.so.cache", "/etc/alternatives", "/etc/localtime", "/etc/fonts",
+    "/sys/devices/system/cpu",
+)
+# The operating-system sandbox a run is in.
+SANDBOX_SEATBELT = "seatbelt"
+SANDBOX_BWRAP = "bubblewrap"
+SANDBOX_NONE = "none"
+BWRAP_PROBE_TIMEOUT: float = 20.0  # an empty run, until one succeeds
+MAX_LINKS_FOLLOWED: int = 40  # in one path; Linux gives up there too (ELOOP)
+# bwrap reports a worker killed by signal N as exit code 128 + N.
+BWRAP_SIGNAL_EXIT_BASE: int = 128
+BWRAP_ERROR_PREFIX = "bwrap: "  # starts what bwrap itself writes to stderr
+# Shown with the result of a run that no operating-system sandbox held.
+NO_OS_SANDBOX_NOTE = (
+    "Note: code runs on this host without an operating-system sandbox; only "
+    "the in-process restrictions apply."
+)
+NO_BWRAP_NOTE = (
+    NO_OS_SANDBOX_NOTE + " On Linux the app uses bubblewrap (bwrap); if it is "
+    "installed, the application log says why it could not start."
+)
 # The environment variables the sandbox worker inherits. The app's environment
 # holds provider API keys, and nothing else of it reaches the worker (issue
 # #189). Names are compared upper-cased, as Windows does. Add a variable a

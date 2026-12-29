@@ -102,7 +102,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 
 ### Document RAG (Optional)
 - **Reference document ingestion** — add documents to a discussion by upload or URL (AI participants can also add inline text); supports PDF (via pdfplumber), HTML (via trafilatura), and UTF-8 plain text/Markdown
-- **Honest extraction** — scanned/image-only PDFs and non-UTF-8 text are rejected with a hint (e.g. run OCR first); a page that falls back to tag-stripping is marked as a *degraded extraction*, and that warning is shown in the Documents panel and returned by every document tool that reads it. A summary that could not be generated is shown as failed, never stored as the summary
+- **Honest extraction** — scanned/image-only PDFs and binary files are rejected with a hint (e.g. run OCR first); a page that falls back to tag-stripping, or text that is not valid UTF-8 and so lost characters, is marked as a *degraded extraction*, and that warning is shown in the Documents panel and returned by every document tool that reads it. A summary that could not be generated is shown as failed, never stored as the summary
 - **Automatic chunking & embedding** — documents are split into overlapping chunks with paragraph-aware boundaries, then embedded in the background for semantic search
 - **RAG-powered Q&A** — `doc_ask` retrieves the top-k most relevant chunks via cosine similarity (below a relevance floor nothing is used, and it says so) and calls an LLM to answer with passage citations
 - **Structured navigation** — `doc_get_sections`, `doc_get_chapter`, `doc_get_text` let participants browse documents by section headers or character ranges
@@ -179,7 +179,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 
 ### Sandboxed Python Code Execution
 - **`execute_python` tool** — AI participants can write and run Python code during discussions for calculations, data analysis, and ML experiments
-- **Multi-layered sandbox** — AST pre-analysis, subprocess isolation, restricted builtins, whitelisted imports, sandboxed file I/O, and on macOS a `sandbox-exec` (Seatbelt) profile that denies network access, confines writes to the run's own directory and blocks reads of user data (home folders, other temp files, external drives, Homebrew service data)
+- **Multi-layered sandbox** — AST pre-analysis, subprocess isolation, restricted builtins, whitelisted imports, sandboxed file I/O, and an operating-system sandbox that denies network access, confines writes to the run's own directory and blocks reads of user data: `sandbox-exec` (Seatbelt) on macOS, `bubblewrap` on Linux when it is installed and allowed to run; elsewhere each result says that no such sandbox applied
 - **Dynamic resource limits** — allocates 70% of available free RAM and 70% of CPU cores, scaling automatically with the host machine
 - **Scientific/ML libraries** — numpy, scipy, pandas, torch, hypercomplex, matplotlib, sympy, and many more are allowed if installed
 - **REPL-like output** — captures stdout, stderr, and the last expression value (like a Jupyter cell)

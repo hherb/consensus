@@ -62,6 +62,14 @@ FIDELITY_DEGRADED = ParseFidelity.DEGRADED.value
 # really binary that was decoded with errors="replace" (issue #78 defect 7).
 MAX_REPLACEMENT_CHAR_RATIO = 0.1
 
+# Parse note for text that is not valid UTF-8 (issue #193); migration 020
+# writes the same words on older rows.
+LOSSY_DECODE_NOTE = (
+    "The text holds replacement characters (U+FFFD), so some characters may "
+    "have been lost when this document was stored. If passages look garbled, "
+    "re-add the file saved as UTF-8."
+)
+
 # URL fetching retry policy (golden rule 5)
 URL_FETCH_MAX_RETRIES = 3
 URL_FETCH_BASE_DELAY = 1.0  # seconds, doubled per attempt

@@ -27,8 +27,8 @@ async def visitor_urls_middleware(request: web.Request,
                                   handler: RequestHandler) -> web.StreamResponse:
     """Hold a ``--multi-user`` visitor's URLs to public hosts (#185).
 
-    The AI and MCP HTTP clients built while this request is served read the
-    flag; see ``consensus/visitor_urls.py``.
+    The AI, MCP HTTP and embedding clients built while this request is served
+    read the flag; see ``consensus/visitor_urls.py``.
     """
     public_hosts_only.set(request.app[CTX_KEY].session_mgr is not None)
     return await handler(request)

@@ -17,13 +17,14 @@ import pytest
 
 from consensus.tools_python import create_python_provider
 from consensus.tools_python.constants import PYTHON_MAX_OUTPUT
-from consensus.tools_python.execution import hidden_path_entries
+from consensus.tools_python.read_paths import hidden_path_entries
 from consensus.tools_python.result import blocked_import
 
 from .test_tools_python_failures import CTX, FakeProc, FakeSpawner
 from .test_tools_python_seatbelt import needs_seatbelt
 
 EXECUTION = "consensus.tools_python.execution"
+READ_PATHS = "consensus.tools_python.read_paths"
 
 
 def _traceback(last_line: str) -> str:
@@ -82,8 +83,8 @@ def test_a_check_that_fails_is_logged_and_reports_nothing(caplog):
 
 
 def test_hidden_entries_are_those_the_worker_searches_but_may_not_read(monkeypatch):
-    monkeypatch.setattr(f"{EXECUTION}.SEATBELT_PRIVATE_ROOTS", ("/priv169",))
-    monkeypatch.setattr(f"{EXECUTION}.worker_read_paths", lambda: ["/priv169/venv"])
+    monkeypatch.setattr(f"{READ_PATHS}.SEATBELT_PRIVATE_ROOTS", ("/priv169",))
+    monkeypatch.setattr(f"{READ_PATHS}.worker_read_paths", lambda: ["/priv169/venv"])
     monkeypatch.setattr(sys, "path", [
         "/priv169/first",            # sys.path[0]: not on the worker's path
         "/priv169/venv/site",        # re-allowed

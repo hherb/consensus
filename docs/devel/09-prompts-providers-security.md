@@ -184,16 +184,26 @@ maintain these invariants:
   `consensus/multi_user_policy.py`.
 
 - **A visitor's URL reaches public hosts only** (#185). In `--multi-user` a
-  visitor chooses a provider's `base_url` and an HTTP MCP server's URL. An
-  `AIClient` or `MCPHTTPToolProvider` built while such a request is served
+  visitor chooses a provider's `base_url`, an HTTP MCP server's URL and the
+  embedding endpoint. An `AIClient`, `MCPHTTPToolProvider` or
+  `EmbeddingClient` built while such a request is served
   (`visitor_urls.public_hosts_only`, set for every route by
   `visitor_urls_middleware` and read once, when the client is built) runs
   `visitor_urls.public_host_guard` before every request and connects only to
   the addresses it checked, as guarded fetches do. A refused host is a
   `ConfigurationError` with our own wording; a host that does not resolve is
-  an `httpx.ConnectError`, retried like any connection failure. Local modes
-  are not guarded: a provider on `localhost` is normal there. Still open: the
-  embedding endpoint a visitor can set in the memory config (#186).
+  an `httpx.ConnectError`, retried like any connection failure
+  (`EmbeddingClient` raises a `MemoryUnavailableError` for both, without a
+  retry). Local modes are not guarded: a provider on `localhost` is normal
+  there. The seeded embedding endpoint, the operator's Ollama on
+  `localhost`, is exempt; another one that is not public is also refused when
+  it is saved (#186).
+
+- **An API key that no HTTP header can carry is refused** (#195).
+  `header_values.require_sendable()` raises a `ConfigurationError` that does
+  not quote the value; httpx's own error holds the whole header, and a failed
+  call is logged. `AIClient`, the Brave search and `MCPHTTPToolProvider` (its
+  configured headers) call it before they send anything.
 
 - **BYOK keys are never persisted server-side.** In multi-user mode, API keys
   sent via `X-API-Keys` headers are used for the duration of the request and
@@ -274,7 +284,7 @@ maintain these invariants:
   (`TOOL_EXECUTION_TIMEOUT`; interactive and self-timed tools enforce their
   own) and a maximum of 5 iterations per turn. Tool results are treated as
   untrusted content. `execute_python` runs in a restricted subprocess, under
-  a macOS Seatbelt profile where available (see
+  a macOS Seatbelt profile or, on Linux, bubblewrap where available (see
   [Tool Use → Sandboxed Python Code Execution](08-tool-use.md#sandboxed-python-code-execution)).
 
 ### Authentication security (multi-user mode)

@@ -31,6 +31,8 @@ Click **"Test Connection"** to verify the embedding service is working. On succe
 
 The embedding client speaks **Ollama's embeddings API** (`POST <endpoint>/api/embeddings`), so the endpoint must be an Ollama server or another service that implements that API. An OpenAI-style `/v1/embeddings` endpoint is not supported.
 
+On a shared (`--multi-user`) server the endpoint must be the default (the server's own Ollama) or be on a public host. An address inside the server's network is refused, and **Test Connection** says so.
+
 ### When the Embedding Service Is Unavailable
 
 Discussions continue without memory; the memory tools return an error the AI participant can read and report. The message names the endpoint (with any credentials in the URL removed) and the kind of failure, but not the raw error text — for example `Cannot connect to embedding service at http://localhost:11434 (ConnectError)` or `Embedding request to http://localhost:11434 failed (HTTPStatusError, HTTP 404)`. Timeouts and server errors are retried with backoff before the tool gives up.

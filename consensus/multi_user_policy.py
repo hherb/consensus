@@ -19,8 +19,9 @@ and SQLite file, but they all share one process, its ``os.environ`` and its
   (``ConsensusApp._load_mcp_config``): its headers and env would be the
   visitor's to read, or to send to a URL of their own.
 
-A provider's base URL is the visitor's to choose, but the server connects to
-public hosts only; ``visitor_urls`` holds that check, since it needs DNS.
+A provider's base URL and the embedding endpoint are the visitor's to choose,
+but the server connects to public hosts only (the seeded endpoint aside);
+``visitor_urls`` holds that check, since it needs DNS.
 
 Everything here is a pure function over plain values, so the policy is
 testable without an app, a database or a network.

@@ -114,6 +114,7 @@ consensus/
   ai_client.py             Async OpenAI-compatible HTTP client (httpx, retry/backoff)
   ai_response.py           Pure response parsing; raises AIResponseFormatError on a
                            malformed provider body
+  dsml.py                  DeepSeek DSML tool calls written as text
   moderator/               Moderator: core, context, turn (tool loop), synthesis
   app.py                   ConsensusApp orchestrator (construction, tool loading,
                            BYOK keys, event emitter, get_state)
@@ -150,8 +151,9 @@ consensus/
                            briefly; used for the provider model list (#190)
   http_pinning.py          Connects a guarded fetch only to the addresses its SSRF
                            guard checked (DNS rebinding)
-  visitor_urls.py          In --multi-user, a visitor's provider or MCP URL reaches
-                           public hosts only
+  visitor_urls.py          In --multi-user, a visitor's provider, MCP or
+                           embedding URL reaches public hosts only
+  header_values.py         Refuses an API key no HTTP header can carry, unquoted
   tools.py                 Pluggable tool framework (ToolProvider, ToolRegistry)
   tools_builtin.py         Built-in web search (Brave + DuckDuckGo) and fetch_webpage
   tools_ask_user.py        ask_user: an AI pauses mid-turn for human input
@@ -163,7 +165,8 @@ consensus/
   tools_memory/            Institutional memory tool provider package (constants,
                            embedding, schemas, handlers, handlers_kg, provider)
   tools_python/            Sandboxed Python execution package (constants, schemas,
-                           environment, execution, result, install, provider)
+                           environment, process, read_paths, bubblewrap,
+                           execution, result, install, provider)
   sandbox_worker.py        Subprocess entry point for sandboxed code (stdlib only)
   frozen.py                PyInstaller helpers (is_frozen, worker_command)
   mcp_client.py            MCPToolProvider — JSON-RPC 2.0 over stdio to MCP servers

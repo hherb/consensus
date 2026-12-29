@@ -80,9 +80,10 @@ class ParseFidelity(str, Enum):
 
     ``FULL`` a real extractor produced the text (or the row predates the
     column, bar the rows migrations 018 and 020 flag: ``'(Empty PDF)'``
-    and text holding U+FFFD), ``DEGRADED`` a fallback did, and
-    ``documents.parse_notes`` says why. Here, beside ``SummaryStatus``, so
-    the ``db`` layer can validate it.
+    and text holding U+FFFD), ``DEGRADED`` a fallback did or the bytes were
+    not valid UTF-8 and lost characters (#193), and ``documents.parse_notes``
+    says why. Here, beside ``SummaryStatus``, so the ``db`` layer can
+    validate it.
     """
     FULL = "full"
     DEGRADED = "degraded"

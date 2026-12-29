@@ -181,3 +181,14 @@ async def test_connect_failure_keeps_the_servers_own_error(monkeypatch):
     provider = MCPHTTPToolProvider(name="test", url="https://mcp.example/mcp")
     assert await provider.connect() is False
     assert "unsupported" in provider.last_error
+
+
+async def test_a_header_that_cannot_be_sent_is_refused_without_quoting_it(caplog):
+    """h11 would quote it, and a failed connect is logged with its traceback."""
+    provider = MCPHTTPToolProvider(
+        name="test", url="http://localhost:9/mcp",
+        headers={"X-Empty": "", "Authorization": "Bearer s3cret\nX"})
+    assert await provider.connect() is False
+    assert "'Authorization'" in provider.last_error
+    assert "cannot be sent" in provider.last_error
+    assert "s3cret" not in caplog.text + provider.last_error

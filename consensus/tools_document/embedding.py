@@ -413,7 +413,8 @@ async def _embed_document_chunks(doc_id: int, db, embed_client) -> None:
             # so the error is carried as the recorded detail.
             detail = str(DocumentIndexError(
                 detail,
-                hint="check the embedding service is running and reachable",
+                hint="check the endpoint in the Memory tab and that the "
+                     "embedding service is running and reachable",
             ))
             logger.warning("Doc %d: %s", doc_id, detail)
             _record_indexing_failure(db, doc_id, detail)

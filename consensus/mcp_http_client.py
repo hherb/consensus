@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional
 import httpx
 
 from consensus.error_text import PublicMessageError, log_pointer, public_error
+from consensus.header_values import require_sendable
 from consensus.tools import ToolContext, ToolDefinition, ToolProvider, ToolResult
 from consensus.visitor_urls import public_hosts_only, visitor_client_kwargs
 
@@ -113,6 +114,8 @@ class MCPHTTPToolProvider(ToolProvider):
         """
         self.last_error = ""
         try:
+            for header, value in self._extra_headers.items():
+                require_sendable(value, f"The MCP server's header {header!r}")
             self._client = httpx.AsyncClient(
                 timeout=self._timeout,
                 **visitor_client_kwargs(self._public_only))

@@ -1,10 +1,14 @@
 """``/api/memory/*`` and ``/api/documents/*``: memory config and documents."""
 
+import asyncio
 import logging
 
+import httpx
 from aiohttp import web
 
 from ..error_text import public_error, tool_load_failure
+from ..models import ConfigurationError
+from ..visitor_urls import public_host_guard, public_hosts_only
 from .context import session_app
 from .request_io import (
     UploadError, int_field, non_string_field, read_json_object, read_upload,
@@ -33,6 +37,25 @@ async def handle_memory_config_get(request: web.Request) -> web.StreamResponse:
             status=500)
 
 
+async def _endpoint_refusal(endpoint: str) -> str:
+    """Return why a visitor may not save this embedding endpoint, or "" (#186).
+
+    ``EmbeddingClient`` checks every request; this tells the visitor at once,
+    as most uses fall back or run in the background. A name that does not
+    resolve for now is let through.
+    """
+    from ..tools_memory.embedding import must_be_public
+    if not endpoint or not must_be_public(endpoint, public_hosts_only.get()):
+        return ""
+    try:
+        await asyncio.to_thread(public_host_guard, endpoint)
+    except ConfigurationError as e:
+        return str(e)
+    except httpx.ConnectError as e:
+        logger.warning("Embedding endpoint saved unchecked: %s", e)
+    return ""
+
+
 async def handle_memory_config_put(request: web.Request) -> web.StreamResponse:
     """Update memory configuration keys."""
     app_inst = await session_app(request)
@@ -54,6 +77,9 @@ async def handle_memory_config_put(request: web.Request) -> web.StreamResponse:
         if not isinstance(value, (str, int, float)) or isinstance(value, bool):
             return web.json_response(
                 {"error": f"{key} must be a string or a number"}, status=400)
+    refusal = await _endpoint_refusal(str(updates.get("embedding_endpoint", "")))
+    if refusal:
+        return web.json_response({"error": refusal}, status=400)
     for key, value in updates.items():
         app_inst.db.set_memory_config(key, str(value))
 

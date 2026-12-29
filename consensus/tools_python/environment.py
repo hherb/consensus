@@ -66,9 +66,10 @@ def worker_environment(env: Mapping[str, str], sandbox_dir: str) -> dict[str, st
     The app's environment holds whatever ``.env`` loaded, provider API keys
     included, and the worker needs none of it. So on every platform only the
     variables an interpreter and the numerical libraries read are passed on;
-    off macOS there is not even an operating-system sandbox to stop the code
-    it runs from sending a key out. The names left out are logged at debug
-    level, for when a library misses a setting.
+    where no operating-system sandbox applies (Windows, Linux without a
+    working bubblewrap) nothing else would stop the code it runs from sending
+    a key out. The names left out are logged at debug level, for when a
+    library misses a setting.
 
     Args:
         env: The application's environment (``os.environ``).

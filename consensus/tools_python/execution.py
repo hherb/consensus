@@ -1,48 +1,48 @@
-"""``execute_python``: AST pre-analysis, the Seatbelt profile, sandboxed worker launch."""
+"""``execute_python``: AST pre-analysis, the Seatbelt profile, sandboxed worker launch.
+
+The Linux counterpart of the Seatbelt profile is in ``bubblewrap``.
+"""
 
 import ast
 import asyncio
 import json
-import locale
 import logging
 import os
 import platform
 import shutil
-import site
-import stat
-import sys
 import tempfile
-from pathlib import Path
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 from ..error_text import public_error
-from ..frozen import is_frozen, worker_command
+from ..frozen import worker_command
 from ..sandbox_worker import shorten_paths
 from ..tools import ToolContext, ToolResult
+from .bubblewrap import (
+    forget_trial, hidden_entries, sandboxed_command, worker_returncode,
+)
 from .constants import (
-    BLOCKED_ATTRS, BLOCKED_BUILTINS, BLOCKED_MODULES, FALLBACK_CPU_LIMIT_SECONDS,
-    MIN_WALL_TIMEOUT_SECONDS, SEATBELT_PRIVATE_ROOTS,
+    BLOCKED_ATTRS, BLOCKED_BUILTINS, BLOCKED_MODULES, BWRAP_ERROR_PREFIX,
+    FALLBACK_CPU_LIMIT_SECONDS,
+    MIN_WALL_TIMEOUT_SECONDS, NO_BWRAP_NOTE, NO_OS_SANDBOX_NOTE,
+    SANDBOX_BWRAP, SANDBOX_NONE, SANDBOX_SEATBELT, SEATBELT_PRIVATE_ROOTS,
     SEATBELT_UNSAFE_PATH_CHARS, WALL_TIMEOUT_MULTIPLIER,
     WORKER_DIAGNOSTIC_MAX_CHARS,
 )
 from .environment import worker_environment
+from .process import kill_if_running
+from .read_paths import hidden_path_entries, worker_read_paths
 from .result import format_result
 
 logger = logging.getLogger(__name__)
 
 
-async def kill_if_running(proc: Optional[asyncio.subprocess.Process]) -> None:
-    """Kill and reap *proc* unless it has already exited (or never started).
-
-    Called from ``finally`` blocks so timeouts *and* task cancellation both
-    leave no child process running.
-
-    Args:
-        proc: The subprocess, or None if launching it failed.
-    """
-    if proc is not None and proc.returncode is None:
-        proc.kill()
-        await proc.wait()
+def _hidden_dirs(sandbox: str) -> Optional[Callable[[], list[str]]]:
+    """Return the function listing the import paths *sandbox* hides, if any."""
+    if sandbox == SANDBOX_SEATBELT:
+        return hidden_path_entries
+    if sandbox == SANDBOX_BWRAP:
+        return hidden_entries
+    return None
 
 
 def _compute_wall_timeout() -> float:
@@ -115,125 +115,6 @@ def _analyze_ast(code: str) -> list[str]:
     return violations
 
 
-def worker_read_paths() -> list[str]:
-    """Return the resolved directories the sandbox worker's interpreter reads.
-
-    The worker runs this interpreter with this ``site`` setup, so it needs
-    the prefixes and every ``sys.path`` entry (``consensus`` is in
-    site-packages or, installed editable, in its finder's ``MAPPING``). The
-    parent's ``sys.path[0]`` (the launch directory or script directory) is
-    left out: the non-frozen worker runs with ``-P``, so it has none. So is
-    the parent's cwd, wherever it sits in ``sys.path``, and any entry that
-    is or contains ``$HOME`` or a ``SEATBELT_PRIVATE_ROOTS`` root (logged),
-    since re-allowing it would undo the deny. A frozen app needs its
-    bundle's ``Contents`` directory; otherwise the worker script's own
-    directory is added. Editable namespace packages and ``.pth`` files
-    written after startup (``install_python_package``) are included too.
-
-    Returns:
-        Sorted, de-duplicated real paths that exist.
-    """
-    paths = {sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix}
-    paths.update(sys.path[1:])
-    # setuptools editable installs map a package to its source dir in a finder.
-    for name, module in list(sys.modules.items()):
-        if name.startswith("__editable__"):
-            paths.update(getattr(module, "MAPPING", {}).values())
-            for dirs in getattr(module, "NAMESPACES", {}).values():
-                paths.update(dirs)
-    # A package installed since startup may have added a .pth (issue #166).
-    for site_dir in site.getsitepackages():
-        paths.update(pth_paths(site_dir))
-    if is_frozen():
-        paths.add(str(Path(sys.executable).resolve().parents[1]))
-    else:
-        # The worker runs by path (frozen.worker_command), so its directory.
-        paths.add(str(Path(__file__).resolve().parents[1]))
-    real = {os.path.realpath(p) for p in paths if p and os.path.exists(p)}
-    real.discard(os.path.realpath(os.getcwd()))
-    covered = [os.path.realpath(Path.home()), *SEATBELT_PRIVATE_ROOTS]
-    broad = {p for p in real if any(_is_same_or_ancestor(p, c) for c in covered)}
-    for path in sorted(broad):
-        logger.warning("Sandbox profile will not re-allow reads under %r: it "
-                       "covers the home directory or a user-data root", path)
-    return sorted(real - broad)
-
-
-def hidden_path_entries() -> list[str]:
-    """Return the ``sys.path`` entries the worker searches but may not read.
-
-    The worker's path is the parent's ``sys.path[1:]`` (see
-    ``worker_read_paths``). The profile hides an entry under a
-    ``SEATBELT_PRIVATE_ROOTS`` root that no re-allowed directory holds: the
-    launch directory when it is on ``PYTHONPATH``, or an entry that is or
-    contains ``$HOME``. A module there fails to import in the worker with a
-    plain ``ModuleNotFoundError`` (``result.blocked_import``, issue #169).
-
-    Returns:
-        The entries, as ``sys.path`` spells them.
-    """
-    readable = worker_read_paths()
-
-    def inside(path: str, roots: Iterable[str]) -> bool:
-        """Return True if *path* is one of *roots* or lies under one."""
-        return any(_is_same_or_ancestor(root, path) for root in roots)
-
-    return [entry for entry in sys.path[1:]
-            if entry and inside(os.path.realpath(entry), SEATBELT_PRIVATE_ROOTS)
-            and not inside(os.path.realpath(entry), readable)]
-
-
-def pth_paths(site_dir: str) -> list[str]:
-    """Return the directories the ``.pth`` files in *site_dir* add.
-
-    Mirrors ``site.addsitedir`` and ``site.addpackage``: names starting with
-    ``.`` and files flagged hidden are skipped, content is decoded as
-    ``utf-8-sig`` with a locale fallback, and blank lines, ``#`` comments and
-    lines starting with ``import`` are skipped; other lines are paths
-    relative to *site_dir*. Existence is checked by the caller.
-
-    Args:
-        site_dir: A site-packages directory.
-
-    Returns:
-        The paths, unresolved; empty if *site_dir* cannot be listed.
-    """
-    try:
-        names = sorted(n for n in os.listdir(site_dir)
-                       if n.endswith(".pth") and not n.startswith("."))
-    except FileNotFoundError:
-        return []
-    except OSError as e:
-        logger.warning("Sandbox profile skips .pth files in %s: %s", site_dir, e)
-        return []
-    paths = []
-    for name in names:
-        full = os.path.join(site_dir, name)
-        try:
-            if getattr(os.lstat(full), "st_flags", 0) & stat.UF_HIDDEN:
-                continue
-            with open(full, "rb") as f:
-                raw = f.read()
-        except OSError as e:
-            logger.warning("Sandbox profile skips unreadable %s: %s; imports from "
-                           "the paths it adds will fail", full, e)
-            continue
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = raw.decode(locale.getencoding(), errors="replace")
-        for line in text.splitlines():
-            line = line.rstrip()
-            if line and not line.startswith(("#", "import ", "import\t")):
-                paths.append(os.path.join(site_dir, line))
-    return paths
-
-
-def _is_same_or_ancestor(path: str, other: str) -> bool:
-    """Return True if *path* is *other* or one of its parent directories."""
-    return other == path or other.startswith(path.rstrip(os.sep) + os.sep)
-
-
 def _seatbelt_subpaths(paths: Iterable[str]) -> str:
     """Render *paths* as Seatbelt ``(subpath ...)`` filters.
 
@@ -292,7 +173,7 @@ def _build_macos_sandbox_cmd(
     sandbox_real = os.path.realpath(sandbox_dir)
     if SEATBELT_UNSAFE_PATH_CHARS.intersection(sandbox_real):
         raise ValueError(f"sandbox profile cannot quote the run directory {sandbox_real!r}")
-    readable =_seatbelt_subpaths(worker_read_paths() + [sandbox_real])
+    readable = _seatbelt_subpaths(worker_read_paths() + [sandbox_real])
     private = _seatbelt_subpaths(SEATBELT_PRIVATE_ROOTS)
     profile = f"""
 (version 1)
@@ -312,6 +193,142 @@ def _build_macos_sandbox_cmd(
 """.strip()
 
     return [sandbox_exec, "-p", profile, python_executable] + worker_module_args
+
+
+async def _run_worker(
+    cmd: list[str], code: str, description: str, sandbox: str,
+    env: dict[str, str], sandbox_dir: str,
+) -> ToolResult:
+    """Run *code* in a worker started by *cmd* and word the outcome.
+
+    Args:
+        cmd: The worker's command line, sandbox wrapper included.
+        code: The code, sent to the worker on stdin.
+        description: What the code does, shown with the result.
+        sandbox: The operating-system sandbox in *cmd*
+            (``SANDBOX_SEATBELT``, ``SANDBOX_BWRAP`` or ``SANDBOX_NONE``).
+        env: The worker's environment.
+        sandbox_dir: The run directory, which becomes the worker's cwd.
+
+    Returns:
+        ToolResult with execution output or error message.
+    """
+    # Wall-clock timeout that scales with the dynamic CPU limit
+    wall_timeout = _compute_wall_timeout()
+    process = None
+    try:
+        # Launch worker subprocess
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+                # The worker calls os.getcwd(), which fails in a directory the
+                # profile cannot read.
+                cwd=sandbox_dir,
+            )
+        except Exception as e:
+            logger.error("Failed to launch sandbox worker: %s", e)
+            return ToolResult(
+                content=public_error(
+                    "Failed to start code execution environment", e),
+                is_error=True,
+            )
+
+        # Send code via stdin and wait for result with timeout
+        try:
+            stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                process.communicate(input=code.encode("utf-8")),
+                timeout=wall_timeout,
+            )
+        except asyncio.TimeoutError:
+            logger.warning("Sandboxed code timed out after %.0fs", wall_timeout)
+            return ToolResult(
+                content=(
+                    f"Code execution timed out after {wall_timeout:.0f} seconds. "
+                    "The code may contain an infinite loop or very long computation."
+                ),
+                is_error=True,
+            )
+
+        returncode = process.returncode
+        if sandbox == SANDBOX_BWRAP:
+            returncode = worker_returncode(returncode)
+
+        # Parse worker output
+        stdout_str = stdout_bytes.decode("utf-8", errors="replace")
+        stderr_str = stderr_bytes.decode("utf-8", errors="replace")
+
+        if returncode != 0 and not stdout_str.strip():
+            # Worker crashed without producing output
+            logger.warning(
+                "Sandbox worker exited with code %s and no output: %s",
+                returncode, stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:],
+            )
+            error_msg = stderr_str.strip() or f"Process exited with code {returncode}"
+            if sandbox == SANDBOX_SEATBELT and "Operation not permitted" in error_msg:
+                # The profile stopped the worker loading its own files; the
+                # traceback holds host paths, so it stays in the log (#163).
+                logger.error("Seatbelt profile blocked the sandbox worker: %s",
+                             stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:])
+                error_msg = (
+                    "The macOS sandbox stopped the code runner from loading "
+                    "its own files. This is a server configuration problem, "
+                    "not an error in your code; the operator should check the "
+                    "server log."
+                )
+            elif sandbox == SANDBOX_BWRAP and error_msg.startswith(BWRAP_ERROR_PREFIX):
+                logger.error("bubblewrap did not start the sandbox worker: %s",
+                             stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:])
+                forget_trial()
+                error_msg = (
+                    "The Linux sandbox (bubblewrap) could not start the code "
+                    "runner. This is a server configuration problem, not an "
+                    "error in your code; the operator should check the server "
+                    "log. The next run tries the sandbox again."
+                )
+            elif "MemoryError" in error_msg:
+                error_msg = "Code execution exceeded the memory limit."
+            elif returncode == -9:
+                # RLIMIT_AS raises MemoryError; a bare SIGKILL is usually the OS
+                # OOM killer, but could be any external kill.
+                error_msg = (
+                    "Code execution was killed by signal 9 (SIGKILL), most "
+                    "likely for running out of memory."
+                )
+            elif returncode == -24 or "SIGXCPU" in error_msg:
+                error_msg = "Code execution exceeded the CPU time limit."
+            return ToolResult(content=f"Execution error: {shorten_paths(error_msg)}",
+                              is_error=True)
+
+        # Parse JSON result from worker
+        try:
+            result_data = json.loads(stdout_str)
+        except json.JSONDecodeError:
+            # Worker produced non-JSON output (crash or unexpected behavior)
+            logger.warning(
+                "Sandbox worker returned non-JSON output (exit code %s): %s\n%s",
+                returncode, stdout_str[:WORKER_DIAGNOSTIC_MAX_CHARS],
+                stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:],
+            )
+            return ToolResult(
+                content=(
+                    "Execution error: unexpected worker output\n"
+                    f"{shorten_paths(stdout_str)[:WORKER_DIAGNOSTIC_MAX_CHARS]}\n"
+                    f"{shorten_paths(stderr_str)[-WORKER_DIAGNOSTIC_MAX_CHARS:]}"
+                ).rstrip(),
+                is_error=True,
+            )
+
+        # Format output
+        return format_result(result_data, description,
+                             hidden_dirs=_hidden_dirs(sandbox))
+
+    finally:
+        # Covers timeout and cancellation alike: never leave the worker running.
+        await kill_if_running(process)
 
 
 async def execute_python_handler(
@@ -345,17 +362,13 @@ async def execute_python_handler(
     # Prepare subprocess command (frozen app bundles a dedicated worker binary)
     python_exe, worker_args = worker_command()
 
-    # Compute wall-clock timeout that scales with the dynamic CPU limit
-    wall_timeout = _compute_wall_timeout()
-
     # The only writable path: the worker gets it as TMPDIR, so its scratch dir
     # and any library cache that falls back to the temp dir land inside it,
-    # and the macOS Seatbelt profile confines writes to it (issue #97).
+    # and the operating-system sandbox confines writes to it (issue #97).
     sandbox_dir = tempfile.mkdtemp(prefix="consensus-sandbox-")
     # Allow-listed, not inherited: the app's environment holds API keys (#189).
     worker_env = worker_environment(os.environ, sandbox_dir)
 
-    process = None
     try:
         # Try macOS sandbox-exec wrapper
         try:
@@ -369,109 +382,21 @@ async def execute_python_handler(
                 is_error=True,
             )
 
-        if sandbox_cmd:
-            cmd = sandbox_cmd
-            logger.debug("Using macOS sandbox-exec for code execution")
-        else:
-            cmd = [python_exe] + worker_args
-            logger.debug("Using subprocess isolation for code execution")
+        sandbox, note = SANDBOX_SEATBELT, ""
+        if not sandbox_cmd:
+            sandbox = SANDBOX_BWRAP
+            sandbox_cmd = await sandboxed_command(
+                [python_exe, *worker_args], sandbox_dir, worker_env)
+        if not sandbox_cmd:
+            sandbox = SANDBOX_NONE
+            sandbox_cmd = [python_exe, *worker_args]
+            note = NO_BWRAP_NOTE if platform.system() == "Linux" else NO_OS_SANDBOX_NOTE
+        logger.debug("Operating-system sandbox for code execution: %s", sandbox)
 
-        # Launch worker subprocess
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=worker_env,
-                # The worker calls os.getcwd(), which fails in a directory the
-                # profile cannot read.
-                cwd=sandbox_dir,
-            )
-        except Exception as e:
-            logger.error("Failed to launch sandbox worker: %s", e)
-            return ToolResult(
-                content=public_error(
-                    "Failed to start code execution environment", e),
-                is_error=True,
-            )
-
-        # Send code via stdin and wait for result with timeout
-        try:
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                process.communicate(input=code.encode("utf-8")),
-                timeout=wall_timeout,
-            )
-        except asyncio.TimeoutError:
-            logger.warning("Sandboxed code timed out after %.0fs", wall_timeout)
-            return ToolResult(
-                content=(
-                    f"Code execution timed out after {wall_timeout:.0f} seconds. "
-                    "The code may contain an infinite loop or very long computation."
-                ),
-                is_error=True,
-            )
-
-        # Parse worker output
-        stdout_str = stdout_bytes.decode("utf-8", errors="replace")
-        stderr_str = stderr_bytes.decode("utf-8", errors="replace")
-
-        if process.returncode != 0 and not stdout_str.strip():
-            # Worker crashed without producing output
-            logger.warning(
-                "Sandbox worker exited with code %s and no output: %s",
-                process.returncode, stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:],
-            )
-            error_msg = stderr_str.strip() or f"Process exited with code {process.returncode}"
-            if sandbox_cmd and "Operation not permitted" in error_msg:
-                # The profile stopped the worker loading its own files; the
-                # traceback holds host paths, so it stays in the log (#163).
-                logger.error("Seatbelt profile blocked the sandbox worker: %s",
-                             stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:])
-                error_msg = (
-                    "The macOS sandbox stopped the code runner from loading "
-                    "its own files. This is a server configuration problem, "
-                    "not an error in your code; the operator should check the "
-                    "server log."
-                )
-            elif "MemoryError" in error_msg:
-                error_msg = "Code execution exceeded the memory limit."
-            elif process.returncode == -9:
-                # RLIMIT_AS raises MemoryError; a bare SIGKILL is usually the OS
-                # OOM killer, but could be any external kill.
-                error_msg = (
-                    "Code execution was killed by signal 9 (SIGKILL), most "
-                    "likely for running out of memory."
-                )
-            elif process.returncode == -24 or "SIGXCPU" in error_msg:
-                error_msg = "Code execution exceeded the CPU time limit."
-            return ToolResult(content=f"Execution error: {shorten_paths(error_msg)}",
-                              is_error=True)
-
-        # Parse JSON result from worker
-        try:
-            result_data = json.loads(stdout_str)
-        except json.JSONDecodeError:
-            # Worker produced non-JSON output (crash or unexpected behavior)
-            logger.warning(
-                "Sandbox worker returned non-JSON output (exit code %s): %s\n%s",
-                process.returncode, stdout_str[:WORKER_DIAGNOSTIC_MAX_CHARS],
-                stderr_str[-WORKER_DIAGNOSTIC_MAX_CHARS:],
-            )
-            return ToolResult(
-                content=(
-                    "Execution error: unexpected worker output\n"
-                    f"{shorten_paths(stdout_str)[:WORKER_DIAGNOSTIC_MAX_CHARS]}\n"
-                    f"{shorten_paths(stderr_str)[-WORKER_DIAGNOSTIC_MAX_CHARS:]}"
-                ).rstrip(),
-                is_error=True,
-            )
-
-        # Format output
-        return format_result(result_data, description,
-                             hidden_dirs=hidden_path_entries if sandbox_cmd else None)
-
+        result = await _run_worker(
+            sandbox_cmd, code, description, sandbox, worker_env, sandbox_dir)
+        if note:
+            result.content += f"\n\n{note}"
+        return result
     finally:
-        # Covers timeout and cancellation alike: never leave the worker running.
-        await kill_if_running(process)
         shutil.rmtree(sandbox_dir, ignore_errors=True)

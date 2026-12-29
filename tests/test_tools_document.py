@@ -15,6 +15,7 @@ import pytest
 
 from consensus import http_fetch
 from consensus.tools_document import chunking, constants, embedding, parsing
+from consensus.tools_document.constants import LOSSY_DECODE_NOTE
 from consensus.tools_document.errors import DocumentParseError
 
 from .document_helpers import (
@@ -44,6 +45,35 @@ class TestParseDocument:
         content = b"ok " + b"good text " * 20 + b"\xff\xfe"
         out = parsing.parse_document(content, "notes.txt", "text/plain")
         assert out.markdown.startswith("ok ")
+        assert out.fidelity == "degraded"
+
+    @pytest.mark.parametrize("filename, mime", [
+        ("latin1.txt", "text/plain"), ("latin1.html", "text/html")])
+    def test_text_that_is_not_utf8_is_flagged_as_degraded(self, filename, mime):
+        """The characters it lost must not read as a faithful parse (#193)."""
+        text = "caf\u00e9 au lait, " * 5
+        body = f"<html><body><p>{text}</p></body></html>"
+        out = parsing.parse_document(body.encode("latin-1"), filename, mime)
+        assert out.fidelity == "degraded"
+        assert out.notes == (LOSSY_DECODE_NOTE,)
+
+    @pytest.mark.parametrize("filename, mime", [
+        ("a.txt", "text/plain"), ("a.html", "text/html")])
+    def test_a_replacement_character_in_valid_utf8_is_not_flagged(
+            self, filename, mime):
+        """U+FFFD the author wrote is a faithful parse, unlike one we put in."""
+        text = "The \ufffd character marks lost text. " * 5
+        body = f"<html><body><p>{text}</p></body></html>"
+        out = parsing.parse_document(body.encode(), filename, mime)
+        assert (out.fidelity, out.notes) == ("full", ())
+
+    def test_a_lossy_html_decode_adds_to_the_fallback_note(self, monkeypatch):
+        """Both reasons are kept when the tag stripper also had to step in."""
+        monkeypatch.setitem(sys.modules, "trafilatura", None)
+        html = ("<p>" + "caf\u00e9 au lait, " * 5 + "</p>").encode("latin-1")
+        out = parsing.parse_document(html, "x.html", "text/html")
+        assert len(out.notes) == 2
+        assert LOSSY_DECODE_NOTE in out.notes
 
     def test_html_by_mime_type(self):
         html = b"<html><body><p>Readable paragraph with enough text.</p></body></html>"

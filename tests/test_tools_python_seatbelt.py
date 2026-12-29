@@ -23,9 +23,8 @@ import pytest
 from consensus.frozen import worker_command
 from consensus.tools_python import create_python_provider
 from consensus.tools_python.constants import SEATBELT_PRIVATE_ROOTS
-from consensus.tools_python.execution import (
-    _build_macos_sandbox_cmd, _is_same_or_ancestor, pth_paths,
-)
+from consensus.tools_python.execution import _build_macos_sandbox_cmd
+from consensus.tools_python.read_paths import _is_same_or_ancestor, pth_paths
 
 from .test_tools_python_failures import CTX, FakeProc, FakeSpawner
 
@@ -120,7 +119,7 @@ async def test_real_worker_runs_under_seatbelt():
 
 def test_read_paths_cover_the_interpreter_and_package_not_the_launch_dir(tmp_path, monkeypatch):
     import consensus
-    from consensus.tools_python.execution import worker_read_paths
+    from consensus.tools_python.read_paths import worker_read_paths
 
     def readable(path: str) -> bool:
         return any(os.path.realpath(path).startswith(p + os.sep) for p in paths)
@@ -146,7 +145,7 @@ def test_read_paths_cover_the_interpreter_and_package_not_the_launch_dir(tmp_pat
 def test_read_paths_include_editable_and_frozen_roots(tmp_path, monkeypatch):
     import types
 
-    from consensus.tools_python import execution
+    from consensus.tools_python import read_paths
 
     source = tmp_path / "src" / "pkg"
     source.mkdir(parents=True)
@@ -155,9 +154,9 @@ def test_read_paths_include_editable_and_frozen_roots(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, finder.__name__, finder)
     contents = tmp_path / "Consensus.app" / "Contents"
     (contents / "MacOS").mkdir(parents=True)
-    monkeypatch.setattr(execution, "is_frozen", lambda: True)
+    monkeypatch.setattr(read_paths, "is_frozen", lambda: True)
     monkeypatch.setattr(sys, "executable", str(contents / "MacOS" / "Consensus"))
-    paths = execution.worker_read_paths()
+    paths = read_paths.worker_read_paths()
     assert os.path.realpath(source) in paths
     assert os.path.realpath(contents) in paths
 
@@ -230,7 +229,7 @@ def test_seatbelt_denies_reads_outside_the_interpreter(sandbox_dir, base):
 
 def test_read_paths_drop_the_launch_dir_and_broad_entries(tmp_path, monkeypatch):
     """A path inserted before the launch dir, or one covering home, must not re-allow it."""
-    from consensus.tools_python.execution import worker_read_paths
+    from consensus.tools_python.read_paths import worker_read_paths
 
     cwd = tmp_path / "cwd"
     cwd.mkdir()
@@ -301,7 +300,7 @@ def test_read_paths_include_editable_namespace_roots(tmp_path, monkeypatch):
     """An editable finder's NAMESPACES maps a package to a list of dirs."""
     import types
 
-    from consensus.tools_python.execution import worker_read_paths
+    from consensus.tools_python.read_paths import worker_read_paths
 
     first, second = tmp_path / "ns_a", tmp_path / "ns_b"
     first.mkdir()
@@ -317,7 +316,7 @@ def test_read_paths_include_editable_namespace_roots(tmp_path, monkeypatch):
 
 def test_pth_paths_mirror_site(tmp_path):
     """Path lines count, relative to the site dir; comments and import lines do not."""
-    from consensus.tools_python.execution import pth_paths
+    from consensus.tools_python.read_paths import pth_paths
 
     absolute = tmp_path / "elsewhere"
     absolute.mkdir()
@@ -335,7 +334,7 @@ def test_read_paths_include_pth_added_after_startup(tmp_path, monkeypatch):
     """A package installed at runtime may add a .pth the parent never processed."""
     import site
 
-    from consensus.tools_python.execution import worker_read_paths
+    from consensus.tools_python.read_paths import worker_read_paths
 
     site_dir, source = tmp_path / "site-packages", tmp_path / "src"
     site_dir.mkdir()
@@ -357,7 +356,7 @@ def test_worker_is_launched_by_path_without_a_path_zero():
 def test_read_paths_include_the_worker_script_dir(monkeypatch):
     """Uninstalled: no editable finder and no sys.path entry covers consensus/."""
     from consensus import sandbox_worker
-    from consensus.tools_python.execution import worker_read_paths
+    from consensus.tools_python.read_paths import worker_read_paths
 
     worker_dir = os.path.realpath(Path(sandbox_worker.__file__).parent)
     for name in [n for n in sys.modules if n.startswith("__editable__")]:

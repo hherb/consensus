@@ -1,11 +1,14 @@
-"""Tests for AIClient._post_with_retry temperature-drop handling."""
+"""Tests for AIClient: _post_with_retry temperature-drop handling, key check."""
 
 from __future__ import annotations
+
+import traceback
 
 import httpx
 import pytest
 
 from consensus.ai_client import AIClient, MAX_RETRIES
+from consensus.models import ConfigurationError
 
 
 class _FakeResponse:
@@ -228,3 +231,32 @@ async def test_complete_captures_finish_reason(monkeypatch):
 
     resp = await client.complete(messages=[], model="m")
     assert resp.finish_reason == "length"
+
+
+# -- a key that cannot be sent is refused before httpx quotes it (#195) ------
+
+@pytest.mark.parametrize("key", [
+    "sk-SECRET\nX", "sk-SECRET\r", "sk-SECRET\x00", "sk-SECRET ",
+    " sk-SECRET", "sk-SECRET\u2026", "sk-S\u00c9CRET", "sk-SE\tCRET",
+], ids=["newline", "return", "nul", "space_after", "space_before",
+        "ellipsis", "accent", "tab"])
+@pytest.mark.parametrize("call", [
+    lambda client: client.complete([{"role": "user", "content": "x"}], "m"),
+    lambda client: client.list_models(),
+    lambda client: client._list_models_anthropic(),
+], ids=["complete", "list_models", "anthropic"])
+async def test_a_key_that_cannot_be_sent_is_refused_without_quoting_it(call, key):
+    client = AIClient("http://localhost:9/v1", api_key=key)
+    with pytest.raises(ConfigurationError) as caught:
+        await call(client)
+    shown = "".join(traceback.format_exception(caught.value))
+    assert "API key" in str(caught.value)
+    assert "CRET" not in shown
+
+
+@pytest.mark.parametrize("key", ["", "x", "sk-ant-api03_A.b/c+d=", "two words"])
+async def test_a_key_that_can_be_sent_is_kept(key):
+    client = AIClient("http://localhost:9/v1", api_key=key)
+    sent = client._get_client().headers.get("authorization")
+    assert sent == (f"Bearer {key}" if key else None)
+    await client.close()
