@@ -1,9 +1,10 @@
-"""In ``--multi-user`` a visitor's URL reaches public hosts only (#185).
+"""In ``--multi-user`` a visitor's URL reaches public hosts only (#185, #186).
 
-A visitor chooses a provider's base URL and an HTTP MCP server's URL, and
-the server connects to both. An ``AIClient`` or ``MCPHTTPToolProvider``
-built while such a request is served checks the host on every request and
-connects only to the addresses it checked. As in
+A visitor chooses a provider's base URL, an HTTP MCP server's URL and the
+embedding endpoint, and the server connects to all three. An ``AIClient``,
+``MCPHTTPToolProvider`` or ``EmbeddingClient`` built while such a request is
+served checks the host on every request and connects only to the addresses it
+checked; only the seeded embedding endpoint is exempt. As in
 ``tests/test_http_fetch_pinning.py``, the socket layer under httpcore is
 replaced, so httpx, its request hooks and the connection pool run for real.
 """
@@ -19,7 +20,8 @@ from consensus import http_pinning
 from consensus.ai_client import DEFAULT_API_TIMEOUT, MAX_RETRIES, AIClient
 from consensus.app import ConsensusApp
 from consensus.mcp_http_client import DEFAULT_TIMEOUT, MCPHTTPToolProvider
-from consensus.models import ConfigurationError
+from consensus.models import DEFAULT_EMBEDDING_ENDPOINT, ConfigurationError
+from consensus.tools_memory import EmbeddingClient, MemoryUnavailableError
 from consensus.visitor_urls import public_hosts_only
 from tests.image_helpers import PUBLIC_IP, fake_dns
 from tests.server_helpers import (  # noqa: F401  (fixtures)
@@ -194,6 +196,88 @@ async def test_a_local_mcp_server_is_not_guarded(monkeypatch, no_sleep):  # noqa
     provider = MCPHTTPToolProvider("x", "http://localhost:8000/mcp")
     assert await provider.connect() is False
     assert built == [{"timeout": DEFAULT_TIMEOUT}]
+
+
+# -- EmbeddingClient (#186) -------------------------------------------------
+
+def embedder(db, endpoint: str, visitor: bool = True) -> EmbeddingClient:
+    """An ``EmbeddingClient`` for *endpoint*, built in a visitor's request or not."""
+    db.set_memory_config("embedding_endpoint", endpoint)
+    with visitor_request() if visitor else contextlib.nullcontext():
+        return EmbeddingClient(db)
+
+
+async def test_a_visitors_embedding_endpoint_on_an_internal_host_is_refused(
+        tmp_db, monkeypatch, wire, no_sleep, caplog):  # noqa: F811
+    fake_dns(monkeypatch, {"internal.test": LOOPBACK})
+    client = embedder(tmp_db, f"http://internal.test:{CLOSED_PORT}")
+    assert public_hosts_only.get() is False
+    with pytest.raises(MemoryUnavailableError, match="public.*internal.test"):
+        await client.embed("x")
+    assert wire.connected == []
+    assert not [r for r in caplog.records if r.levelname == "ERROR"], (
+        "a setting to fix, not an unexpected failure")
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://localhost:11435", "http://localhost:11434/admin",
+    "http://127.0.0.1:11434", "http://x@localhost:11434",
+])
+async def test_only_the_seeded_endpoint_itself_is_exempt(
+        tmp_db, monkeypatch, wire, no_sleep, endpoint):  # noqa: F811
+    fake_dns(monkeypatch, {"localhost": LOOPBACK, LOOPBACK: LOOPBACK})
+    with pytest.raises(MemoryUnavailableError, match="public"):
+        await embedder(tmp_db, endpoint).embed("x")
+    assert wire.connected == []
+
+
+async def test_a_visitors_embedding_endpoint_connects_only_to_the_checked_address(
+        tmp_db, monkeypatch, wire, no_sleep):  # noqa: F811
+    wire.replies = [http_reply({"embedding": [0.5]}, close=True)]
+    looked_up = rebinding_dns(monkeypatch)
+    client = embedder(tmp_db, f"http://rebind.test:{CLOSED_PORT}")
+    assert await client.embed("x") == [0.5]
+    assert wire.connected == [(PUBLIC_IP, CLOSED_PORT)]
+    assert looked_up == ["rebind.test"]
+
+
+@pytest.mark.parametrize("endpoint, visitor", [
+    (DEFAULT_EMBEDDING_ENDPOINT, True),        # the operator's Ollama
+    (DEFAULT_EMBEDDING_ENDPOINT + "/", True),
+    ("http://nas.local:11434", False),         # a local mode reaches any host
+])
+async def test_the_seeded_endpoint_and_local_modes_are_not_guarded(
+        tmp_db, monkeypatch, no_sleep, endpoint, visitor):  # noqa: F811
+    built = capture_client_kwargs(monkeypatch)
+    with pytest.raises(MemoryUnavailableError):  # the fake answers 500
+        await embedder(tmp_db, endpoint, visitor).embed("x")
+    assert built and all(set(kwargs) == {"timeout"} for kwargs in built)
+
+
+async def test_a_visitor_is_told_why_their_embedding_endpoint_is_refused(
+        signed_in, monkeypatch, wire, no_sleep):  # noqa: F811
+    """End to end: the Memory tab's save and Test Connection. The memory and
+    document tools keep a client built with the session's app: guarded too."""
+    fake_dns(monkeypatch, {"internal.test": LOOPBACK})
+    clients: list[EmbeddingClient] = []
+    real_init = EmbeddingClient.__init__
+
+    def record(self, db):
+        real_init(self, db)
+        clients.append(self)
+
+    monkeypatch.setattr(EmbeddingClient, "__init__", record)
+    await api(signed_in, "get_state")  # creates the session
+    saved = await signed_in.put("/api/memory/config", json={
+        "embedding_endpoint": f"http://internal.test:{CLOSED_PORT}"})
+    assert saved.status == 200, await saved.text()
+    tested = await signed_in.post("/api/memory/test", json={})
+    reply = await tested.json()
+    assert reply["ok"] is False
+    assert "public" in reply["message"] and "internal.test" in reply["message"]
+    assert wire.connected == []
+    assert len(clients) >= 3, "memory tools, document tools, Test Connection"
+    assert all(client._public_only for client in clients)
 
 
 # -- the mode reaches the clients through the real server -------------------

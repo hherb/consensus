@@ -1,12 +1,13 @@
 """URLs a ``--multi-user`` visitor supplies reach public hosts only (#185).
 
-A visitor chooses a provider's base URL and an HTTP MCP server's URL, and
-the server then connects to them. Without a check either could name an
-internal host (``127.0.0.1``, a cloud metadata address, a name that
+A visitor chooses a provider's base URL, an HTTP MCP server's URL and the
+embedding endpoint, and the server then connects to them. Without a check
+each could name an internal host (``127.0.0.1``, a cloud metadata address, a name that
 resolves to a private one), which is an SSRF. So a client built for such a
 URL while a visitor's request is served runs :func:`public_host_guard`
 before every request and connects only to the addresses it checked, as
-guarded document and image fetches do (#102).
+guarded document and image fetches do (#102). The seeded embedding endpoint,
+the operator's own Ollama on ``localhost``, is the one exception (#186).
 
 Local modes are untouched: an Ollama or LM Studio provider on ``localhost``
 is the normal case there.
@@ -32,8 +33,8 @@ public_hosts_only: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 
 HOST_REFUSED = (
-    "On this shared server a provider or MCP server must be on a public "
-    "host. {reason}."
+    "On this shared server a provider, MCP server or embedding endpoint must "
+    "be on a public host. {reason}."
 )
 
 

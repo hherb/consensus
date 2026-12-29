@@ -12,7 +12,10 @@ import httpx
 
 from ..error_text import PublicMessageError, public_error
 from ..http_fetch import redact_url
-from ..models import DEFAULT_EMBEDDING_ENDPOINT, DEFAULT_EMBEDDING_MODEL
+from ..models import (
+    DEFAULT_EMBEDDING_ENDPOINT, DEFAULT_EMBEDDING_MODEL, ConfigurationError,
+)
+from ..visitor_urls import public_hosts_only, visitor_client_kwargs
 from .constants import EMBED_BASE_DELAY, EMBED_MAX_RETRIES, EMBED_TIMEOUT
 
 logger = logging.getLogger(__name__)
@@ -35,6 +38,8 @@ class EmbeddingClient:
 
     def __init__(self, db) -> None:
         self._db = db
+        # Read now, not per request, as ``AIClient`` does (#185, #186).
+        self._public_only = public_hosts_only.get()
 
     def _get_config(self) -> dict:
         """Return the stored embedding config, or the defaults if it is unreadable."""
@@ -54,17 +59,30 @@ class EmbeddingClient:
         Makes up to EMBED_MAX_RETRIES attempts, with exponential backoff
         between them, on timeouts and 5xx responses; connection and other
         transport errors fail immediately.
+
+        For a ``--multi-user`` visitor the endpoint must be on a public host,
+        unless it is the seeded default: that is the operator's Ollama on
+        ``localhost``, which every session starts with (#186).
+
+        Raises:
+            MemoryUnavailableError: The service cannot be reached, keeps
+                failing, or is on a host this visitor may not reach.
+            EmbeddingContextLengthError: *text* is too long for the model.
         """
         config = self._get_config()
         endpoint = config.get("embedding_endpoint", DEFAULT_EMBEDDING_ENDPOINT)
         model = config.get("embedding_model", DEFAULT_EMBEDDING_MODEL)
         url = endpoint.rstrip("/") + "/api/embeddings"
         where = redact_url(endpoint)
+        guarded = (self._public_only
+                   and endpoint.rstrip("/") != DEFAULT_EMBEDDING_ENDPOINT)
 
         last_exc: Exception | None = None
         for attempt in range(EMBED_MAX_RETRIES):
             try:
-                async with httpx.AsyncClient(timeout=EMBED_TIMEOUT) as client:
+                async with httpx.AsyncClient(
+                    timeout=EMBED_TIMEOUT, **visitor_client_kwargs(guarded),
+                ) as client:
                     response = await client.post(
                         url,
                         json={"model": model, "prompt": text},
@@ -72,6 +90,8 @@ class EmbeddingClient:
                     response.raise_for_status()
                     data = response.json()
                     return data["embedding"]
+            except ConfigurationError as e:  # the host is not public (#186)
+                raise MemoryUnavailableError(str(e)) from e
             except httpx.ConnectError as e:
                 raise MemoryUnavailableError(
                     public_error(f"Cannot connect to embedding service at {where}", e)
