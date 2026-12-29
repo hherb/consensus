@@ -1,10 +1,10 @@
 # HANDOVER
 
 _Last updated: 2026-12-29. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #198 (#194,
-#196). PR #199 (open) closes #186, #191, #193 and #195. The suite is at **4928
-passed, 9 skipped** on macOS and 4925 passed, 12 skipped on Linux with a
-working bubblewrap (each skips the other's sandbox tests)._
+everything merged since (git history; contracts below), up to PR #199 (#186,
+#191, #193, #195). The suite is at **4928 passed, 9 skipped** on macOS and
+4925 passed, 12 skipped on Linux with a working bubblewrap (each skips the
+other's sandbox tests)._
 
 ## Where the project stands
 
