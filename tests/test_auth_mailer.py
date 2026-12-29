@@ -92,9 +92,9 @@ class TestLoadMailSettings:
 
     def test_repr_hides_the_password(self, smtp_env):
         smtp_env(CONSENSUS_SMTP_USERNAME="u",
-                 CONSENSUS_SMTP_PASSWORD="hunter2")
+                 CONSENSUS_SMTP_PASSWORD=" hunter2 ")
         loaded = load_mail_settings()
-        assert loaded.password == "hunter2"
+        assert loaded.password == " hunter2 "  # spaces may belong to it
         assert "hunter2" not in repr(loaded)
 
 
@@ -216,7 +216,7 @@ class TestSendMail:
             raise ConnectionRefusedError("refused")
 
         monkeypatch.setattr(mailer, "_deliver", refuse)
-        monkeypatch.setattr(mailer, "MAIL_RETRY_BASE_DELAY", 30)
+        monkeypatch.setattr(mailer, "MAIL_RETRY_BASE_DELAY", 0.5)
         monkeypatch.setattr(mailer, "MAIL_DEADLINE_SECONDS", 0.05)
         with pytest.raises(MailError) as exc:
             await mailer.send_mail(settings(1), "a@example.com", "s", "b")
@@ -232,6 +232,9 @@ class TestSendMail:
     ])
     def test_a_setup_fault_is_permanent(self, error):
         assert not mailer._is_transient(error)
+
+    def test_a_connection_lost_before_the_mail_is_transient(self):
+        assert mailer._is_transient(smtplib.SMTPServerDisconnected("closed"))
 
 
 class _FakeSMTP:
@@ -272,3 +275,16 @@ def test_the_login_follows_a_verified_tls_handshake(monkeypatch, security,
     context = dict(c for c in calls if len(c) == 2)[encrypted_by]
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname
+
+
+@pytest.mark.parametrize("security,cls,encrypted_by", [
+    ("starttls", "SMTP", "starttls"), ("ssl", "SMTP_SSL", "connect")])
+def test_a_mail_is_encrypted_without_a_login_too(monkeypatch, security, cls,
+                                                 encrypted_by):
+    calls: list[tuple] = []
+    monkeypatch.setattr(mailer.smtplib, cls,
+                        lambda *a, **kw: _FakeSMTP(calls, *a, **kw))
+    mailer._deliver(settings(1, security=security), None)
+    names = [call[0] for call in calls]
+    assert "login" not in names
+    assert names.index(encrypted_by) < names.index("send")

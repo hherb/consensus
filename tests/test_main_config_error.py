@@ -7,13 +7,16 @@ import sys
 import pytest
 
 from consensus import __main__ as main_module
-from tests.server_helpers import server_home  # noqa: F401  (fixture)
+from consensus import server
+from consensus.models import ConfigurationError
 
 
 def test_a_bad_setting_is_logged_and_ends_without_a_traceback(
-        server_home, monkeypatch, caplog):  # noqa: F811
-    monkeypatch.setenv("CONSENSUS_SMTP_HOST", "smtp.example.com")
-    monkeypatch.delenv("CONSENSUS_SMTP_FROM", raising=False)
+        monkeypatch, caplog):
+    async def refuse(**kwargs):
+        raise ConfigurationError("CONSENSUS_SMTP_FROM is missing")
+
+    monkeypatch.setattr(server, "launch_web", refuse)
     monkeypatch.setattr(main_module, "load_env", lambda: None)
     monkeypatch.setattr(main_module, "setup_logging", lambda: "test.log")
     monkeypatch.setattr(sys, "argv", ["consensus", "--web", "--multi-user"])

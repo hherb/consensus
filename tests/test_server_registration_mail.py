@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -12,6 +13,7 @@ from consensus.auth import (
     AuthManager, MIN_PASSWORD_LENGTH, database, mailer)
 from consensus.auth.constants import (
     CONFIRMATION_MAX_PER_ADDRESS, CONFIRMATION_TTL_HOURS, CONFIRMATION_WINDOW)
+from consensus.models import ConfigurationError
 from consensus.server import create_web_app, routes_auth
 from consensus.server.context import CTX_KEY
 from tests.server_helpers import (  # noqa: F401  (fixtures)
@@ -42,8 +44,9 @@ def auth_manager(client) -> AuthManager:
     return client.app[CTX_KEY].auth_mgr
 
 
-async def ask(client, email=TEST_EMAIL, **extra):
-    return await client.post("/auth/register", json={"email": email} | extra)
+async def ask(client, email=TEST_EMAIL, headers=None, **extra):
+    return await client.post("/auth/register", json={"email": email} | extra,
+                             headers=headers)
 
 
 async def confirm(client, token, password=TEST_PASSWORD, name="Alice"):
@@ -179,7 +182,11 @@ async def test_mails_per_client_are_limited(
     # Only the first request has left the window: room for one more.
     monkeypatch.setattr(database.time, "time", lambda: start + window + 1)
     assert (await ask(mail_client, email="v+2@example.com")).status == 202
-    assert (await ask(mail_client, email="v+3@example.com")).status == 429
+    # No header of the caller's gets it a count of its own.
+    resp = await ask(mail_client, email="v+3@example.com",
+                     headers={"X-Forwarded-For": "203.0.113.9",
+                              "X-Real-IP": "203.0.113.9"})
+    assert resp.status == 429
 
 
 async def test_an_unknown_token_is_a_400(mail_client):
@@ -196,6 +203,48 @@ async def test_an_expired_link_is_a_400(
     resp = await confirm(mail_client, smtp_server.last_token())
     assert resp.status == 400
     assert "invalid or has expired" in (await resp.json())["error"]
+
+
+async def test_other_requests_prune_only_expired_links(
+        mail_client, smtp_server, monkeypatch):  # noqa: F811
+    def pending() -> list[tuple]:
+        return [tuple(row) for row in auth_manager(mail_client).db.conn.execute(
+            "SELECT email, token_hash FROM pending_registrations")]
+
+    start, ttl = time.time(), CONFIRMATION_TTL_HOURS * 3600
+    monkeypatch.setattr(database.time, "time", lambda: start)
+    await ask(mail_client)
+    token = smtp_server.last_token()
+    [(_, stored)] = pending()
+    assert token not in stored  # only its hash is
+
+    monkeypatch.setattr(database.time, "time", lambda: start + ttl - 60)
+    await ask(mail_client, email="bob@example.com")
+    assert (await confirm(mail_client, token)).status == 200
+
+    monkeypatch.setattr(database.time, "time", lambda: start + ttl + 1)
+    await ask(mail_client, email="carol@example.com")
+    assert [email for email, _ in pending()] == ["bob@example.com",
+                                                 "carol@example.com"]
+
+
+async def test_confirming_hashes_off_the_event_loop(
+        mail_client, smtp_server, monkeypatch):  # noqa: F811
+    seen = []
+    original = AuthManager.confirm_registration
+
+    def record(self, **kwargs):
+        seen.append(threading.get_ident())
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(AuthManager, "confirm_registration", record)
+    await ask(mail_client)
+    assert (await confirm(mail_client, smtp_server.last_token())).status == 200
+    assert len(seen) == 1 and threading.get_ident() not in seen
+
+
+async def test_a_token_that_is_no_string_is_a_400(mail_client):
+    assert (await confirm(mail_client, 123)).status == 400
 
 
 async def test_a_short_password_does_not_use_up_the_link(
@@ -231,6 +280,13 @@ async def test_without_smtp_nothing_changes(multi_client):  # noqa: F811
     assert (await confirm(multi_client, "x")).status == 404
     resp = await ask(multi_client, password=TEST_PASSWORD)
     assert resp.status == 200
+
+
+def test_a_bad_mail_setting_stops_the_start(
+        server_home, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("CONSENSUS_SMTP_HOST", "smtp.example.com")
+    with pytest.raises(ConfigurationError, match="CONSENSUS_SMTP_FROM"):
+        create_web_app(multi_user=True)
 
 
 def test_starting_without_smtp_warns(server_home, caplog):  # noqa: F811
