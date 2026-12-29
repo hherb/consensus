@@ -1,11 +1,13 @@
-# Contracts to keep: authentication, web server, visitor URLs, tool loading, pricing, rotation
+# Contracts to keep: authentication, web server, visitor URLs, model list, tool loading, pricing, rotation
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
-2026-12-25; the speaking rotation on 2026-12-27) to keep the handover short;
-the #185 visitor URLs section, with its #187 bullet, was written here. Each
+2026-12-25; the speaking rotation on 2026-12-27; the model list on
+2026-12-28) to keep the handover short; the #185 visitor URLs section, with
+its #187 bullet, and the #194 rules of the model list were written here. Each
 rule was found by a characterization net during the #61 split or in the
 follow-up issues named; keep them when touching `consensus/auth/`,
 `consensus/server/`, `ConsensusApp._init_*_tools`, `consensus/pricing.py`,
+`consensus/static/model-list.js`, `consensus/http_retry.py`,
 `consensus/app_discussion_rotation.py` or the method-state helpers in
 `consensus/app_discussion_flow/`.
 
@@ -209,6 +211,39 @@ keeps those connections to public hosts:
 Tests: `tests/test_visitor_urls.py` (real httpx and httpcore over a mock
 socket backend; the mode through the real middleware; each wiring
 mutation-checked).
+
+## The model list and its pickers (#187, #190, #194 — keep these contracts)
+
+**A failed model-list fetch says why** (#187): `AIClient.list_models` raises
+(never add a catch-all there), `app_providers.fetch_models` returns
+`{"models": [...]}` plus, on a failure, an `error` worded by
+`describe_flow_error`, and `static/model-list.js` prints it under both model
+pickers. **A transient fault is retried first** (#190):
+`http_retry.get_with_retry` makes `GET_MAX_RETRIES` attempts with backoff (or
+the server's longer `Retry-After`) and starts no retry whose wait would end
+past `GET_RETRY_BUDGET` (10 s), because the user is waiting at the picker. The
+budget bounds the waiting, not the last attempt, which may still run to the
+client's timeout (120 s); the Anthropic listing gets it per page. Transient
+means `TRANSIENT_ERRORS` (a timeout, a connection that failed or dropped) and
+the statuses of `http_fetch.is_retryable_status`. So a host that hangs until
+the timeout is asked once, a rejected key or a 404 is answered at once, and a
+host that cannot be reached is tried three times (about 1.5 s more). Do not
+widen `TRANSIENT_ERRORS` to `httpx.TransportError`: a URL without a scheme
+and a malformed key would be retried. The log line of a retry carries the
+discarded answer's body. It returns the response or raises the exception
+unchanged; use it for another interactive GET instead of copying
+`_post_with_retry`. The Anthropic listing reads at most
+`MODEL_LIST_MAX_PAGES` pages, then raises `AIResponseFormatError` (#194).
+
+**A model picker shows only the answer to its newest fetch** (#194):
+`model-list.js` `fetchModelList` returns `null` when a newer fetch or
+`resetModelList` has taken the picker over, and the caller must then leave the
+select alone. A new picker fetches through `fetchModelList`, calls
+`resetModelList` when it is cleared without a new fetch, and uses
+`emptyModelListOption(failed)`, so a failed fetch reads "Could not load
+models", never "No models found" above its own failure note. Tests:
+`tests/test_model_list.py` (mutation-checked); the #187 and #194 UI was
+checked in a browser against a stub provider (#194 with the guard removed too).
 
 ## Tool packages that fail to load (#96 — keep this contract)
 

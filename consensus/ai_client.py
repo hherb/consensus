@@ -31,6 +31,9 @@ DEFAULT_API_TIMEOUT = 120.0
 MAX_RETRIES = 3
 RETRY_BASE_DELAY = 1.0  # seconds — doubles each retry
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+# Pages of 100 read from Anthropic's model listing before giving up on a
+# server that keeps answering ``has_more`` (issue #194).
+MODEL_LIST_MAX_PAGES = 20
 
 # Optional sampling parameters some models reject outright — e.g. Kimi
 # K2.5's "invalid temperature: only 1 is allowed" or Anthropic's
@@ -298,7 +301,9 @@ class AIClient:
 
         Raises:
             httpx.HTTPError: The request failed, or the status was an error.
-            AIResponseFormatError: A success status without a model list.
+            httpx.InvalidURL: The base URL cannot be parsed.
+            AIResponseFormatError: A success status without a model list,
+                or an Anthropic listing that never ends.
             ConfigurationError: In ``--multi-user``, the host is not public.
         """
         if self._is_anthropic():
@@ -321,17 +326,18 @@ class AIClient:
         ) as client:
             models: list[str] = []
             url = f"{self.base_url}/models?limit=100"
-            while url:
+            for _ in range(MODEL_LIST_MAX_PAGES):
                 response = await get_with_retry(client, url)
                 response.raise_for_status()
                 data = _parse_completion_body(response, MODELS_ENDPOINT)
                 models.extend(model_ids(data))
-                if data.get("has_more"):
-                    last = data.get("last_id", "")
-                    url = f"{self.base_url}/models?limit=100&after_id={last}"
-                else:
-                    url = ""
-            return sorted(models)
+                if not data.get("has_more"):
+                    return sorted(models)
+                last = data.get("last_id", "")
+                url = f"{self.base_url}/models?limit=100&after_id={last}"
+            raise AIResponseFormatError(
+                f"{MODELS_ENDPOINT} still reported more models after "
+                f"{MODEL_LIST_MAX_PAGES} pages")
 
     async def complete(
         self,

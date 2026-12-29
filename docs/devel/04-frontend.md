@@ -27,7 +27,7 @@ The frontend JS has been split from a monolithic `app.js` into focused modules:
 | `turn-notices.js` | Pure wording for a skipped-turn toast, keyed by the backend's `error_kind` |
 | `structured-form.js` | Schema-driven form for a human turn in a structured phase (#57) |
 | `method-switch.js` | Recovery dialog for a Triage handoff blocked by the tool-capability gate |
-| `model-list.js` | Fetches a provider's model list for both model pickers and prints, under the picker, why it could not be loaded (#187) |
+| `model-list.js` | Fetches a provider's model list for both model pickers and prints, under the picker, why it could not be loaded (#187); drops the answer of a fetch a newer one has replaced (#194) |
 | `ask-user.js` | Inline input bubble for an AI's `ask_user` request (and package-install approval) |
 | `documents.js` | Document panel (upload, URL add, list, remove) |
 | `images.js` | Image panel (upload, URL add, grid, lightbox) |

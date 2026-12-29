@@ -41,6 +41,15 @@ ERROR_KIND_PROVIDER = "provider"
 ERROR_KIND_CONFIG = "config"
 ERROR_KIND_INTERNAL = "internal"
 
+#: What the user reads for a base URL httpx cannot use.  The text of an
+#: ``httpx.InvalidURL`` quotes the part it could not parse (a host or a
+#: port), and a typo can put a credential there (issue #194).
+INVALID_URL_DETAIL = (
+    "the provider's base URL is not a valid URL; correct it under Providers")
+#: httpx's errors for a mistyped base URL: one it cannot parse, and one
+#: without ``http://`` or ``https://``.
+_BAD_URL_ERRORS = (httpx.InvalidURL, httpx.UnsupportedProtocol)
+
 
 def _unwrap_flow_error(e: Exception) -> Exception:
     """Return the underlying fault behind a wrapper exception.
@@ -76,7 +85,9 @@ def classify_flow_error(e: Exception) -> str:
 
     ``ConnectionError`` is listed rather than its ``OSError`` base on
     purpose: a tool reading a missing file also raises ``OSError``, and
-    that is our problem, not the provider's.
+    that is our problem, not the provider's.  A mistyped base URL is a
+    setting (#194): ``httpx.InvalidURL`` is no ``httpx.HTTPError``, and
+    ``httpx.UnsupportedProtocol`` is one, so both are checked first.
 
     Returns one of :data:`ERROR_KIND_PROVIDER`, :data:`ERROR_KIND_CONFIG`
     or :data:`ERROR_KIND_INTERNAL`.
@@ -87,7 +98,7 @@ def classify_flow_error(e: Exception) -> str:
     from ..structured_output import StructuredOutputError
 
     e = _unwrap_flow_error(e)
-    if isinstance(e, ConfigurationError):
+    if isinstance(e, (ConfigurationError, *_BAD_URL_ERRORS)):
         return ERROR_KIND_CONFIG
     if isinstance(
         e, (httpx.HTTPError, TimeoutError, ConnectionError,
@@ -109,14 +120,18 @@ def is_provider_error(e: Exception) -> bool:
 def describe_internal_error(e: Exception) -> str:
     """Return a user-facing description of a non-provider (internal) error.
 
-    The exception type is always named (issue #74), but its message only
-    when we worded it ourselves (a :class:`PublicMessageError`, such as a
+    The exception type is named (issue #74), but its message only when we
+    worded it ourselves (a :class:`PublicMessageError`, such as a
     ``ConfigurationError``): any other message can carry a database file
     path or a URL with a credential in it, so it stays in the log (#157),
     and the class name is followed by a pointer to that log (#160).
     A kept message is truncated on the same budget as a provider body, to
-    stay readable in a transcript notice and a toast.
+    stay readable in a transcript notice and a toast.  A mistyped base URL
+    is the exception: it gets our own wording alone, without the class name
+    or its message (#194).
     """
+    if isinstance(e, _BAD_URL_ERRORS):
+        return INVALID_URL_DETAIL
     name = type(e).__name__
     message = ""
     if isinstance(e, PublicMessageError):

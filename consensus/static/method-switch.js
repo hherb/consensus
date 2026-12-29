@@ -10,7 +10,7 @@
 import { $, show, hide, showToast, escHtml, TOAST_WARNING_DURATION_MS } from './utils.js';
 import { state, onStateUpdate } from './state.js';
 import { api } from './api.js';
-import { fetchModelList } from './model-list.js';
+import { emptyModelListOption, fetchModelList } from './model-list.js';
 import { renderDiscussion } from './discussion.js';
 
 // Injected by initMethodSwitchDialog — avoids a circular import with
@@ -43,7 +43,9 @@ export function initMethodSwitchDialog(injected) {
 async function loadModels(row, select, custom) {
     select.innerHTML = '<option value="">Loading models...</option>';
     /* On a failure the reason shows under the custom input, which still works. */
-    const models = await fetchModelList(row.provider_id, custom);
+    const list = await fetchModelList(row.provider_id, custom);
+    if (!list) return;
+    const { models, failed } = list;
     if (models.length > 0) {
         select.innerHTML =
             '<option value="">-- Select Model --</option>' +
@@ -51,7 +53,7 @@ async function loadModels(row, select, custom) {
                 `<option value="${escHtml(m)}" ${m === row.model ? 'selected' : ''}>${escHtml(m)}</option>`
             ).join('');
     } else {
-        select.innerHTML = '<option value="">No models found</option>';
+        select.innerHTML = emptyModelListOption(failed);
         custom.value = row.model || '';
     }
 }

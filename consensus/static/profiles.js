@@ -6,7 +6,7 @@
 import { $, show, hide, showToast, escHtml, getInitials } from './utils.js';
 import { state, onStateUpdate } from './state.js';
 import { api } from './api.js';
-import { fetchModelList, showModelListError } from './model-list.js';
+import { emptyModelListOption, fetchModelList, resetModelList } from './model-list.js';
 import { renderSetupTab } from './setup.js';
 
 /** @type {Array<object>} Available tools for assignment */
@@ -55,11 +55,13 @@ export async function loadModelsForProvider(providerId, currentModel) {
 
     if (!providerId) {
         modelSelect.innerHTML = '<option value="">-- Select a provider first --</option>';
-        showModelListError(customInput, '');
+        resetModelList(customInput);
         return;
     }
 
-    const models = await fetchModelList(providerId, customInput);
+    const list = await fetchModelList(providerId, customInput);
+    if (!list) return;  // the picker has moved on: a newer fetch or a reset (#194)
+    const { models, failed } = list;
 
     if (models.length > 0) {
         const currentInList = currentModel && models.includes(currentModel);
@@ -72,7 +74,7 @@ export async function loadModelsForProvider(providerId, currentModel) {
             customInput.value = currentModel;
         }
     } else {
-        modelSelect.innerHTML = '<option value="">No models found</option>';
+        modelSelect.innerHTML = emptyModelListOption(failed);
         if (currentModel) customInput.value = currentModel;
     }
 }

@@ -461,12 +461,16 @@ async def test_install_uv_missing(monkeypatch, caplog):
     assert any("not on PATH" in r.getMessage() for r in caplog.records)
 
 
-async def test_install_unexpected_launch_error(monkeypatch):
-    monkeypatch.setattr(asyncio, "create_subprocess_exec",
-                        FakeSpawner(FakeProc(returncode=1), PermissionError("denied")))
-    result = await _install(FakeApp("yes"))
+async def test_install_unexpected_launch_error(monkeypatch, caplog):
+    """The model reads the class; the message, which may hold a path, is logged."""
+    monkeypatch.setattr(
+        asyncio, "create_subprocess_exec",
+        FakeSpawner(FakeProc(returncode=1), PermissionError("denied: /home/u/x")))
+    with caplog.at_level(logging.ERROR, logger="consensus.tools_python"):
+        result = await _install(FakeApp("yes"))
     assert result.is_error
-    assert "Installation failed: denied" in result.content
+    assert result.content == "Installation failed (PermissionError)"
+    assert any(r.exc_info for r in caplog.records)
 
 
 @pytest.mark.parametrize("stdout,stderr,expected", [

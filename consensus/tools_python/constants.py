@@ -57,6 +57,31 @@ WORKER_ENV_PREFIXES: tuple[str, ...] = (
 WORKER_ENV_SECRET_WORDS: tuple[str, ...] = (
     "KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL",
 )
+# What `uv pip install` inherits on top of the worker's list (issue #196): it
+# may run a package's build code, so the provider API keys stay out, but it
+# needs the proxy, certificate, index and compiler settings. A proxy or index
+# URL may hold a credential; that is uv's to use.
+INSTALL_ENV_NAMES = frozenset({
+    "TMPDIR", "TEMP", "TMP",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "SSL_CLIENT_CERT",
+    "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "NETRC",
+    # uv settings that are no secrets, though their names hold a secret word.
+    "UV_KEYRING_PROVIDER", "UV_CREDENTIALS_DIR",
+    "CC", "CXX", "CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "ARCHFLAGS",
+    "CPATH", "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "LIBRARY_PATH",
+    "PKG_CONFIG_PATH", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET",
+    "CARGO_HOME", "RUSTUP_HOME",
+    # Windows: where setuptools looks for Visual C++, and what a developer
+    # prompt sets for it.
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "INCLUDE", "LIB", "LIBPATH",
+})
+# Not PIP_: uv does not read pip's variables, so PIP_INDEX_URL would only
+# show its credential to the build code.
+INSTALL_ENV_PREFIXES: tuple[str, ...] = ("UV_",)
+# uv's own names for a private index's credentials: the one pattern by which
+# a name holding a word of WORKER_ENV_SECRET_WORDS is passed on.
+INSTALL_INDEX_CREDENTIAL_RE = re.compile(r"^UV_INDEX_\w+_(USERNAME|PASSWORD)$")
 # Characters that would end or escape a string in a Seatbelt profile.
 SEATBELT_UNSAFE_PATH_CHARS = frozenset('"\\')
 # The last line of a worker traceback for a failed import of a top-level
