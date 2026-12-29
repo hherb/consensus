@@ -10,31 +10,33 @@ from .constants import MISSING_MODULE_RE, PYTHON_MAX_OUTPUT
 logger = logging.getLogger(__name__)
 
 BLOCKED_IMPORT_HINT = (
-    "Note: module '{name}' is installed on the server, but the macOS sandbox "
-    "stopped the code runner from reading it. This is a server configuration "
-    "problem, not a missing package: installing it again will not help. The "
-    "operator should check the server log."
+    "Note: module '{name}' is installed on the server, but the operating-"
+    "system sandbox stopped the code runner from reading it. This is a server "
+    "configuration problem, not a missing package: installing it again will "
+    "not help. The operator should check the server log."
 )
 
 
 def blocked_import(
     error: str, hidden_dirs: Callable[[], Iterable[str]],
 ) -> Optional[tuple[str, str]]:
-    """Return the module a run failed to import because the profile hid it.
+    """Return the module a run failed to import because the sandbox hid it.
 
-    Under Seatbelt a directory the worker may not list looks empty to the
-    import system, so a blocked import ends in ``ModuleNotFoundError`` like
-    a missing one. The host is not sandboxed, so it looks in the path
-    entries the worker searches but may not read. Looking only there keeps
-    a module the worker never had (one on the host's ``sys.path[0]``, or
-    missing from a frozen worker's own bundle), or a hand-raised error
-    naming an installed module, from being reported as blocked.
+    A directory the worker may not list (Seatbelt) or see (bubblewrap)
+    looks empty to the import system, so a blocked import ends in
+    ``ModuleNotFoundError`` like a missing one. The host is not
+    sandboxed, so it looks in the path entries the worker searches but
+    may not read. Looking only there keeps a module the worker never had
+    (one on the host's ``sys.path[0]``, or missing from a frozen
+    worker's own bundle), or a hand-raised error naming an installed
+    module, from being reported as blocked.
 
     Args:
         error: The worker's traceback text.
         hidden_dirs: Returns those path entries
-            (``execution.hidden_path_entries``); called only for a
-            traceback that ends in a failed top-level import.
+            (``read_paths.hidden_path_entries`` or
+            ``bubblewrap.hidden_entries``); called only for a traceback
+            that ends in a failed top-level import.
 
     Returns:
         ``(module, where the host finds it)`` if the traceback ends in a
@@ -69,9 +71,9 @@ def format_result(
     Args:
         result_data: Parsed JSON from the sandbox worker.
         description: Optional description of what the code does.
-        hidden_dirs: Given when the worker ran under the Seatbelt profile,
-            so a failed import is checked against the path entries the
-            profile hides (``blocked_import``).
+        hidden_dirs: Given when the worker ran in an operating-system
+            sandbox, so a failed import is checked against the path entries
+            it hides (``blocked_import``).
 
     Returns:
         Formatted ToolResult.
@@ -89,7 +91,7 @@ def format_result(
         blocked = blocked_import(error, hidden_dirs) if hidden_dirs else None
         if blocked:
             # The origin is a host path, so it stays in the log (as in #163).
-            logger.error("Seatbelt profile blocked the sandbox worker's import of "
+            logger.error("The OS sandbox blocked the worker's import of "
                          "%r, which the host finds at %s", *blocked)
             parts.append(BLOCKED_IMPORT_HINT.format(name=blocked[0]))
 

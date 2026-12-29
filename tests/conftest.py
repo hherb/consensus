@@ -26,6 +26,14 @@ def offline_pricing(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_bubblewrap(monkeypatch):
+    """On a Linux host with ``bwrap`` its trial run would take a fake worker's
+    turn; ``test_tools_python_bubblewrap.py`` puts the real lookup back."""
+    monkeypatch.setattr(
+        "consensus.tools_python.bubblewrap.find_bwrap", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def log_file_wording():
     """A CLI's ``main()`` sets ``logs_to_stderr`` for the whole program; a
     test that runs one in-process must not change the wording of later

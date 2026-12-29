@@ -24,6 +24,14 @@ from consensus.tools_python.install import _install_package_handler
 from .document_helpers import patch_where_defined
 
 
+@pytest.fixture(autouse=True)
+def no_sandbox_note(monkeypatch):
+    """These tests compare the worker's own output; off macOS a note about the
+    missing operating-system sandbox would follow it (#191)."""
+    for name in ("NO_BWRAP_NOTE", "NO_OS_SANDBOX_NOTE"):
+        monkeypatch.setattr(f"consensus.tools_python.execution.{name}", "")
+
+
 class FakeProc:
     """Stand-in for an ``asyncio.subprocess.Process``.
 

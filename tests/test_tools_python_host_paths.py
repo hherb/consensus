@@ -17,7 +17,9 @@ from consensus.sandbox_worker import execute_code, shorten_paths
 from consensus.tools_python import create_python_provider
 from consensus.tools_python.constants import WORKER_DIAGNOSTIC_MAX_CHARS
 
-from .test_tools_python_failures import CTX, FakeProc, FakeSpawner
+from .test_tools_python_failures import (  # noqa: F401  (autouse fixture)
+    CTX, FakeProc, FakeSpawner, no_sandbox_note,
+)
 
 WORKER = os.path.abspath(sandbox_worker.__file__)
 STDLIB = os.path.dirname(os.__file__)

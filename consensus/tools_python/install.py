@@ -15,7 +15,7 @@ from .constants import (
     PACKAGE_NAME_RE, REQUEST_ID_HEX_CHARS,
 )
 from .environment import install_environment
-from .execution import kill_if_running
+from .process import kill_if_running
 
 logger = logging.getLogger(__name__)
 
