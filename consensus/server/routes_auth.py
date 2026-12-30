@@ -73,9 +73,11 @@ async def _mail_confirmation(request: web.Request,
     """Mail a confirmation link; the reply is the same for a taken address."""
     ctx = request.app[CTX_KEY]
     assert ctx.auth_mgr is not None  # the caller checks
-    if not _may_request_mail(ctx, client_ip(request)):
-        logger.warning("Refused a registration mail: a client reached %d in "
-                       "%d s", MAIL_RATE_LIMIT_MAX, MAIL_RATE_LIMIT_WINDOW)
+    client = client_ip(request)
+    if not _may_request_mail(ctx, client):
+        logger.warning("Refused a registration mail: client %s reached %d in "
+                       "%d s", client, MAIL_RATE_LIMIT_MAX,
+                       MAIL_RATE_LIMIT_WINDOW)
         return web.json_response(
             {"error": "Too many registrations. Please try again later."},
             status=429)

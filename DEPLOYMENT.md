@@ -248,7 +248,8 @@ WorkingDirectory=/opt/consensus
 Environment=CONSENSUS_ALLOWED_ORIGINS=https://your-domain.com
 Environment=CONSENSUS_BASE_URL=https://your-domain.com
 Environment=CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
-# Caddy runs on this machine: take each visitor's address from its header
+# Caddy runs on this machine: take each visitor's address from its header.
+# Enough when DNS points at this VM; for a load balancer see below
 Environment=CONSENSUS_TRUSTED_PROXIES=127.0.0.1
 # Email confirmation of registrations (recommended for a public server)
 # Environment=CONSENSUS_SMTP_HOST=smtp.example.com
@@ -276,6 +277,21 @@ sudo systemctl start consensus
 sudo systemctl enable caddy
 sudo systemctl start caddy
 ```
+
+**Behind the OCI load balancer** (section 3) Caddy sees only the balancer's
+address, and all visitors would share one rate-limit count. Name the
+balancer's subnet (here `10.0.0.0/24`) in both places. At the top of the
+Caddyfile:
+
+```
+{
+    servers {
+        trusted_proxies static 10.0.0.0/24
+    }
+}
+```
+
+and in the service `CONSENSUS_TRUSTED_PROXIES=127.0.0.1,10.0.0.0/24`.
 
 ### 4.6 Domain & DNS
 

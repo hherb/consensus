@@ -114,6 +114,7 @@ worker-thread read never lands inside another write's transaction. Methods:
 |--------|---------|
 | `register(email, password, display_name)` | Create user + token. Validates email format and password length (`MIN_PASSWORD_LENGTH`, 8) |
 | `request_registration(email)` | With mail configured: send a new address a confirmation link and a taken one a notice. Async |
+| `pending_email(link_token)` | The address a mailed link confirms; `ValueError` when the link is unknown or expired, or the address has an account by now |
 | `confirm_registration(link_token, password, display_name)` | Create the account the link confirms + token |
 | `login(email, password)` | Authenticate, return user + token. Checks the password before reporting a disabled account; re-hashes an older-cost hash after success |
 | `logout(token)` | Revoke a single token |
@@ -190,7 +191,7 @@ They are protected by the CSRF middleware (except OAuth callbacks).
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/auth/register` | POST | Register with email/password. With mail configured: mail a confirmation link (202) |
-| `/auth/register/pending` | POST | Tell which address a mailed link confirms, or that it has expired (404 without mail) |
+| `/auth/register/pending` | POST | Tell which address a mailed link confirms, or that it is expired or used (404 without mail) |
 | `/auth/register/confirm` | POST | Create the account a mailed link confirms (404 without mail) |
 | `/auth/login` | POST | Login with email/password |
 | `/auth/logout` | POST | Revoke current token, clear cookie |

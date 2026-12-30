@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-30. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #200 and the
-PR that closes #201 and #202. The suite is at **5037 passed, 9 skipped** on
+PR that closes #201 and #202. The suite is at **5050 passed, 9 skipped** on
 macOS; last run on Linux before PR #200: 4925 passed, 12 skipped with a
 working bubblewrap (each skips the other's sandbox tests)._
 
@@ -14,7 +14,7 @@ working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 5037 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5050 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -310,7 +310,8 @@ the rotation, roles, or a `method_state` write.
 
 The `auth/` and `server/` contracts (incl. registration confirmed by email,
 #139, #202, no account from an unverified provider email, #128, and the
-per-client limits behind `CONSENSUS_TRUSTED_PROXIES`, #201), URL fetches pinned to the checked addresses (#102), the public-hosts-only rule for a
+per-client limits behind `CONSENSUS_TRUSTED_PROXIES`, #201), URL fetches
+pinned to the checked addresses (#102), the public-hosts-only rule for a
 `--multi-user` visitor's provider, MCP and embedding URLs (#185, #186), the
 model list and its pickers (#187, #190, #194), tool packages that fail to load
 (#96) and pricing downloads (#115, #118) live in
@@ -376,8 +377,6 @@ doc naming the old file.
   reclaim an address someone registered before mail was configured.
 - The mail limit still counts Gmail's dotted variants of one inbox apart; the
   per-client limit bounds them (#201 closed the `+tag` case).
-- A server behind a proxy without `CONSENSUS_TRUSTED_PROXIES` gives no warning
-  that all its visitors share one count; only the docs say so.
 - Mail was checked against a local stub only, not a real SMTP server over
   STARTTLS or TLS.
 - Panel diversity: family-level model grouping (`gpt-4o` vs `gpt-4o-mini`

@@ -140,11 +140,11 @@ async function showConfirmAddress() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: confirmToken() }),
         });
-        const data = await resp.json();
         if (!resp.ok) {
-            showAuthError('confirm-error', data.error || 'Could not check this link');
+            showAuthError('confirm-error', await replyError(resp, 'Could not check this link'));
             return;
         }
+        const data = await resp.json();
         $('#confirm-email').value = data.email;
         button.disabled = false;
     } catch (err) {
@@ -237,15 +237,15 @@ async function doLogin() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password }),
         });
-        const data = await resp.json();
         if (!resp.ok) {
-            showAuthError('auth-error', data.error || 'Login failed');
+            showAuthError('auth-error', await replyError(resp, 'Login failed'));
             return;
         }
         // Reload rather than resume: bootstrap() returned before init() and
         // the SSE stream for a signed-out page, so neither has run yet.
         window.location.reload();
     } catch (err) {
+        console.error('Could not sign in:', err);
         showAuthError('auth-error', 'Connection error. Please try again.');
     }
 }
@@ -292,11 +292,11 @@ async function doRegister() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password, display_name: name }),
         });
-        const data = await resp.json();
         if (!resp.ok) {
-            showAuthError('register-error', data.error || 'Registration failed');
+            showAuthError('register-error', await replyError(resp, 'Registration failed'));
             return;
         }
+        const data = await resp.json();
         if (data.confirmation_sent) {
             const notice = $('#register-notice');
             // Shown first: a status region is announced when its text changes.
@@ -309,6 +309,7 @@ async function doRegister() {
         // the SSE stream for a signed-out page, so neither has run yet.
         window.location.reload();
     } catch (err) {
+        console.error('Could not register:', err);
         showAuthError('register-error', 'Connection error. Please try again.');
     }
 }
@@ -335,14 +336,14 @@ async function doConfirm() {
                 display_name: $('#confirm-name').value.trim(),
             }),
         });
-        const data = await resp.json();
         if (!resp.ok) {
-            showAuthError('confirm-error', data.error || 'Registration failed');
+            showAuthError('confirm-error', await replyError(resp, 'Registration failed'));
             return;
         }
         clearConfirmToken();
         window.location.reload();
     } catch (err) {
+        console.error('Could not finish the registration:', err);
         showAuthError('confirm-error', 'Connection error. Please try again.');
     }
 }
@@ -358,14 +359,32 @@ const submitConfirm = () => whileBusy('#confirm-btn', 'Creating…', doConfirm);
  */
 async function doLogout() {
     try {
-        await fetch('/auth/logout', {
+        const resp = await fetch('/auth/logout', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
         });
-    } catch { /* ignore */ }
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    } catch (err) {
+        // The cookie is still there: a reload would sign the user back in.
+        console.error('Could not sign out:', err);
+        showToast('Could not sign you out. You are still signed in; please try again.');
+        return;
+    }
     authUser = null;
     if (authRequired) {
         showAuthPhase();
     }
+}
+
+/**
+ * What went wrong according to an error reply. Its body may not be JSON, such
+ * as a proxy's error page.
+ * @param {Response} resp - A reply that is not ok
+ * @param {string} fallback - What to say when the body does not
+ * @returns {Promise<string>}
+ */
+async function replyError(resp, fallback) {
+    const data = await resp.json().catch(() => ({}));
+    return data.error || `${fallback} (HTTP ${resp.status}). Please try again later.`;
 }
 
 /**

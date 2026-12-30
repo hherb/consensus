@@ -162,8 +162,12 @@ middleware through aiohttp's `TestClient` (sessions and SSE in
   not one of them: what stands further left is the caller's own claim. An
   entry that is no IP address ends the walk at the last known hop. An IPv6
   client counts by its /64 (`CLIENT_IPV6_PREFIX`), as one visitor can use any
-  address in it. A malformed setting stops the start. Without the setting all
-  visitors behind a proxy share its count. Tests:
+  address in it. A setting that is malformed or cannot work (`0.0.0.0/0`, an
+  IPv4-mapped address) stops the start. When a proxy seems to be in between
+  and the request still counts under the connecting address (proxy not named,
+  no header, an `ip:port` entry), all its visitors share one count, and
+  `client_ip` logs a warning, once per server. It names the peer only, never
+  the header, which is the caller's text. Tests:
   `tests/test_server_client_ip.py`; the Caddy lines of the deployment guide
   were checked against Caddy 2.11.9, with a local peer in Cloudflare's place.
 - **`auth_middleware` resolves the user for `/auth/me`** too (enforces only

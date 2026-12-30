@@ -56,6 +56,8 @@ class ServerContext:
         mail_requests: Client IP → times it had a registration mailed.
         trusted_proxies: Networks whose ``X-Forwarded-For`` is believed
             (``CONSENSUS_TRUSTED_PROXIES``, #201).
+        proxy_warned: Whether ``client_ip`` has logged that a proxy hides
+            its visitors.
     """
 
     host: str
@@ -74,6 +76,7 @@ class ServerContext:
         default_factory=lambda: asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY))
     mail_requests: dict[str, list[float]] = field(default_factory=dict)
     trusted_proxies: tuple[IPNetwork, ...] = ()
+    proxy_warned: bool = False
 
 
 CTX_KEY = web.AppKey("consensus_server_context", ServerContext)
@@ -145,17 +148,29 @@ def load_trusted_proxies() -> tuple[IPNetwork, ...]:
     """Read ``CONSENSUS_TRUSTED_PROXIES``: comma-separated IPs or networks.
 
     Raises:
-        ConfigurationError: An entry is neither. The server must not start
-            then: it would count every visitor as the proxy.
+        ConfigurationError: An entry is neither, or could not work. The
+            server must not start then: it would count every visitor as the
+            proxy, or let them all pick the address they are counted by.
     """
     entries = os.environ.get("CONSENSUS_TRUSTED_PROXIES", "").split(",")
     try:
-        return tuple(ipaddress.ip_network(entry.strip())
+        return tuple(_proxy_network(entry.strip())
                      for entry in entries if entry.strip())
     except ValueError as exc:
         raise ConfigurationError(
             "CONSENSUS_TRUSTED_PROXIES must list IP addresses or networks, "
-            f"such as 127.0.0.1,10.0.0.0/8: {exc}") from None
+            f"such as 127.0.0.1,10.0.0.0/24: {exc}") from None
+
+
+def _proxy_network(entry: str) -> IPNetwork:
+    """Parse one trusted proxy; ValueError if it is malformed or unusable."""
+    network = ipaddress.ip_network(entry)
+    if network.prefixlen == 0:
+        raise ValueError(f"{entry} would let every caller claim any address")
+    # resolve_client compares such peers as plain IPv4.
+    if getattr(network.network_address, "ipv4_mapped", None) is not None:
+        raise ValueError(f"{entry} must be written as an IPv4 address")
+    return network
 
 
 def resolve_client(peer: str, forwarded: Iterable[str],
@@ -199,12 +214,26 @@ def client_ip(request: web.Request) -> str:
     A client-supplied cookie or header must never be the key: a caller could
     rotate it to get a fresh bucket per request and bypass the limit. So
     ``X-Forwarded-For`` counts only as far as our own proxies wrote it.
+
+    Logs once per server when a proxy seems to be in between and the request
+    still counts under the connecting address, as all its visitors then would.
     """
+    ctx = request.app[CTX_KEY]
     transport = request.transport
     peername = transport.get_extra_info("peername") if transport else None
-    return resolve_client(peername[0] if peername else "unknown",
-                          request.headers.getall("X-Forwarded-For", ()),
-                          request.app[CTX_KEY].trusted_proxies)
+    peer = peername[0] if peername else "unknown"
+    forwarded = request.headers.getall("X-Forwarded-For", ())
+    client = resolve_client(peer, forwarded, ctx.trusted_proxies)
+    if (not ctx.proxy_warned and (forwarded or ctx.trusted_proxies)
+            and client == resolve_client(peer, (), ctx.trusted_proxies)):
+        ctx.proxy_warned = True
+        logger.warning(
+            "The per-client limits count a request under the address it came "
+            "from, %s. If that is your reverse proxy, all its visitors share "
+            "one count: name it in CONSENSUS_TRUSTED_PROXIES, and have it "
+            "send the visitor's plain IP address in X-Forwarded-For. This is "
+            "logged once.", peer)
+    return client
 
 
 def prune_stale(buckets: dict[str, list[float]], window_start: float) -> None:

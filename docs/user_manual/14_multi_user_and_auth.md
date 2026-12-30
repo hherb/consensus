@@ -94,10 +94,10 @@ export CONSENSUS_BASE_URL="https://consensus.example.com"
 Behind a reverse proxy, every connection reaches Consensus from the proxy's address, so all visitors share one count in the per-client limits, and a single one can use it up for everybody. Name the proxies you run, as IP addresses or networks:
 
 ```bash
-export CONSENSUS_TRUSTED_PROXIES="127.0.0.1"   # several: 127.0.0.1,10.0.0.0/8
+export CONSENSUS_TRUSTED_PROXIES="127.0.0.1"   # several: 127.0.0.1,10.0.0.0/24
 ```
 
-Consensus then takes the visitor's address from the `X-Forwarded-For` header, but only on connections from those addresses. The proxy must set that header: Caddy does so by itself; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. List only proxies you control, since whoever connects from a listed address can claim to be any visitor. With a CDN in front of your proxy, the proxy must pass on the visitor's address rather than the CDN's; the [deployment guide](../deployment-guide.md#83-write-the-caddyfile) shows this for Cloudflare and Caddy. A malformed entry stops the server from starting. Visitors with IPv6 are counted per /64 network.
+Consensus then takes the visitor's address from the `X-Forwarded-For` header, but only on connections from those addresses. The proxy must set that header, to a plain IP address without a port: Caddy does so by itself; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. List only proxies you control, since whoever connects from a listed address can claim to be any visitor. With a CDN or load balancer in front of your proxy, the proxy must pass on the visitor's address rather than that one's; the [deployment guide](../deployment-guide.md#83-write-the-caddyfile) shows this for Cloudflare and Caddy. A malformed entry, or one that covers every address (`0.0.0.0/0`), stops the server from starting. If all visitors still share one count, the log says so once, naming the address the connections come from. Visitors with IPv6 are counted per /64 network.
 
 ## Security Features
 

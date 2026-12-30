@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -175,19 +177,19 @@ async def test_mails_per_client_are_limited(
     window = routes_auth.MAIL_RATE_LIMIT_WINDOW
     start = time.time()
     monkeypatch.setattr(database.time, "time", lambda: start)
-    assert (await ask(mail_client, email="v+0@example.com")).status == 202
+    assert (await ask(mail_client, email="v0@example.com")).status == 202
     monkeypatch.setattr(database.time, "time", lambda: start + window / 2)
-    assert (await ask(mail_client, email="v+1@example.com")).status == 202
-    resp = await ask(mail_client, email="v+2@example.com")
+    assert (await ask(mail_client, email="v1@example.com")).status == 202
+    resp = await ask(mail_client, email="v2@example.com")
     assert resp.status == 429
     assert "error" in await resp.json()
     assert len(smtp_server.mails) == 2
 
     # Only the first request has left the window: room for one more.
     monkeypatch.setattr(database.time, "time", lambda: start + window + 1)
-    assert (await ask(mail_client, email="v+2@example.com")).status == 202
+    assert (await ask(mail_client, email="v2@example.com")).status == 202
     # No header of the caller's gets it a count of its own.
-    resp = await ask(mail_client, email="v+3@example.com",
+    resp = await ask(mail_client, email="v3@example.com",
                      headers={"X-Forwarded-For": "203.0.113.9",
                               "X-Real-IP": "203.0.113.9"})
     assert resp.status == 429
@@ -198,13 +200,26 @@ async def test_aliases_of_one_inbox_share_its_limit(
     for n in range(CONFIRMATION_MAX_PER_ADDRESS):
         alias = f"alice+{n}@example.com"
         assert (await ask(mail_client, email=alias)).status == 202
-        # The mail and the account keep the address as it was typed.
+        # The mail goes to the address as it was typed.
         assert smtp_server.mails[-1][0] == [alias]
     for email in (TEST_EMAIL, "alice+a+b@example.com"):
         assert (await ask(mail_client, email=email)).status == 429, email
     for email in ("alice@example.org", "+0@example.com", "+1@example.com",
                   "+2@example.com", "+3@example.com"):
         assert (await ask(mail_client, email=email)).status == 202, email
+
+
+async def test_an_alias_is_an_account_of_its_own(
+        mail_client, smtp_server):  # noqa: F811
+    # On some servers a+b@ and a@ are two people: only the limit joins them.
+    alias = "alice+x@example.com"
+    auth_manager(mail_client).db.create_user(email=TEST_EMAIL)
+    await ask(mail_client, email=alias)
+    token = smtp_server.last_token()
+    assert await (await pending(mail_client, token)).json() == {"email": alias}
+    resp = await confirm(mail_client, token)
+    assert resp.status == 200
+    assert (await resp.json())["user"]["email"] == alias
 
 
 async def test_visitors_behind_a_trusted_proxy_are_counted_apart(
@@ -241,11 +256,34 @@ async def test_a_dead_link_is_reported_before_a_password_is_typed(
     await ask(mail_client)
     assert (await pending(mail_client, "made-up")).status == 400
     assert (await pending(mail_client, 123)).status == 400
+    assert (await mail_client.post(
+        "/auth/register/pending", data="{",
+        headers={"Content-Type": "application/json"})).status == 400
     later = time.time() + CONFIRMATION_TTL_HOURS * 3600 + 1
     monkeypatch.setattr(database.time, "time", lambda: later)
     resp = await pending(mail_client, smtp_server.last_token())
     assert resp.status == 400
     assert "invalid or has expired" in (await resp.json())["error"]
+
+
+async def test_a_used_link_says_so_before_a_password_is_typed(
+        mail_client, smtp_server):  # noqa: F811
+    await ask(mail_client)
+    token = smtp_server.last_token()
+    await confirm(mail_client, token)
+    resp = await pending(mail_client, token)
+    assert resp.status == 400
+    assert "already has an account" in (await resp.json())["error"]
+
+
+def test_the_auth_script_looks_up_ids_that_exist():
+    # There is no JS test harness; a renamed id would break the form.
+    static = Path(server.__file__).resolve().parents[1] / "static"
+    ids = set(re.findall(r"\$\('#([\w-]+)'\)",
+                         (static / "auth.js").read_text()))
+    html = (static / "index.html").read_text()
+    assert {"confirm-btn", "confirm-email"} <= ids
+    assert [i for i in sorted(ids) if f'id="{i}"' not in html] == []
 
 
 async def test_an_unknown_token_is_a_400(mail_client):
