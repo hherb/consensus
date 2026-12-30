@@ -97,7 +97,7 @@ Lookups check that table first and fall back to the `users` columns.
 | `change_password(user_id, new_password, expected=None)` | Store a fresh hash; with `expected`, only while the stored hash still equals it (compare-and-swap) |
 | `revoke_token()` / `revoke_all_tokens()` | Revoke one session / every session of a user |
 | `store_oauth_state()` / `consume_oauth_state()` | CSRF protection for OAuth flow |
-| `create_pending_registration()` / `pending_registration_email()` / `delete_pending_registration()` | Issue (rate-limited per address), look up and drop a confirmation link |
+| `create_pending_registration()` / `pending_registration_email()` / `delete_pending_registration()` | Issue (rate-limited per address, `+tag` aliases counted together), look up and drop a confirmation link |
 
 ### `AuthManager`
 
@@ -114,6 +114,7 @@ worker-thread read never lands inside another write's transaction. Methods:
 |--------|---------|
 | `register(email, password, display_name)` | Create user + token. Validates email format and password length (`MIN_PASSWORD_LENGTH`, 8) |
 | `request_registration(email)` | With mail configured: send a new address a confirmation link and a taken one a notice. Async |
+| `pending_email(link_token)` | The address a mailed link confirms; `ValueError` when the link is unknown or expired, or the address has an account by now |
 | `confirm_registration(link_token, password, display_name)` | Create the account the link confirms + token |
 | `login(email, password)` | Authenticate, return user + token. Checks the password before reporting a disabled account; re-hashes an older-cost hash after success |
 | `logout(token)` | Revoke a single token |
@@ -190,6 +191,7 @@ They are protected by the CSRF middleware (except OAuth callbacks).
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/auth/register` | POST | Register with email/password. With mail configured: mail a confirmation link (202) |
+| `/auth/register/pending` | POST | Tell which address a mailed link confirms, or that it is expired or used (404 without mail) |
 | `/auth/register/confirm` | POST | Create the account a mailed link confirms (404 without mail) |
 | `/auth/login` | POST | Login with email/password |
 | `/auth/logout` | POST | Revoke current token, clear cookie |
@@ -248,6 +250,7 @@ a sign-out.
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `CONSENSUS_BASE_URL` | For OAuth and mail | Public base URL (e.g. `https://yourdomain.com`). Used for OAuth redirect URIs and the links in mails |
+| `CONSENSUS_TRUSTED_PROXIES` | Behind a proxy | Comma-separated IPs or networks of your reverse proxies (e.g. `127.0.0.1`), whose `X-Forwarded-For` is believed. Without it the per-client limits count all visitors as one |
 | `CONSENSUS_SMTP_HOST` | No | SMTP server. Setting it turns email confirmation on; a missing or malformed mail setting then stops the start |
 | `CONSENSUS_SMTP_FROM` | With mail | Plain address mail is sent from |
 | `CONSENSUS_SMTP_SECURITY` | No | `starttls` (default), `ssl` or `none` |
@@ -282,8 +285,11 @@ OAuth providers only appear in the UI when both client ID and secret are set.
 - CSRF: a POST to `/api/` or `/auth/` must be `application/json` or carry
   the `X-Consensus-Request` header
 - Brute-force: 5 attempts per email per 5 minutes
-- Confirmation mails: `CONFIRMATION_MAX_PER_ADDRESS` (3) per address and
-  `MAIL_RATE_LIMIT_MAX` (30) per peer IP, each per hour
+- Confirmation mails: `CONFIRMATION_MAX_PER_ADDRESS` (3) per address, its
+  `+tag` aliases included, and `MAIL_RATE_LIMIT_MAX` (30) per client IP, each
+  per hour
+- Client IP: the peer's, or behind a proxy in `CONSENSUS_TRUSTED_PROXIES` the
+  last `X-Forwarded-For` hop that is not one of them; IPv6 counts by /64
 - OAuth state: cryptographically random, 10-minute expiry, single-use
 - OAuth redirect: derived from `CONSENSUS_BASE_URL` (not request headers)
 - OAuth exchange: bounded by `SIGN_IN_DEADLINE_SECONDS`; nothing is written

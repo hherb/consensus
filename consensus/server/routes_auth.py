@@ -73,9 +73,11 @@ async def _mail_confirmation(request: web.Request,
     """Mail a confirmation link; the reply is the same for a taken address."""
     ctx = request.app[CTX_KEY]
     assert ctx.auth_mgr is not None  # the caller checks
-    if not _may_request_mail(ctx, client_ip(request)):
-        logger.warning("Refused a registration mail: a client reached %d in "
-                       "%d s", MAIL_RATE_LIMIT_MAX, MAIL_RATE_LIMIT_WINDOW)
+    client = client_ip(request)
+    if not _may_request_mail(ctx, client):
+        logger.warning("Refused a registration mail: client %s reached %d in "
+                       "%d s", client, MAIL_RATE_LIMIT_MAX,
+                       MAIL_RATE_LIMIT_WINDOW)
         return web.json_response(
             {"error": "Too many registrations. Please try again later."},
             status=429)
@@ -122,6 +124,30 @@ async def handle_auth_register(request: web.Request) -> web.StreamResponse:
         return web.json_response({"error": str(e)}, status=400)
 
     return _signed_in(ctx, user, token)
+
+
+async def handle_auth_register_pending(
+        request: web.Request) -> web.StreamResponse:
+    """Tell which address a mailed link confirms (#202).
+
+    A POST, so that the token stays out of URLs and logs.
+    """
+    ctx = request.app[CTX_KEY]
+    if not ctx.auth_mgr or not ctx.auth_mgr.mail:
+        return web.json_response(
+            {"error": "Email confirmation not enabled"}, status=404,
+        )
+    data = await read_json_object(request)
+    if data is None:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    bad = non_string_field(data, ("token",))
+    if bad:
+        return bad
+    try:
+        email = ctx.auth_mgr.pending_email(data.get("token", ""))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response({"email": email})
 
 
 async def handle_auth_register_confirm(

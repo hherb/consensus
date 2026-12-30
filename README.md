@@ -336,6 +336,7 @@ In **multi-user mode**, users provide their own API keys via the browser UI (sto
 | `BRAVE_SEARCH_API_KEY` | Brave Search API key for the `web_search` tool (falls back to DuckDuckGo if unset) |
 | `CONSENSUS_MCP_CONFIG` | Path to MCP server config file (JSON or TOML); overrides default search paths |
 | `CONSENSUS_ALLOWED_ORIGINS` | Comma-separated origins allowed to call the API besides `http://<host>:<port>` — set it to your public URL behind a reverse proxy |
+| `CONSENSUS_TRUSTED_PROXIES` | Comma-separated IPs or networks of your reverse proxies (e.g. `127.0.0.1`), so that the per-client limits count visitors by their own address (see [the manual](docs/user_manual/14_multi_user_and_auth.md#reverse-proxy)) |
 | `CONSENSUS_SESSION_DIR` | Custom directory for per-session SQLite databases |
 | `CONSENSUS_BASE_URL` | Public base URL for OAuth redirects and mailed links (e.g. `https://yourdomain.com`) |
 | `CONSENSUS_SMTP_HOST`, `_FROM`, `_USERNAME`, `_PASSWORD`, `_SECURITY`, `_PORT` | Mail server for confirming registrations by email (multi-user; optional, see [the manual](docs/user_manual/14_multi_user_and_auth.md)) |

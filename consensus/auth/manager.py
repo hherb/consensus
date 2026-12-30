@@ -29,6 +29,7 @@ Open this link to choose a password and finish:
 The link works for {hours} hours. If you did not ask for this, ignore this
 mail: no account is created unless the link is used.
 """
+_TAKEN_ERROR = "This address already has an account. Please sign in."
 _TAKEN_SUBJECT = "You already have a Consensus account"
 _TAKEN_BODY = """\
 Someone, probably you, asked to create a Consensus account for this address,
@@ -135,6 +136,20 @@ class AuthManager:
                                      "that was not sent")
             raise
 
+    def pending_email(self, link_token: str) -> str:
+        """The address a mailed link confirms.
+
+        Raises ValueError if the link is unknown or expired, or the address
+        has an account by now, such as after the link was used.
+        """
+        email = self.db.pending_registration_email(link_token)
+        if not email:
+            raise ValueError("This confirmation link is invalid or has "
+                             "expired. Please register again.")
+        if self.db.get_user_by_email(email):
+            raise ValueError(_TAKEN_ERROR)
+        return email
+
     def confirm_registration(self, link_token: str, password: str,
                              display_name: str = "") -> tuple[User, str]:
         """Create the account a mailed link confirms.
@@ -148,17 +163,13 @@ class AuthManager:
         or expired, or the address got an account meanwhile.
         """
         _check_password(password)
-        email = self.db.pending_registration_email(link_token)
-        if not email:
-            raise ValueError("This confirmation link is invalid or has "
-                             "expired. Please register again.")
+        email = self.pending_email(link_token)
         try:
             user = self.db.create_user(
                 email=email, display_name=display_name, password=password,
             )
-        except ValueError:  # the address is taken
-            raise ValueError("This address already has an account. "
-                             "Please sign in.") from None
+        except ValueError:  # the address was taken since the check
+            raise ValueError(_TAKEN_ERROR) from None
         return user, self.db.create_token(user.id)
 
     def login(self, email: str, password: str) -> tuple[User, str]:

@@ -196,7 +196,7 @@ through aiohttp's `TestClient`).
 | Module | Contents |
 |--------|----------|
 | `app_factory.py` | `create_web_app()` (route table, `/eval/` mount, `on_startup`/`on_cleanup`), `launch_web()` |
-| `context.py` | `ServerContext` (all per-server state), `CTX_KEY`, `build_context()`, `get_app_for_request()`, `session_app()`, cookie/token/BYOK-header helpers, `prune_stale()` |
+| `context.py` | `ServerContext` (all per-server state), `CTX_KEY`, `build_context()`, `get_app_for_request()`, `session_app()`, cookie/token/BYOK-header helpers, `client_ip()` (the key of the per-client limits; `load_trusted_proxies()`, `resolve_client()`), `prune_stale()` |
 | `middleware.py` | The middleware stack (`MIDDLEWARES`) |
 | `routes_api.py` | `handle_api()`: the `POST /api/{method}` dispatch |
 | `routes_auth.py` | `/auth/*`: password sign-in, profile, OAuth |
@@ -227,7 +227,7 @@ session gets its own `ConsensusApp` via `SessionManager`, identified by a
 | `visitor_urls_middleware` | Sets `visitor_urls.public_hosts_only`: in `--multi-user` the AI, MCP HTTP and embedding clients built for the request reach public hosts only (#185, #186) |
 | `security_headers_middleware` | Adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` |
 | `cors_middleware` | Rejects `/api/` requests from an unknown `Origin`. The local origin (`http://host:port`) and `CONSENSUS_ALLOWED_ORIGINS` are allowed |
-| `rate_limit_middleware` | Per-peer-IP limit (`RATE_LIMIT_MAX` = 120 per `RATE_LIMIT_WINDOW` = 60 s) on `/api/`; never keyed on a client-supplied cookie |
+| `rate_limit_middleware` | Per-client limit (`RATE_LIMIT_MAX` = 120 per `RATE_LIMIT_WINDOW` = 60 s) on `/api/`, keyed on `context.client_ip()`, never on a client-supplied cookie |
 | `csrf_middleware` | A `POST` to `/api/` or `/auth/` must be `application/json` **or** carry the `X-Consensus-Request` header (`CSRF_HEADER`, sent by the frontend on multipart uploads). A cross-site form can send neither. Excludes `/auth/oauth/callback/` (Apple's `form_post`) |
 | `auth_middleware` | In multi-user mode, enforces authentication on `/api/*` and resolves the user for `/auth/me`. Token from `Authorization: Bearer` (wins) or the `consensus_auth` cookie; the user goes in `request["auth_user"]` |
 

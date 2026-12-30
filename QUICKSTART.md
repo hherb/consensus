@@ -255,7 +255,7 @@ When running with `--multi-user`, users must register and log in:
 - **Email/password** registration with secure PBKDF2-SHA256 hashing
 - **OAuth** sign-in via GitHub, Google, LinkedIn, or Apple (configure via environment variables — see [Chapter 14 of the user manual](docs/user_manual/14_multi_user_and_auth.md))
 - Each browser session gets an isolated database — no data is shared between users. The database is deleted after 24 hours of inactivity and is not tied to the account, so export what you want to keep
-- Behind a reverse proxy, set `CONSENSUS_ALLOWED_ORIGINS` (and `CONSENSUS_BASE_URL` for OAuth and mailed links) to your public URL — see [DEPLOYMENT.md](DEPLOYMENT.md)
+- Behind a reverse proxy, set `CONSENSUS_ALLOWED_ORIGINS` (and `CONSENSUS_BASE_URL` for OAuth and mailed links) to your public URL, and `CONSENSUS_TRUSTED_PROXIES` to the proxy's IP address (e.g. `127.0.0.1`), or all visitors share one rate limit — see [DEPLOYMENT.md](DEPLOYMENT.md)
 - **BYOK:** Users provide their own API keys via the browser UI. Keys are stored in `sessionStorage` and sent per-request — never persisted on the server.
 
 ## Tips

@@ -18,6 +18,17 @@ from .constants import (
 from .models import User
 from .passwords import _hash_token, hash_password
 
+
+def inbox_key(email: str) -> str:
+    """*email* without its ``+tag``: what the mail limit counts by (#201).
+
+    Never the address to store or mail: some servers give ``a+b@`` to
+    somebody else than ``a@``.
+    """
+    local, _, domain = email.rpartition("@")
+    return f"{local.split('+')[0] or local}@{domain}"
+
+
 class AuthDatabase:
     """SQLite persistence for users and auth tokens.
 
@@ -33,6 +44,8 @@ class AuthDatabase:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.create_function("inbox_key", 1, inbox_key,
+                                  deterministic=True)
         self._create_tables()
 
     def _create_tables(self) -> None:
@@ -93,9 +106,6 @@ class AuthDatabase:
                     email       TEXT NOT NULL,
                     created_at  REAL NOT NULL
                 );
-
-                CREATE INDEX IF NOT EXISTS idx_pending_registrations_email
-                    ON pending_registrations(email);
             """)
 
     def _query_one(self, sql: str,
@@ -372,9 +382,10 @@ class AuthDatabase:
     def create_pending_registration(self, email: str) -> Optional[str]:
         """Record that *email* asked to register; return the link's token.
 
-        Expired rows are pruned first. Returns ``None`` when the address has
-        had ``CONFIRMATION_MAX_PER_ADDRESS`` mails within the window. The
-        caller records a taken address too, so the limit treats both alike.
+        Expired rows are pruned first. Returns ``None`` when the address and
+        its ``+tag`` aliases have had ``CONFIRMATION_MAX_PER_ADDRESS`` mails
+        within the window. The caller records a taken address too, so the
+        limit treats both alike.
         """
         raw_token = secrets.token_urlsafe(AUTH_TOKEN_BYTES)
         now = time.time()
@@ -387,9 +398,10 @@ class AuthDatabase:
                    (token_hash, email, created_at)
                    SELECT ?, ?, ? WHERE (
                        SELECT COUNT(*) FROM pending_registrations
-                       WHERE email = ? AND created_at > ?) < ?""",
-                (_hash_token(raw_token), email, now, email,
-                 now - CONFIRMATION_WINDOW, CONFIRMATION_MAX_PER_ADDRESS))
+                       WHERE created_at > ? AND inbox_key(email) = ?) < ?""",
+                (_hash_token(raw_token), email, now,
+                 now - CONFIRMATION_WINDOW, inbox_key(email),
+                 CONFIRMATION_MAX_PER_ADDRESS))
         return raw_token if cur.rowcount else None
 
     def pending_registration_email(self, raw_token: str) -> Optional[str]:

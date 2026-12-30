@@ -474,7 +474,6 @@ pending_registrations (
     email       TEXT NOT NULL,
     created_at  REAL NOT NULL
 )
--- INDEX idx_pending_registrations_email ON pending_registrations(email)
 ```
 
 An OAuth sign-up stores its identity only in the `users` columns

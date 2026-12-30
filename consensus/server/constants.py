@@ -22,9 +22,13 @@ LOGIN_RATE_LIMIT_WINDOW = 300  # 5-minute window
 # a login burst from taking every thread of the default executor, which
 # also serves DNS lookups; later logins wait on the event loop instead.
 PASSWORD_HASH_CONCURRENCY = 4
+# The per-client limits count an IPv6 visitor by this prefix: a single one
+# usually holds a whole /64 and could take a new address for each request.
+CLIENT_IPV6_PREFIX = 64
 # Registrations one client IP may have mailed per window, whatever the
 # addresses, so that the server cannot be used to send mail in bulk. Behind a
-# reverse proxy every visitor shares the proxy's IP, hence the generous count.
+# reverse proxy that CONSENSUS_TRUSTED_PROXIES does not name, every visitor
+# shares the proxy's IP, hence the generous count.
 MAIL_RATE_LIMIT_MAX = 30
 MAIL_RATE_LIMIT_WINDOW = 3600  # 1 hour
 
