@@ -475,7 +475,7 @@ pending_registrations (
     created_at  REAL NOT NULL
 )
 
--- Password reset links (60-minute TTL; a reset deletes the account's links)
+-- Password reset links (60-minute TTL; a reset uses up the account's links)
 password_resets (
     token_hash  TEXT PRIMARY KEY,  -- SHA-256 of the token in the link
     email       TEXT NOT NULL,

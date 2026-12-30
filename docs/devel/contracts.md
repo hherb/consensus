@@ -83,10 +83,15 @@ before the move. Keep these when touching `consensus/auth/`:
   by the other's routes. What differs:
   - An address without an *active* account gets a notice instead of a link; the
     reply is the same.
-  - `AuthDatabase.reset_password` sets the hash, revokes **every** session and
-    deletes all the account's reset links in one transaction: whoever knew the
-    old password, such as a squatter from before mail was configured, is out.
-    A disabled account is neither reset nor enabled.
+  - `AuthDatabase.reset_password` sets the hash, revokes **every** session,
+    uses up all the account's reset links and issues the new session in one
+    transaction: whoever knew the old password, such as a squatter from before
+    mail was configured, is out, and a reset reported as failed changed
+    nothing. A disabled account is neither reset nor enabled.
+  - **Used links keep their rows** (`token_hash` prefixed with `used:`), so
+    they still count towards the per-address limit. Deleting them would end
+    the limit early, only for an address with an account, which would tell
+    that there is one.
   - OAuth identities stay linked, also one made from an unverified email before
     #128 (those accounts were left as they are).
   - An OAuth-only account can get a password this way: the link proves the

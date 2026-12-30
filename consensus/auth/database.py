@@ -390,17 +390,18 @@ class AuthDatabase:
     def create_mail_link(self, table: str, email: str) -> Optional[str]:
         """Record that a link was asked for *email*; return its token.
 
-        Expired rows are pruned first. Returns ``None`` when the address and
-        its ``+tag`` aliases have had ``CONFIRMATION_MAX_PER_ADDRESS`` mails
-        of this kind within the window. The caller records an address that
-        gets no link too, so the limit treats both alike.
+        Rows that no longer work or count are pruned first. Returns ``None``
+        when the address and its ``+tag`` aliases have had
+        ``CONFIRMATION_MAX_PER_ADDRESS`` mails of this kind within the window.
+        The caller records an address that gets no link too, so the limit
+        treats both alike.
         """
         raw_token = secrets.token_urlsafe(AUTH_TOKEN_BYTES)
         now = time.time()
         with self._lock, self.conn:
             self.conn.execute(
                 f"DELETE FROM {table} WHERE created_at < ?",
-                # The limit below counts expired links too.
+                # Rows the limit below still counts stay.
                 (now - max(MAIL_LINK_TTL[table], CONFIRMATION_WINDOW),))
             cur = self.conn.execute(
                 f"""INSERT INTO {table} (token_hash, email, created_at)
@@ -427,15 +428,18 @@ class AuthDatabase:
             (_hash_token(raw_token),))
 
     def reset_password(self, raw_token: str,
-                       new_password: str) -> Optional[User]:
+                       new_password: str) -> Optional[tuple[User, str]]:
         """Set the password of the account a reset link was mailed to.
 
-        In one transaction, also revokes every session of the account and
-        uses up all its reset links. Returns the updated user, or None, with
-        nothing changed, if the link is unknown, expired or used, or the
-        account is gone or disabled.
+        In one transaction, also revokes every session of the account, uses
+        up all its reset links and starts a new session, so a reset that
+        fails leaves the link to try again. Returns the updated user and the
+        raw token of that session, or None, with nothing changed, if the
+        link is unknown, expired or used, or the account is gone or disabled.
         """
         pw_hash = hash_password(new_password)
+        session_token = secrets.token_urlsafe(AUTH_TOKEN_BYTES)
+        now = time.time()
         with self._lock, self.conn:
             row = self.conn.execute(
                 """SELECT u.id, u.email FROM password_resets r
@@ -443,15 +447,25 @@ class AuthDatabase:
                    WHERE r.token_hash = ? AND r.created_at > ?
                    AND u.is_active = 1""",
                 (_hash_token(raw_token),
-                 time.time() - MAIL_LINK_TTL[PASSWORD_RESETS])).fetchone()
+                 now - MAIL_LINK_TTL[PASSWORD_RESETS])).fetchone()
             if row is None:
                 return None
             self.conn.execute(
-                "UPDATE users SET password_hash = ? WHERE id = ?",
-                (pw_hash, row["id"]))
+                """UPDATE users SET password_hash = ?, last_login = ?
+                   WHERE id = ?""", (pw_hash, now, row["id"]))
             self.conn.execute(
                 "DELETE FROM auth_tokens WHERE user_id = ?", (row["id"],))
+            # No token hashes to this, but the rows still count: a mail limit
+            # that ended early would tell that the address has an account.
             self.conn.execute(
-                "DELETE FROM password_resets WHERE email = ?",
-                (row["email"],))
-        return self.get_user_by_id(row["id"])
+                """UPDATE password_resets SET token_hash = 'used:' || token_hash
+                   WHERE email = ?""", (row["email"],))
+            self.conn.execute(
+                """INSERT INTO auth_tokens
+                   (user_id, token_hash, created_at, expires_at)
+                   VALUES (?, ?, ?, ?)""",
+                (row["id"], _hash_token(session_token), now,
+                 now + AUTH_TOKEN_TTL))
+            user = User.from_db_row(self.conn.execute(
+                "SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone())
+        return user, session_token

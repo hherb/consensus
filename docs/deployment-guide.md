@@ -277,8 +277,8 @@ HOME=/opt/consensus/data/home
 
 # === RECOMMENDED: confirm registrations by email ===
 # Without these, anyone can register any address and can find out whether an
-# address has an account, and nobody can reset a password. STARTTLS on port 587; for TLS on port 465 add
-# CONSENSUS_SMTP_SECURITY=ssl
+# address has an account, and nobody can reset a password. STARTTLS on port
+# 587; for TLS on port 465 add CONSENSUS_SMTP_SECURITY=ssl
 # CONSENSUS_SMTP_HOST=smtp.example.com
 # CONSENSUS_SMTP_FROM=noreply@yourdomain.com
 # CONSENSUS_SMTP_USERNAME=

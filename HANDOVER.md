@@ -2,9 +2,9 @@
 
 _Last updated: 2026-12-30. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #203 and the
-PR that adds password reset by email. The suite is at **5071 passed, 9 skipped** on
-macOS; last run on Linux before PR #200: 4925 passed, 12 skipped with a
-working bubblewrap (each skips the other's sandbox tests)._
+PR that adds password reset by email. The suite is at **5079 passed, 9
+skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
+with a working bubblewrap (each skips the other's sandbox tests)._
 
 ## Where the project stands
 
@@ -14,7 +14,7 @@ working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 5071 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5079 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -341,8 +341,8 @@ code logs under its new module.
 
 **Watch:** `pricing.py` (498), `app_discussion_state.py` (488) and
 `tools_document/handlers_rag.py` (484): split before the next addition.
-`static/auth.js` (470), `server/routes_auth.py` (461) and `auth/database.py`
-(457) are getting close.
+`auth/database.py` (471), `static/auth.js` (470) and `server/routes_auth.py`
+(465) are getting close.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
 are over the cap; split them when next touched.
 

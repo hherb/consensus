@@ -95,10 +95,14 @@ async def _send_account_mail(request: web.Request,
     try:
         await send(email)
     except MailLimitError as e:
+        logger.warning("Refused an account mail: its address reached the "
+                       "hourly limit (client %s)", client)
         return web.json_response({"error": str(e)}, status=429)
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
     except MailError as e:
+        # The mailer logged why, but not which kind of mail it was.
+        logger.error("The mail behind '%s' failed (client %s)", sent, client)
         return web.json_response({"error": f"{e} ({log_pointer()})."},
                                  status=503)
     return web.json_response({sent: True}, status=202)

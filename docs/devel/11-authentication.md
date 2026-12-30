@@ -100,16 +100,17 @@ Lookups check that table first and fall back to the `users` columns.
 | `revoke_token()` / `revoke_all_tokens()` | Revoke one session / every session of a user |
 | `store_oauth_state()` / `consume_oauth_state()` | CSRF protection for OAuth flow |
 | `create_mail_link()` / `mail_link_email()` / `delete_mail_link()` | Issue (rate-limited per address, `+tag` aliases counted together), look up and drop a mailed link; the first argument is its table, `PENDING_REGISTRATIONS` or `PASSWORD_RESETS` |
-| `reset_password()` | Set the password a reset link allows, revoke every session and use up the account's reset links, in one transaction |
+| `reset_password()` | Set the password a reset link allows, revoke every session, use up the account's reset links (their rows still count towards the limit) and start a new session, in one transaction |
 
 ### `AuthManager`
 
 High-level API used by `server/` (`routes_auth.py`). `login`, `register`,
 `confirm_registration` and `reset_password` are synchronous and CPU-bound
-(PBKDF2), so the route handlers run them through `routes_auth._hash_off_loop`: `asyncio.to_thread`,
-at most `PASSWORD_HASH_CONCURRENCY` (4) at once via
-`ServerContext.password_slots`, so a burst of sign-ins never blocks the event
-loop or takes the default executor that DNS lookups share (#141).
+(PBKDF2), so the route handlers run them through
+`routes_auth._hash_off_loop`: `asyncio.to_thread`, at most
+`PASSWORD_HASH_CONCURRENCY` (4) at once via `ServerContext.password_slots`, so
+a burst of sign-ins never blocks the event loop or takes the default executor
+that DNS lookups share (#141).
 `AuthDatabase` reads go through `_query_one` under the write lock, so a
 worker-thread read never lands inside another write's transaction. Methods:
 
@@ -289,8 +290,8 @@ OAuth providers only appear in the UI when both client ID and secret are set.
   all-zero dummy hash at the current count, so it costs what a wrong
   password on an up-to-date hash does. Registration says when an email is
   taken only if no mail is configured (#139)
-- Hashing off the event loop: login and registration run in a worker
-  thread, bounded by `PASSWORD_HASH_CONCURRENCY`
+- Hashing off the event loop: login, registration and password reset run in
+  a worker thread, bounded by `PASSWORD_HASH_CONCURRENCY`
 - Tokens: `secrets.token_urlsafe(32)`, SHA-256 hashed in DB, httpOnly cookie
 - CSRF: a POST to `/api/` or `/auth/` must be `application/json` or carry
   the `X-Consensus-Request` header

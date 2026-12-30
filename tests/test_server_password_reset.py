@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import sqlite3
 import threading
 import time
@@ -11,7 +13,8 @@ import pytest
 from consensus import server
 from consensus.auth import AuthManager, MIN_PASSWORD_LENGTH, database
 from consensus.auth.constants import (
-    CONFIRMATION_MAX_PER_ADDRESS, PASSWORD_RESET_TTL_MINUTES)
+    CONFIRMATION_MAX_PER_ADDRESS, CONFIRMATION_WINDOW,
+    PASSWORD_RESET_TTL_MINUTES)
 from consensus.server import routes_auth
 from tests.server_helpers import (  # noqa: F401  (fixtures)
     TEST_EMAIL, TEST_PASSWORD, api, auth_cookie, fast_hashing, multi_client,
@@ -43,9 +46,9 @@ async def confirm(client, token, password=NEW_PASSWORD):
         "token": token, "password": password})
 
 
-async def login(client, password):
+async def login(client, password, email=TEST_EMAIL):
     return await client.post("/auth/login", json={
-        "email": TEST_EMAIL, "password": password})
+        "email": email, "password": password})
 
 
 async def test_the_link_sets_the_password_and_signs_in(
@@ -79,13 +82,44 @@ async def test_a_reset_ends_every_other_session(
     # registered the address before mail was configured.
     manager = auth_manager(mail_client)
     old = manager.db.create_token(account.id)
-    other = manager.db.create_user(email="bob@example.com")
-    bobs = manager.db.create_token(other.id)
     await ask(mail_client)
     assert manager.get_current_user(old)
     assert (await confirm(mail_client, smtp_server.last_token())).status == 200
     assert manager.get_current_user(old) is None
-    assert manager.get_current_user(bobs)
+
+
+async def test_a_reset_leaves_other_accounts_alone(
+        mail_client, smtp_server, account):  # noqa: F811
+    bob = "bob@example.com"
+    manager = auth_manager(mail_client)
+    other = manager.db.create_user(email=bob, password="bobs-own-password")
+    session = manager.db.create_token(other.id)
+    await ask(mail_client, bob)
+    link = smtp_server.last_token()
+    await ask(mail_client)
+    assert (await confirm(mail_client, smtp_server.last_token())).status == 200
+    assert manager.get_current_user(session)
+    assert (await login(mail_client, "bobs-own-password", bob)).status == 200
+    assert (await pending(mail_client, link)).status == 200
+
+
+async def test_a_link_used_twice_at_once_works_once(
+        mail_client, smtp_server, account, monkeypatch):  # noqa: F811
+    await ask(mail_client)
+    token = smtp_server.last_token()
+    # Both requests have looked the link up before either one uses it.
+    both = threading.Barrier(2, timeout=5)
+    original = database.hash_password
+
+    def hash_together(password):
+        both.wait()
+        return original(password)
+
+    monkeypatch.setattr(database, "hash_password", hash_together)
+    replies = await asyncio.gather(
+        confirm(mail_client, token),
+        confirm(mail_client, token, "yet-another-one"))
+    assert sorted(resp.status for resp in replies) == [200, 400]
 
 
 async def test_a_reset_uses_up_every_link_of_the_account(
@@ -147,7 +181,7 @@ async def test_a_disabled_account_stays_disabled(
 
 @pytest.mark.parametrize("known", [False, True])
 async def test_mails_per_address_are_limited(
-        mail_client, smtp_server, known):  # noqa: F811
+        mail_client, smtp_server, known, caplog):  # noqa: F811
     if known:
         auth_manager(mail_client).db.create_user(email=TEST_EMAIL)
     for _ in range(CONFIRMATION_MAX_PER_ADDRESS):
@@ -155,9 +189,37 @@ async def test_mails_per_address_are_limited(
     assert (await ask(mail_client)).status == 429
     assert (await ask(mail_client, "alice+x@example.com")).status == 429
     assert len(smtp_server.mails) == CONFIRMATION_MAX_PER_ADDRESS
+    # The log names the client, never the address.
+    assert "hourly limit" in caplog.text
+    assert TEST_EMAIL not in caplog.text
     # Reset mails do not use up the registration mails, or the reverse.
     resp = await mail_client.post("/auth/register", json={"email": TEST_EMAIL})
     assert resp.status == 202
+
+
+async def test_a_used_link_still_counts(
+        mail_client, smtp_server, account):  # noqa: F811
+    # An address without an account cannot use a link: a limit that ended
+    # early would tell that there is one.
+    for _ in range(CONFIRMATION_MAX_PER_ADDRESS):
+        await ask(mail_client)
+    assert (await confirm(mail_client, smtp_server.last_token())).status == 200
+    assert (await ask(mail_client)).status == 429
+
+
+async def test_the_limit_ends_and_old_rows_go(
+        mail_client, smtp_server, account, monkeypatch):  # noqa: F811
+    start = time.time()
+    monkeypatch.setattr(database.time, "time", lambda: start)
+    for _ in range(CONFIRMATION_MAX_PER_ADDRESS):
+        await ask(mail_client)
+    assert (await ask(mail_client)).status == 429
+    monkeypatch.setattr(database.time, "time",
+                        lambda: start + CONFIRMATION_WINDOW + 1)
+    assert (await ask(mail_client)).status == 202
+    [(rows,)] = auth_manager(mail_client).db.conn.execute(
+        "SELECT COUNT(*) FROM password_resets")
+    assert rows == 1
 
 
 async def test_both_kinds_of_mail_share_the_limit_per_client(
@@ -168,18 +230,31 @@ async def test_both_kinds_of_mail_share_the_limit_per_client(
     assert (await ask(mail_client)).status == 429
 
 
-async def test_a_link_works_only_for_what_it_was_mailed_for(
+async def test_a_registration_link_resets_nothing(
+        mail_client, smtp_server):  # noqa: F811
+    await mail_client.post("/auth/register", json={"email": TEST_EMAIL})
+    token = smtp_server.last_token()
+    # With an account, only the kind of the link is left to refuse it.
+    db = auth_manager(mail_client).db
+    db.create_user(email=TEST_EMAIL, password=TEST_PASSWORD)
+    assert (await pending(mail_client, token)).status == 400
+    assert (await confirm(mail_client, token)).status == 400
+    assert db.reset_password(token, NEW_PASSWORD) is None
+
+
+async def test_a_reset_link_registers_nothing(
         mail_client, smtp_server, account):  # noqa: F811
     await ask(mail_client)
-    reset = smtp_server.last_token()
-    await mail_client.post("/auth/register", json={"email": "new@example.com"})
-    registration = smtp_server.last_token()
-    assert (await confirm(mail_client, registration)).status == 400
+    token = smtp_server.last_token()
+    # Without the account, only the kind of the link is left to refuse it.
+    db = auth_manager(mail_client).db
+    db.conn.execute("DELETE FROM users")
+    db.conn.commit()
     for route in ("pending", "confirm"):
         resp = await mail_client.post(f"/auth/register/{route}", json={
-            "token": reset, "password": NEW_PASSWORD})
+            "token": token, "password": NEW_PASSWORD})
         assert resp.status == 400
-    assert (await confirm(mail_client, reset)).status == 200
+    assert db.get_user_by_email(TEST_EMAIL) is None
 
 
 async def test_an_expired_link_is_a_400(
@@ -219,15 +294,21 @@ async def test_a_short_password_does_not_use_up_the_link(
     assert (await confirm(mail_client, token)).status == 200
 
 
+@pytest.mark.parametrize("write", [
+    "UPDATE ON users", "DELETE ON auth_tokens", "UPDATE ON password_resets",
+    "INSERT ON auth_tokens"])
 async def test_a_failed_reset_changes_nothing(
-        mail_client, smtp_server, account):  # noqa: F811
-    db = auth_manager(mail_client).db
+        mail_client, smtp_server, account, write):  # noqa: F811
+    # The new session included: a reset reported as failed must not have
+    # changed the password and used up the link.
+    manager = auth_manager(mail_client)
+    db = manager.db
     old = db.create_token(account.id)
     await ask(mail_client)
-    db.conn.execute("CREATE TRIGGER fail BEFORE DELETE ON auth_tokens "
+    db.conn.execute(f"CREATE TRIGGER fail BEFORE {write} "
                     "BEGIN SELECT RAISE(ABORT, 'disk full'); END")
     with pytest.raises(sqlite3.Error):
-        db.reset_password(smtp_server.last_token(), NEW_PASSWORD)
+        manager.reset_password(smtp_server.last_token(), NEW_PASSWORD)
     db.conn.execute("DROP TRIGGER fail")
     assert db.validate_token(old)
     assert (await login(mail_client, TEST_PASSWORD)).status == 200
@@ -235,13 +316,14 @@ async def test_a_failed_reset_changes_nothing(
 
 
 async def test_a_failed_mail_is_reported_and_does_not_count(
-        mail_client, smtp_server, account):  # noqa: F811
+        mail_client, smtp_server, account, caplog):  # noqa: F811
     tries = CONFIRMATION_MAX_PER_ADDRESS + 1
     smtp_server.refusals = ["550 relaying denied"] * tries
     for _ in range(tries):
         resp = await ask(mail_client)
         assert resp.status == 503
         assert "Could not send" in (await resp.json())["error"]
+    assert "reset_sent" in caplog.text  # which kind of mail failed
     assert (await ask(mail_client)).status == 202
 
 
@@ -265,11 +347,14 @@ async def test_a_reset_hashes_off_the_event_loop(
     ("/confirm", "password")])
 async def test_a_malformed_body_is_a_400(
         mail_client, route, field):  # noqa: F811
-    for body in ({"data": "{"}, {"data": f'{{"{field}": 1}}'}):
+    # The other fields are fine, so only this one is left to refuse.
+    fields = json.dumps({"token": "x", "password": NEW_PASSWORD, field: 1})
+    for body in ({"data": "{"}, {"data": fields}):
         resp = await mail_client.post(
             f"/auth/reset{route}",
             headers={"Content-Type": "application/json"}, **body)
         assert resp.status == 400
+    assert field in (await resp.json())["error"]
     if field == "email":
         assert (await ask(mail_client, "not-an-email")).status == 400
 

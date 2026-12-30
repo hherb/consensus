@@ -26,9 +26,9 @@ PASSWORD_HASH_CONCURRENCY = 4
 # usually holds a whole /64 and could take a new address for each request.
 CLIENT_IPV6_PREFIX = 64
 # Registrations and password resets one client IP may have mailed per window,
-# whatever the addresses, so that the server cannot be used to send mail in bulk. Behind a
-# reverse proxy that CONSENSUS_TRUSTED_PROXIES does not name, every visitor
-# shares the proxy's IP, hence the generous count.
+# whatever the addresses, so that the server cannot be used to send mail in
+# bulk. Behind a reverse proxy that CONSENSUS_TRUSTED_PROXIES does not name,
+# every visitor shares the proxy's IP, hence the generous count.
 MAIL_RATE_LIMIT_MAX = 30
 MAIL_RATE_LIMIT_WINDOW = 3600  # 1 hour
 

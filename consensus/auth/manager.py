@@ -54,7 +54,8 @@ The link works once, within {PASSWORD_RESET_TTL_MINUTES} minutes. Using it signs
 else. If you did not ask for this, ignore this mail: nothing has changed.
 """
 _RESET_LINK_ERROR = ("This link is invalid, has expired or was already used. "
-                     "Please ask for a new one.")
+                     "If you just chose a new password, sign in with it. "
+                     "Otherwise, please ask for a new link.")
 _NO_ACCOUNT_SUBJECT = "No Consensus account to reset"
 _NO_ACCOUNT_BODY = """\
 Someone, probably you, asked to reset the password of a Consensus account
@@ -255,11 +256,10 @@ class AuthManager:
         """
         _check_password(password)
         self.reset_email(link_token)  # before the cost of a hash
-        user = self.db.reset_password(link_token, password)
-        if user is None:  # used, expired or disabled since the check
+        done = self.db.reset_password(link_token, password)
+        if done is None:  # used, expired or disabled since the check
             raise ValueError(_RESET_LINK_ERROR)
-        self.db.update_last_login(user.id)
-        return user, self.db.create_token(user.id)
+        return done
 
     def login(self, email: str, password: str) -> tuple[User, str]:
         """Authenticate with email/password.
