@@ -262,7 +262,10 @@ export async function loadDiscussionMethods() {
     const select = $('#discussion-method');
     if (!select) return;
     if (!_methodsCache) {
-        _methodsCache = await api.listDiscussionMethods() || [];
+        const methods = await api.listDiscussionMethods() || [];
+        // Reported by the API adapter; not cached, so the next render retries.
+        if (methods.error) return;
+        _methodsCache = methods;
     }
     select.innerHTML = _methodsCache.map(m =>
         `<option value="${m.name}" title="${escHtml(m.description)}">${escHtml(m.display_name)}</option>`
