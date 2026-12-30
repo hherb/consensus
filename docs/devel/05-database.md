@@ -474,6 +474,13 @@ pending_registrations (
     email       TEXT NOT NULL,
     created_at  REAL NOT NULL
 )
+
+-- Password reset links (60-minute TTL; a reset uses up the account's links)
+password_resets (
+    token_hash  TEXT PRIMARY KEY,  -- SHA-256 of the token in the link
+    email       TEXT NOT NULL,
+    created_at  REAL NOT NULL
+)
 ```
 
 An OAuth sign-up stores its identity only in the `users` columns

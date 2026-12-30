@@ -1,4 +1,4 @@
-"""SQLite persistence for users, tokens, OAuth data and pending sign-ups."""
+"""SQLite persistence for users, tokens, OAuth data and mailed links."""
 
 import os
 import secrets
@@ -11,9 +11,10 @@ from .constants import (
     AUTH_TOKEN_BYTES,
     AUTH_TOKEN_TTL,
     CONFIRMATION_MAX_PER_ADDRESS,
-    CONFIRMATION_TTL_HOURS,
     CONFIRMATION_WINDOW,
+    MAIL_LINK_TTL,
     OAUTH_STATE_TTL,
+    PASSWORD_RESETS,
 )
 from .models import User
 from .passwords import _hash_token, hash_password
@@ -102,6 +103,12 @@ class AuthDatabase:
                 );
 
                 CREATE TABLE IF NOT EXISTS pending_registrations (
+                    token_hash  TEXT PRIMARY KEY,
+                    email       TEXT NOT NULL,
+                    created_at  REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS password_resets (
                     token_hash  TEXT PRIMARY KEY,
                     email       TEXT NOT NULL,
                     created_at  REAL NOT NULL
@@ -377,44 +384,88 @@ class AuthDatabase:
             (time.time() - OAUTH_STATE_TTL,),
         )
 
-    # -- Registrations waiting for their mailed link (#139) ----------------
+    # -- Mailed links: registrations (#139) and password resets ------------
+    # *table* is PENDING_REGISTRATIONS or PASSWORD_RESETS.
 
-    def create_pending_registration(self, email: str) -> Optional[str]:
-        """Record that *email* asked to register; return the link's token.
+    def create_mail_link(self, table: str, email: str) -> Optional[str]:
+        """Record that a link was asked for *email*; return its token.
 
-        Expired rows are pruned first. Returns ``None`` when the address and
-        its ``+tag`` aliases have had ``CONFIRMATION_MAX_PER_ADDRESS`` mails
-        within the window. The caller records a taken address too, so the
-        limit treats both alike.
+        Rows that no longer work or count are pruned first. Returns ``None``
+        when the address and its ``+tag`` aliases have had
+        ``CONFIRMATION_MAX_PER_ADDRESS`` mails of this kind within the window.
+        The caller records an address that gets no link too, so the limit
+        treats both alike.
         """
         raw_token = secrets.token_urlsafe(AUTH_TOKEN_BYTES)
         now = time.time()
         with self._lock, self.conn:
             self.conn.execute(
-                "DELETE FROM pending_registrations WHERE created_at < ?",
-                (now - CONFIRMATION_TTL_HOURS * 3600,))
+                f"DELETE FROM {table} WHERE created_at < ?",
+                # Rows the limit below still counts stay.
+                (now - max(MAIL_LINK_TTL[table], CONFIRMATION_WINDOW),))
             cur = self.conn.execute(
-                """INSERT INTO pending_registrations
-                   (token_hash, email, created_at)
-                   SELECT ?, ?, ? WHERE (
-                       SELECT COUNT(*) FROM pending_registrations
-                       WHERE created_at > ? AND inbox_key(email) = ?) < ?""",
+                f"""INSERT INTO {table} (token_hash, email, created_at)
+                    SELECT ?, ?, ? WHERE (
+                        SELECT COUNT(*) FROM {table}
+                        WHERE created_at > ? AND inbox_key(email) = ?) < ?""",
                 (_hash_token(raw_token), email, now,
                  now - CONFIRMATION_WINDOW, inbox_key(email),
                  CONFIRMATION_MAX_PER_ADDRESS))
         return raw_token if cur.rowcount else None
 
-    def pending_registration_email(self, raw_token: str) -> Optional[str]:
-        """The address an unexpired link confirms, or None."""
+    def mail_link_email(self, table: str, raw_token: str) -> Optional[str]:
+        """The address an unexpired link was mailed to, or None."""
         row = self._query_one(
-            """SELECT email FROM pending_registrations
-               WHERE token_hash = ? AND created_at > ?""",
-            (_hash_token(raw_token),
-             time.time() - CONFIRMATION_TTL_HOURS * 3600))
+            f"""SELECT email FROM {table}
+                WHERE token_hash = ? AND created_at > ?""",
+            (_hash_token(raw_token), time.time() - MAIL_LINK_TTL[table]))
         return row["email"] if row else None
 
-    def delete_pending_registration(self, raw_token: str) -> None:
+    def delete_mail_link(self, table: str, raw_token: str) -> None:
         """Forget a link whose mail was not sent."""
         self._execute_write(
-            "DELETE FROM pending_registrations WHERE token_hash = ?",
+            f"DELETE FROM {table} WHERE token_hash = ?",
             (_hash_token(raw_token),))
+
+    def reset_password(self, raw_token: str,
+                       new_password: str) -> Optional[tuple[User, str]]:
+        """Set the password of the account a reset link was mailed to.
+
+        In one transaction, also revokes every session of the account, uses
+        up all its reset links and starts a new session, so a reset that
+        fails leaves the link to try again. Returns the updated user and the
+        raw token of that session, or None, with nothing changed, if the
+        link is unknown, expired or used, or the account is gone or disabled.
+        """
+        pw_hash = hash_password(new_password)
+        session_token = secrets.token_urlsafe(AUTH_TOKEN_BYTES)
+        now = time.time()
+        with self._lock, self.conn:
+            row = self.conn.execute(
+                """SELECT u.id, u.email FROM password_resets r
+                   JOIN users u ON u.email = r.email
+                   WHERE r.token_hash = ? AND r.created_at > ?
+                   AND u.is_active = 1""",
+                (_hash_token(raw_token),
+                 now - MAIL_LINK_TTL[PASSWORD_RESETS])).fetchone()
+            if row is None:
+                return None
+            self.conn.execute(
+                """UPDATE users SET password_hash = ?, last_login = ?
+                   WHERE id = ?""", (pw_hash, now, row["id"]))
+            self.conn.execute(
+                "DELETE FROM auth_tokens WHERE user_id = ?", (row["id"],))
+            # No token hashes to this, but the rows still count: a mail limit
+            # that ended early would tell that the address has an account.
+            self.conn.execute(
+                """UPDATE password_resets SET token_hash = 'used:' || token_hash
+                   WHERE email = ?""", (row["email"],))
+            self.conn.execute(
+                """INSERT INTO auth_tokens
+                   (user_id, token_hash, created_at, expires_at)
+                   VALUES (?, ?, ?, ?)""",
+                (row["id"], _hash_token(session_token), now,
+                 now + AUTH_TOKEN_TTL))
+            user = User.from_db_row(self.conn.execute(
+                "SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone())
+        return user, session_token

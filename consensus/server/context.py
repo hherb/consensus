@@ -53,7 +53,7 @@ class ServerContext:
             purged.
         password_slots: Bounds the password hashes running in worker
             threads at once (``PASSWORD_HASH_CONCURRENCY``, #141).
-        mail_requests: Client IP → times it had a registration mailed.
+        mail_requests: Client IP → times it had an account mail sent.
         trusted_proxies: Networks whose ``X-Forwarded-For`` is believed
             (``CONSENSUS_TRUSTED_PROXIES``, #201).
         proxy_warned: Whether ``client_ip`` has logged that a proxy hides
@@ -129,8 +129,8 @@ def build_context(host: str, port: int, multi_user: bool) -> ServerContext:
         if mail is None:
             logger.warning(
                 "No CONSENSUS_SMTP_HOST set: registration does not verify "
-                "email addresses, and it reveals whether an address already "
-                "has an account.")
+                "email addresses, it reveals whether an address already has "
+                "an account, and nobody can reset a forgotten password.")
         auth_db_path = os.path.join(get_data_dir(), "auth.db")
         auth_db = AuthDatabase(auth_db_path)
         auth_mgr = AuthManager(auth_db, mail)

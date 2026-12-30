@@ -12,6 +12,14 @@ from email.message import EmailMessage
 
 import pytest
 
+from consensus.auth import AuthManager, mailer
+from consensus.server.context import CTX_KEY
+from tests.server_helpers import (  # noqa: F401  (fixtures)
+    fast_hashing, make_client, server_home)
+
+#: The public address the links in the mails point at.
+BASE_URL = "https://consensus.example.com"
+
 
 class _Session(socketserver.StreamRequestHandler):
     """One SMTP conversation: enough of RFC 5321 for ``send_message``."""
@@ -75,9 +83,9 @@ class StubSMTPServer(socketserver.ThreadingTCPServer):
         return self.server_address[1]
 
     def last_token(self) -> str:
-        """The token of the confirmation link in the newest mail."""
+        """The token of the link in the newest mail."""
         body = self.mails[-1][1].get_content()
-        found = re.search(r"/#confirm=(\S+)", body)
+        found = re.search(r"/#\w+=(\S+)", body)
         assert found, body
         return found.group(1)
 
@@ -92,3 +100,23 @@ def smtp_server() -> Iterator[StubSMTPServer]:
         yield server
         server.shutdown()
         thread.join()
+
+
+@pytest.fixture
+async def mail_client(server_home, fast_hashing, smtp_server,  # noqa: F811
+                      monkeypatch):
+    """A ``--multi-user`` server that mails through the stub server."""
+    monkeypatch.setattr(mailer, "MAIL_RETRY_BASE_DELAY", 0)
+    for name, value in {
+            "HOST": "127.0.0.1", "PORT": str(smtp_server.port),
+            "SECURITY": "none", "FROM": "noreply@example.com"}.items():
+        monkeypatch.setenv(f"CONSENSUS_SMTP_{name}", value)
+    monkeypatch.setenv("CONSENSUS_BASE_URL", BASE_URL)
+    client = await make_client(multi_user=True)
+    yield client
+    await client.close()
+
+
+def auth_manager(client) -> AuthManager:
+    """The manager of *client*'s server."""
+    return client.app[CTX_KEY].auth_mgr

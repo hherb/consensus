@@ -188,6 +188,9 @@ They are protected by the CSRF middleware (except OAuth callbacks).
 | `/auth/register` | POST | `email`, `password`, `display_name?` | `{"user": {...}}` + sets cookie. With `CONSENSUS_SMTP_HOST` set only `email` counts: 202 `{"confirmation_sent": true}`, no cookie; 429 after 3 mails in an hour to one address (`+tag` aliases included) or 30 from one client, 503 when the mail fails |
 | `/auth/register/pending` | POST | `token` (from the mailed link) | `{"email"}`, the address it confirms; 400 when invalid, expired or already used, 404 without mail |
 | `/auth/register/confirm` | POST | `token` (from the mailed link), `password`, `display_name?` | `{"user": {...}}` + sets cookie; 404 without mail |
+| `/auth/reset` | POST | `email` | 202 `{"reset_sent": true}`, whether or not the address has an account; 429 after 3 reset mails in an hour to one address (`+tag` aliases and used links included) or 30 mails of either kind from one client, 503 when the mail fails, 404 without mail |
+| `/auth/reset/pending` | POST | `token` (from the mailed link) | `{"email"}`, the account it resets; 400 when invalid, expired or already used, or the account is disabled, 404 without mail |
+| `/auth/reset/confirm` | POST | `token` (from the mailed link), `password` | `{"user": {...}}` + sets cookie; every other session of the account ends; 404 without mail |
 | `/auth/login` | POST | `email`, `password` | `{"user": {...}}` + sets cookie |
 | `/auth/logout` | POST | *(none)* | `{"ok": true}` + clears cookie |
 | `/auth/status` | GET | *(none)* | `{"auth_required", "authenticated", "user", "oauth_providers", "email_confirmation"}` |

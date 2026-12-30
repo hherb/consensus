@@ -153,7 +153,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - Both modes share the same backend and feature set
 
 ### Authentication (Multi-User Mode)
-- **Email/password registration** with PBKDF2-SHA256 hashing (600k iterations, OWASP 2023); each hash records its own cost and is upgraded at the next sign-in if the cost is raised; optionally confirmed through a mailed link (`CONSENSUS_SMTP_HOST`)
+- **Email/password registration** with PBKDF2-SHA256 hashing (600k iterations, OWASP 2023); each hash records its own cost and is upgraded at the next sign-in if the cost is raised; optionally confirmed through a mailed link, with password reset by email (`CONSENSUS_SMTP_HOST`)
 - **OAuth sign-in** via GitHub, Google, LinkedIn, and Apple (Authorization Code flow)
 - **Multiple OAuth identities** per user account (link GitHub + Google to the same account); a provider-verified email links to the existing account and removes any password set on it, since whoever set it may not own the address; an unverified provider email neither links nor creates an account
 - **Secure token management** — SHA-256 hashed token storage, httpOnly cookies, 30-day TTL
@@ -339,7 +339,7 @@ In **multi-user mode**, users provide their own API keys via the browser UI (sto
 | `CONSENSUS_TRUSTED_PROXIES` | Comma-separated IPs or networks of your reverse proxies (e.g. `127.0.0.1`), so that the per-client limits count visitors by their own address (see [the manual](docs/user_manual/14_multi_user_and_auth.md#reverse-proxy)) |
 | `CONSENSUS_SESSION_DIR` | Custom directory for per-session SQLite databases |
 | `CONSENSUS_BASE_URL` | Public base URL for OAuth redirects and mailed links (e.g. `https://yourdomain.com`) |
-| `CONSENSUS_SMTP_HOST`, `_FROM`, `_USERNAME`, `_PASSWORD`, `_SECURITY`, `_PORT` | Mail server for confirming registrations by email (multi-user; optional, see [the manual](docs/user_manual/14_multi_user_and_auth.md)) |
+| `CONSENSUS_SMTP_HOST`, `_FROM`, `_USERNAME`, `_PASSWORD`, `_SECURITY`, `_PORT` | Mail server for confirming registrations and resetting passwords by email (multi-user; optional, see [the manual](docs/user_manual/14_multi_user_and_auth.md)) |
 | `CONSENSUS_GITHUB_CLIENT_ID` | GitHub OAuth app client ID |
 | `CONSENSUS_GITHUB_CLIENT_SECRET` | GitHub OAuth app client secret |
 | `CONSENSUS_GOOGLE_CLIENT_ID` | Google OAuth client ID |

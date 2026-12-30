@@ -173,20 +173,18 @@ def test_login_does_not_rehash_a_disabled_account(manager, monkeypatch):
 
 def test_login_rehash_does_not_undo_a_concurrent_lock_out(manager,
                                                           monkeypatch):
-    """An OAuth link clearing the password mid-login must win (#127)."""
+    """An OAuth link clearing the password mid-login must win (#127).
+
+    It lands after the session is issued, so only the rehash is left to undo
+    it; earlier, the login fails (test_login_mid_lock_out_gets_no_session).
+    """
     user, _ = manager.register("a@example.com", "long-enough")
     _raise_hash_cost(monkeypatch)
-    real_verify = module_of(auth.AuthManager).verify_password
-
-    def verify_then_lock_out(password, stored):
-        ok = real_verify(password, stored)
-        manager.db.link_oauth(user.id, "github", "1", lock_out_password=True)
-        return ok
-
-    monkeypatch.setattr(module_of(auth.AuthManager), "verify_password",
-                        verify_then_lock_out)
-    with pytest.raises(ValueError):
-        manager.login("a@example.com", "long-enough")
+    monkeypatch.setattr(
+        manager.db, "update_last_login",
+        lambda user_id: manager.db.link_oauth(user_id, "github", "1",
+                                              lock_out_password=True))
+    manager.login("a@example.com", "long-enough")
     assert manager.db.get_user_by_id(user.id).password_hash == ""
 
 

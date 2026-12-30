@@ -11,39 +11,18 @@ from pathlib import Path
 import pytest
 
 from consensus import server
-from consensus.auth import (
-    AuthManager, MIN_PASSWORD_LENGTH, database, mailer)
+from consensus.auth import AuthManager, MIN_PASSWORD_LENGTH, database
 from consensus.auth.constants import (
     CONFIRMATION_MAX_PER_ADDRESS, CONFIRMATION_TTL_HOURS, CONFIRMATION_WINDOW)
+from consensus.auth.manager import _LINK_FRAGMENTS
 from consensus.models import ConfigurationError
 from consensus.server import create_web_app, routes_auth
-from consensus.server.context import CTX_KEY
 from tests.server_helpers import (  # noqa: F401  (fixtures)
     TEST_EMAIL, TEST_PASSWORD, api, auth_cookie, fast_hashing, make_client,
     multi_client, server_home,
 )
-from tests.smtp_helpers import smtp_server  # noqa: F401  (fixture)
-
-BASE_URL = "https://consensus.example.com"
-
-
-@pytest.fixture
-async def mail_client(server_home, fast_hashing, smtp_server,  # noqa: F811
-                      monkeypatch):
-    """A ``--multi-user`` server that mails through the stub server."""
-    monkeypatch.setattr(mailer, "MAIL_RETRY_BASE_DELAY", 0)
-    for name, value in {
-            "HOST": "127.0.0.1", "PORT": str(smtp_server.port),
-            "SECURITY": "none", "FROM": "noreply@example.com"}.items():
-        monkeypatch.setenv(f"CONSENSUS_SMTP_{name}", value)
-    monkeypatch.setenv("CONSENSUS_BASE_URL", BASE_URL)
-    client = await make_client(multi_user=True)
-    yield client
-    await client.close()
-
-
-def auth_manager(client) -> AuthManager:
-    return client.app[CTX_KEY].auth_mgr
+from tests.smtp_helpers import (  # noqa: F401  (fixtures)
+    BASE_URL, auth_manager, mail_client, smtp_server)
 
 
 async def pending(client, token):
@@ -161,12 +140,12 @@ async def test_a_mail_that_may_have_arrived_counts_and_its_link_works(
 
 async def test_a_failed_cleanup_still_reports_the_mail_error(
         mail_client, smtp_server, monkeypatch, caplog):  # noqa: F811
-    def locked(token):
+    def locked(table, token):
         raise sqlite3.OperationalError("database is locked")
 
     smtp_server.refusals = ["550 no"]
     monkeypatch.setattr(auth_manager(mail_client).db,
-                        "delete_pending_registration", locked)
+                        "delete_mail_link", locked)
     assert (await ask(mail_client)).status == 503
     assert "database is locked" in caplog.text
 
@@ -279,14 +258,17 @@ async def test_a_used_link_says_so_before_a_password_is_typed(
 def test_the_auth_script_looks_up_ids_that_exist():
     # There is no JS test harness; a renamed id would break the form.
     static = Path(server.__file__).resolve().parents[1] / "static"
-    ids = set(re.findall(r"\$\('#([\w-]+)'\)",
-                         (static / "auth.js").read_text()))
+    script = (static / "auth.js").read_text()
+    ids = set(re.findall(r"'#([\w-]+)'", script))
     html = (static / "index.html").read_text()
-    assert {"confirm-btn", "confirm-email"} <= ids
+    assert {"confirm-btn", "confirm-email", "forgot-btn"} <= ids
     assert [i for i in sorted(ids) if f'id="{i}"' not in html] == []
+    # The script tells the mailed links apart by these.
+    for fragment in _LINK_FRAGMENTS.values():
+        assert f"'#{fragment}='" in script
 
 
-async def test_an_unknown_token_is_a_400(mail_client):
+async def test_an_unknown_token_is_a_400(mail_client):  # noqa: F811
     resp = await confirm(mail_client, "made-up")
     assert resp.status == 400
     assert "invalid or has expired" in (await resp.json())["error"]
@@ -340,7 +322,7 @@ async def test_confirming_hashes_off_the_event_loop(
     assert len(seen) == 1 and threading.get_ident() not in seen
 
 
-async def test_a_token_that_is_no_string_is_a_400(mail_client):
+async def test_a_token_that_is_no_string_is_a_400(mail_client):  # noqa: F811
     assert (await confirm(mail_client, 123)).status == 400
 
 
@@ -366,7 +348,7 @@ async def test_a_link_cannot_change_an_existing_account(
     assert login.status == 200
 
 
-async def test_status_tells_the_frontend(mail_client):
+async def test_status_tells_the_frontend(mail_client):  # noqa: F811
     body = await (await mail_client.get("/auth/status")).json()
     assert body["email_confirmation"] is True
 

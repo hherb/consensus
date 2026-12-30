@@ -43,9 +43,15 @@ export CONSENSUS_SMTP_PASSWORD="your-smtp-password"
 # CONSENSUS_SMTP_PORT: only if your server uses another port
 ```
 
-**Create one** then asks for the email address alone and sends a link. Opening the link shows the address and lets the user choose a display name and password, which creates the account. The link works for 24 hours, and one address, including its `+tag` variants, gets at most 3 mails per hour. One client IP address can request at most 30 mails per hour; behind a reverse proxy, set `CONSENSUS_TRUSTED_PROXIES` ([below](#reverse-proxy)), or all visitors share those 30. An address that already has an account receives a mail saying so, while the page shows the same message either way, so nobody else can find out who has an account.
+**Create one** then asks for the email address alone and sends a link. Opening the link shows the address and lets the user choose a display name and password, which creates the account. The link works for 24 hours, and one address, including its `+tag` variants, gets at most 3 of these mails per hour. One client IP address can request at most 30 mails per hour; behind a reverse proxy, set `CONSENSUS_TRUSTED_PROXIES` ([below](#reverse-proxy)), or all visitors share those 30. An address that already has an account receives a mail saying so, while the page shows the same message either way, so nobody else can find out who has an account.
 
-If one of these settings is missing or malformed (for example no `CONSENSUS_BASE_URL`), the server refuses to start and names the setting. It does not contact the mail server at startup: a wrong host or password shows only when someone registers, with the cause in the log, so register once yourself after setting this up. Accounts that existed before are not affected. There is no password reset by email.
+If one of these settings is missing or malformed (for example no `CONSENSUS_BASE_URL`), the server refuses to start and names the setting. It does not contact the mail server at startup: a wrong host or password shows only when someone registers or resets a password, with the cause in the log, so register once yourself after setting this up. Accounts that existed before are not affected.
+
+#### Resetting a forgotten password
+
+With mail set up as above, the sign-in form shows **Forgot your password?**. Enter the email address and click it: Consensus mails a link that opens a form to choose a new password. The link works once, within 60 minutes, and one address gets at most 3 of these mails per hour, used links included. They are counted apart from registration mails, but the 30 per client IP address cover both. Setting the password signs you in and ends every other session of the account. An account that signs in with an OAuth provider can get a password this way too, and keeps its provider sign-in.
+
+The page shows the same message for an address without an account; that address receives a mail saying so. Without mail there is no password reset.
 
 ### OAuth Providers
 

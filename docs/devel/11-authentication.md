@@ -14,7 +14,8 @@ their fixes keep, are listed in [Contracts to keep](contracts.md).
 The auth system supports two registration paths:
 
 1. **Email/password** — registration with PBKDF2-SHA256 hashing, confirmed
-   through a mailed link when `CONSENSUS_SMTP_HOST` is set (#139)
+   through a mailed link when `CONSENSUS_SMTP_HOST` is set (#139), which also
+   allows a password reset by email
 2. **OAuth** — Authorization Code flow for GitHub, Google, LinkedIn, and Apple
 
 Both paths produce an auth token stored as an httpOnly cookie. The token is
@@ -77,6 +78,7 @@ the main `Database` class. In multi-user mode, auth data lives in a dedicated
 | `user_oauth_identities` | Multiple OAuth identities per user (provider + oauth_id) |
 | `oauth_states` | CSRF state tokens for OAuth flow (10-minute TTL) |
 | `pending_registrations` | Hashed tokens of mailed confirmation links (24-hour TTL); a request for a taken address gets a row too, so the per-address limit treats both alike |
+| `password_resets` | The same for password reset links (60-minute TTL, used up by a reset); an address without an account gets a row too |
 
 An OAuth sign-up stores its identity only in the `users` columns
 `oauth_provider` and `oauth_id`; the first `link_oauth()` copies it into
@@ -97,16 +99,18 @@ Lookups check that table first and fall back to the `users` columns.
 | `change_password(user_id, new_password, expected=None)` | Store a fresh hash; with `expected`, only while the stored hash still equals it (compare-and-swap) |
 | `revoke_token()` / `revoke_all_tokens()` | Revoke one session / every session of a user |
 | `store_oauth_state()` / `consume_oauth_state()` | CSRF protection for OAuth flow |
-| `create_pending_registration()` / `pending_registration_email()` / `delete_pending_registration()` | Issue (rate-limited per address, `+tag` aliases counted together), look up and drop a confirmation link |
+| `create_mail_link()` / `mail_link_email()` / `delete_mail_link()` | Issue (rate-limited per address, `+tag` aliases counted together), look up and drop a mailed link; the first argument is its table, `PENDING_REGISTRATIONS` or `PASSWORD_RESETS` |
+| `reset_password()` | Set the password a reset link allows, revoke every session, use up the account's reset links (their rows still count towards the limit) and start a new session, in one transaction |
 
 ### `AuthManager`
 
-High-level API used by `server/` (`routes_auth.py`). `login`, `register` and
-`confirm_registration` are synchronous and CPU-bound (PBKDF2), so the route
-handlers run them through `routes_auth._hash_off_loop`: `asyncio.to_thread`,
-at most `PASSWORD_HASH_CONCURRENCY` (4) at once via
-`ServerContext.password_slots`, so a burst of sign-ins never blocks the event
-loop or takes the default executor that DNS lookups share (#141).
+High-level API used by `server/` (`routes_auth.py`). `login`, `register`,
+`confirm_registration` and `reset_password` are synchronous and CPU-bound
+(PBKDF2), so the route handlers run them through
+`routes_auth._hash_off_loop`: `asyncio.to_thread`, at most
+`PASSWORD_HASH_CONCURRENCY` (4) at once via `ServerContext.password_slots`, so
+a burst of sign-ins never blocks the event loop or takes the default executor
+that DNS lookups share (#141).
 `AuthDatabase` reads go through `_query_one` under the write lock, so a
 worker-thread read never lands inside another write's transaction. Methods:
 
@@ -116,6 +120,9 @@ worker-thread read never lands inside another write's transaction. Methods:
 | `request_registration(email)` | With mail configured: send a new address a confirmation link and a taken one a notice. Async |
 | `pending_email(link_token)` | The address a mailed link confirms; `ValueError` when the link is unknown or expired, or the address has an account by now |
 | `confirm_registration(link_token, password, display_name)` | Create the account the link confirms + token |
+| `request_password_reset(email)` | With mail configured: send the address of an active account a reset link and any other a notice. Async |
+| `reset_email(link_token)` | The address a reset link is for; `ValueError` when it is unknown, expired or used, or the account is disabled |
+| `reset_password(link_token, password)` | Set the password, end every other session, return user + token |
 | `login(email, password)` | Authenticate, return user + token. Checks the password before reporting a disabled account; re-hashes an older-cost hash after success |
 | `logout(token)` | Revoke a single token |
 | `get_current_user(token)` | Validate token, return `User` or `None` |
@@ -193,6 +200,9 @@ They are protected by the CSRF middleware (except OAuth callbacks).
 | `/auth/register` | POST | Register with email/password. With mail configured: mail a confirmation link (202) |
 | `/auth/register/pending` | POST | Tell which address a mailed link confirms, or that it is expired or used (404 without mail) |
 | `/auth/register/confirm` | POST | Create the account a mailed link confirms (404 without mail) |
+| `/auth/reset` | POST | Mail a password reset link (202; 404 without mail, as the next two) |
+| `/auth/reset/pending` | POST | Tell which account a reset link is for, or that it is expired or used |
+| `/auth/reset/confirm` | POST | Set the new password and sign in |
 | `/auth/login` | POST | Login with email/password |
 | `/auth/logout` | POST | Revoke current token, clear cookie |
 | `/auth/status` | GET | Check auth state (returns `auth_required`, `authenticated`, `user`, `oauth_providers`, `email_confirmation`) |
@@ -225,15 +235,16 @@ Two global variables track auth state:
 
 1. `bootstrap()` creates the API adapter
 2. In web mode, calls `checkAuthStatus()` which fetches `/auth/status`
-3. If `auth_required && !authUser`, or the page was opened from a
-   confirmation link (`#confirm=<token>`), shows the login screen or the
-   form that finishes the registration (`showAuthPhase()`)
+3. If `auth_required && !authUser`, or the page was opened from a mailed link
+   (`#confirm=<token>` or `#reset=<token>`), shows the login screen or the
+   form that finishes the registration or reset (`showAuthPhase()`)
 4. Otherwise, initializes the app normally
 
 ### Auth UI
 
 - **`#auth-phase`** — login/register forms with toggle between them, and the
-  form a confirmation link opens
+  form a mailed link opens (one form; `LINK_FORMS` in `auth.js` holds what
+  differs between a confirmation and a reset)
 - **`#user-bar`** — top bar showing authenticated user name + sign out button
 - **OAuth buttons** — rendered dynamically from `/auth/status` response
 - **401 handling** — `WebAPI._post()` intercepts 401 responses and redirects
@@ -251,7 +262,7 @@ a sign-out.
 |----------|----------|-------------|
 | `CONSENSUS_BASE_URL` | For OAuth and mail | Public base URL (e.g. `https://yourdomain.com`). Used for OAuth redirect URIs and the links in mails |
 | `CONSENSUS_TRUSTED_PROXIES` | Behind a proxy | Comma-separated IPs or networks of your reverse proxies (e.g. `127.0.0.1`), whose `X-Forwarded-For` is believed. Without it the per-client limits count all visitors as one |
-| `CONSENSUS_SMTP_HOST` | No | SMTP server. Setting it turns email confirmation on; a missing or malformed mail setting then stops the start |
+| `CONSENSUS_SMTP_HOST` | No | SMTP server. Setting it turns email confirmation and password reset on; a missing or malformed mail setting then stops the start |
 | `CONSENSUS_SMTP_FROM` | With mail | Plain address mail is sent from |
 | `CONSENSUS_SMTP_SECURITY` | No | `starttls` (default), `ssl` or `none` |
 | `CONSENSUS_SMTP_PORT` | No | Default 587, 465 or 25, by security |
@@ -279,15 +290,18 @@ OAuth providers only appear in the UI when both client ID and secret are set.
   all-zero dummy hash at the current count, so it costs what a wrong
   password on an up-to-date hash does. Registration says when an email is
   taken only if no mail is configured (#139)
-- Hashing off the event loop: login and registration run in a worker
-  thread, bounded by `PASSWORD_HASH_CONCURRENCY`
+- Hashing off the event loop: login, registration and password reset run in
+  a worker thread, bounded by `PASSWORD_HASH_CONCURRENCY`
 - Tokens: `secrets.token_urlsafe(32)`, SHA-256 hashed in DB, httpOnly cookie
 - CSRF: a POST to `/api/` or `/auth/` must be `application/json` or carry
   the `X-Consensus-Request` header
 - Brute-force: 5 attempts per email per 5 minutes
-- Confirmation mails: `CONFIRMATION_MAX_PER_ADDRESS` (3) per address, its
-  `+tag` aliases included, and `MAIL_RATE_LIMIT_MAX` (30) per client IP, each
-  per hour
+- Confirmation and reset mails: `CONFIRMATION_MAX_PER_ADDRESS` (3) of each kind
+  per address, its `+tag` aliases included, and `MAIL_RATE_LIMIT_MAX` (30) of
+  both together per client IP, each per hour
+- Password reset: only with mail configured; the reply is the same for an
+  unknown address; a link works once, for `PASSWORD_RESET_TTL_MINUTES`, and
+  ends every other session of the account
 - Client IP: the peer's, or behind a proxy in `CONSENSUS_TRUSTED_PROXIES` the
   last `X-Forwarded-For` hop that is not one of them; IPv6 counts by /64
 - OAuth state: cryptographically random, 10-minute expiry, single-use

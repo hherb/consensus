@@ -11,11 +11,20 @@ export let authUser = null;
 /** @type {boolean} Whether the server requires authentication */
 export let authRequired = false;
 
-/** @type {boolean} Whether registration is confirmed through a mailed link */
+/** @type {boolean} Whether the server mails registration and reset links */
 let _emailConfirmation = false;
 
-/** Start of the URL fragment a confirmation email links to */
-const CONFIRM_HASH = '#confirm=';
+/** What the form a mailed link opens says and calls, by the link's fragment */
+const LINK_FORMS = {
+    '#confirm=': {
+        route: '/auth/register', title: 'Finish Creating Your Account',
+        button: 'Create Account', busy: 'Creating…', failed: 'Registration failed',
+    },
+    '#reset=': {
+        route: '/auth/reset', title: 'Choose a New Password',
+        button: 'Set Password', busy: 'Saving…', failed: 'Could not set the password',
+    },
+};
 
 /** @type {boolean} Whether auth event listeners have been attached */
 let _authListenersAttached = false;
@@ -29,18 +38,19 @@ export function setAuthUser(user) {
 }
 
 /**
- * The token of the confirmation link this page was opened from.
- * @returns {string} The token, or '' when it was opened any other way or the
- *   server does not confirm registrations by email
+ * The mailed link this page was opened from.
+ * @returns {object|null} Its token and LINK_FORMS entry, or null when the page
+ *   was opened any other way or the server sends no mail
  */
-export function confirmToken() {
+export function mailedLink() {
     const hash = window.location.hash;
-    return _emailConfirmation && hash.startsWith(CONFIRM_HASH)
-        ? hash.slice(CONFIRM_HASH.length) : '';
+    const start = Object.keys(LINK_FORMS).find((key) => hash.startsWith(key));
+    return _emailConfirmation && start && hash.length > start.length
+        ? { ...LINK_FORMS[start], token: hash.slice(start.length) } : null;
 }
 
-/** Drop the confirmation token from the address bar and the history entry. */
-function clearConfirmToken() {
+/** Drop the link's token from the address bar and the history entry. */
+function clearMailedLink() {
     window.history.replaceState(null, '', window.location.pathname);
 }
 
@@ -104,7 +114,7 @@ function renderOAuthButtons(providers) {
 
 /**
  * Show the authentication phase (login/register screen, or the form that
- * finishes a registration when the page was opened from a confirmation link).
+ * finishes a registration or a password reset when a mailed link was opened).
  */
 export function showAuthPhase() {
     show('#auth-phase');
@@ -112,33 +122,40 @@ export function showAuthPhase() {
     hide('#discussion-phase');
     hide('#user-bar');
 
-    const confirming = confirmToken();
-    (confirming ? hide : show)('#auth-login-form');
-    (confirming ? show : hide)('#auth-confirm-form');
+    const link = mailedLink();
+    (link ? hide : show)('#auth-login-form');
+    (link ? show : hide)('#auth-confirm-form');
     hide('#auth-register-form');
     if (_emailConfirmation) {
         // Name and password are chosen once the address is confirmed.
         hide('#register-name-group');
         hide('#register-password-group');
         $('#register-btn').textContent = 'Email Me a Confirmation Link';
+        show('#forgot-btn');
     }
 
     attachAuthListeners();
-    if (confirming) showConfirmAddress();
+    if (link) showLinkForm(link);
 }
 
 /**
- * Show which address the confirmation link is for. The form can be sent only
- * once it is on screen: whoever opens the link may not be who asked for it.
+ * Word the form for the link and show which address it is for. The form can be
+ * sent only once that is on screen: whoever opens the link may not be who
+ * asked for it.
+ * @param {object} link - From mailedLink()
  */
-async function showConfirmAddress() {
+async function showLinkForm(link) {
     const button = $('#confirm-btn');
     button.disabled = true;
+    button.textContent = link.button;
+    $('#confirm-title').textContent = link.title;
+    // An account being reset has its name already.
+    (link.route === '/auth/register' ? show : hide)('#confirm-name-group');
     try {
-        const resp = await fetch('/auth/register/pending', {
+        const resp = await fetch(`${link.route}/pending`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: confirmToken() }),
+            body: JSON.stringify({ token: link.token }),
         });
         if (!resp.ok) {
             showAuthError('confirm-error', await replyError(resp, 'Could not check this link'));
@@ -148,7 +165,7 @@ async function showConfirmAddress() {
         $('#confirm-email').value = data.email;
         button.disabled = false;
     } catch (err) {
-        console.error('Could not look up the confirmation link:', err);
+        console.error('Could not look up the mailed link:', err);
         showAuthError('confirm-error', 'Connection error. Reload the page to try again.');
     }
 }
@@ -165,6 +182,7 @@ function attachAuthListeners() {
     $('#login-password').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') doLogin();
     });
+    $('#forgot-btn').addEventListener('click', submitForgot);
     $('#show-register-link').addEventListener('click', (e) => {
         e.preventDefault();
         hide('#auth-login-form');
@@ -185,7 +203,7 @@ function attachAuthListeners() {
     });
     $('#confirm-login-link').addEventListener('click', (e) => {
         e.preventDefault();
-        clearConfirmToken();
+        clearMailedLink();
         // Reload: whoever opened the link may be signed in already.
         window.location.reload();
     });
@@ -198,10 +216,10 @@ function attachAuthListeners() {
 
     $('#logout-btn').addEventListener('click', doLogout);
 
-    // A confirmation link pasted into a tab already on this page changes
+    // A mailed link pasted into a tab already on this page changes
     // only the fragment, which loads nothing by itself.
     window.addEventListener('hashchange', () => {
-        if (confirmToken()) window.location.reload();
+        if (mailedLink()) window.location.reload();
     });
 }
 
@@ -225,6 +243,7 @@ async function doLogin() {
     const email = $('#login-email').value.trim();
     const password = $('#login-password').value;
     hide('#auth-error');
+    hide('#auth-notice');
 
     if (!email || !password) {
         showAuthError('auth-error', 'Please enter email and password');
@@ -248,6 +267,50 @@ async function doLogin() {
         console.error('Could not sign in:', err);
         showAuthError('auth-error', 'Connection error. Please try again.');
     }
+}
+
+/**
+ * Have a password reset link mailed to the address in the login form.
+ */
+async function doForgot() {
+    const email = $('#login-email').value.trim();
+    hide('#auth-error');
+    hide('#auth-notice');
+
+    if (!email) {
+        showAuthError('auth-error', 'Enter your email above first');
+        return;
+    }
+
+    try {
+        const resp = await fetch('/auth/reset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email }),
+        });
+        if (!resp.ok) {
+            showAuthError('auth-error', await replyError(resp, 'Could not send the email'));
+            return;
+        }
+        showMailNotice('#auth-notice', email, 'choose a new password');
+    } catch (err) {
+        console.error('Could not ask for a password reset:', err);
+        showAuthError('auth-error', 'Connection error. Please try again.');
+    }
+}
+
+/**
+ * Tell that a mail with a link is on its way.
+ * @param {string} selector - The form's status region
+ * @param {string} email - Where it was sent
+ * @param {string} purpose - What the link is for
+ */
+function showMailNotice(selector, email, purpose) {
+    const notice = $(selector);
+    // Shown first: a status region is announced when its text changes.
+    show(notice);
+    notice.textContent = `We sent an email to ${email}. Open the link in it to `
+        + `${purpose}. If it does not arrive, check your spam folder.`;
 }
 
 /**
@@ -298,11 +361,7 @@ async function doRegister() {
         }
         const data = await resp.json();
         if (data.confirmation_sent) {
-            const notice = $('#register-notice');
-            // Shown first: a status region is announced when its text changes.
-            show(notice);
-            notice.textContent = `We sent an email to ${email}. Open the link `
-                + 'in it to finish. If it does not arrive, check your spam folder.';
+            showMailNotice('#register-notice', email, 'finish');
             return;
         }
         // Reload rather than resume: bootstrap() returned before init() and
@@ -315,9 +374,11 @@ async function doRegister() {
 }
 
 /**
- * Finish a registration: set name and password for the confirmed address.
+ * Finish what the mailed link is for: set the password, and for a new account
+ * the name, of its address.
+ * @param {object} link - From mailedLink()
  */
-async function doConfirm() {
+async function doConfirm(link) {
     const password = $('#confirm-password').value;
     hide('#confirm-error');
 
@@ -327,23 +388,23 @@ async function doConfirm() {
     }
 
     try {
-        const resp = await fetch('/auth/register/confirm', {
+        const resp = await fetch(`${link.route}/confirm`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                token: confirmToken(),
+                token: link.token,
                 password,
                 display_name: $('#confirm-name').value.trim(),
             }),
         });
         if (!resp.ok) {
-            showAuthError('confirm-error', await replyError(resp, 'Registration failed'));
+            showAuthError('confirm-error', await replyError(resp, link.failed));
             return;
         }
-        clearConfirmToken();
+        clearMailedLink();
         window.location.reload();
     } catch (err) {
-        console.error('Could not finish the registration:', err);
+        console.error('Could not set the password:', err);
         showAuthError('confirm-error', 'Connection error. Please try again.');
     }
 }
@@ -351,8 +412,16 @@ async function doConfirm() {
 /** Send the registration form once. */
 const submitRegister = () => whileBusy('#register-btn', 'Sending…', doRegister);
 
-/** Send the confirmation form once. */
-const submitConfirm = () => whileBusy('#confirm-btn', 'Creating…', doConfirm);
+/** Ask for a password reset link once. */
+const submitForgot = () => whileBusy('#forgot-btn', 'Sending…', doForgot);
+
+/** Send the form a mailed link opened once. */
+const submitConfirm = () => {
+    const link = mailedLink();
+    // Gone when the address was edited since: show what it says now.
+    if (!link) window.location.reload();
+    else whileBusy('#confirm-btn', link.busy, () => doConfirm(link));
+};
 
 /**
  * Handle logout.
