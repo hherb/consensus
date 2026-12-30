@@ -31,7 +31,7 @@ DEFINED_IN = {
     "AuthToken": "models",
     "MailError": "mailer",
     "MailSettings": "mailer",
-    "RegistrationLimitError": "manager",
+    "MailLimitError": "manager",
     "User": "models",
     "build_oauth_authorize_url": "oauth",
     "exchange_oauth_code": "oauth",

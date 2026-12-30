@@ -3,11 +3,14 @@
 import asyncio
 import logging
 import sqlite3
-from typing import Optional
+from typing import Callable, Optional
 
 from .constants import (
     CONFIRMATION_TTL_HOURS,
     MIN_PASSWORD_LENGTH,
+    PASSWORD_RESET_TTL_MINUTES,
+    PASSWORD_RESETS,
+    PENDING_REGISTRATIONS,
     SIGN_IN_DEADLINE_SECONDS,
 )
 from .database import AuthDatabase
@@ -20,13 +23,13 @@ logger = logging.getLogger(__name__)
 
 
 _CONFIRM_SUBJECT = "Confirm your Consensus registration"
-_CONFIRM_BODY = """\
+_CONFIRM_BODY = f"""\
 Someone, probably you, asked to create a Consensus account for this address.
 Open this link to choose a password and finish:
 
-{link}
+{{link}}
 
-The link works for {hours} hours. If you did not ask for this, ignore this
+The link works for {CONFIRMATION_TTL_HOURS} hours. If you did not ask for this, ignore this
 mail: no account is created unless the link is used.
 """
 _TAKEN_ERROR = "This address already has an account. Please sign in."
@@ -37,16 +40,41 @@ but it already has one. Sign in the way you did before:
 
 {base_url}/
 
+If you forgot your password, choose "Forgot your password?" on that page.
 If you did not ask for this, ignore this mail: nothing has changed.
 """
+_RESET_SUBJECT = "Reset your Consensus password"
+_RESET_BODY = f"""\
+Someone, probably you, asked to reset the password of the Consensus account
+with this address. Open this link to choose a new one:
+
+{{link}}
+
+The link works once, within {PASSWORD_RESET_TTL_MINUTES} minutes. Using it signs you out everywhere
+else. If you did not ask for this, ignore this mail: nothing has changed.
+"""
+_RESET_LINK_ERROR = ("This link is invalid, has expired or was already used. "
+                     "Please ask for a new one.")
+_NO_ACCOUNT_SUBJECT = "No Consensus account to reset"
+_NO_ACCOUNT_BODY = """\
+Someone, probably you, asked to reset the password of a Consensus account
+with this address, but it has no active account. Perhaps you signed up with
+another address:
+
+{base_url}/
+
+If you did not ask for this, ignore this mail: nothing has changed.
+"""
+#: What the frontend tells the links apart by (``static/auth.js``).
+_LINK_FRAGMENTS = {PENDING_REGISTRATIONS: "confirm", PASSWORD_RESETS: "reset"}
 
 
-class RegistrationLimitError(ValueError):
-    """An address was sent too many confirmation mails recently."""
+class MailLimitError(ValueError):
+    """An address was sent too many mails recently."""
 
 
 def _check_password(password: str) -> None:
-    """Raise ValueError unless *password* is long enough to register with."""
+    """Raise ValueError unless *password* is long enough for an account."""
     if len(password) < MIN_PASSWORD_LENGTH:
         raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH}"
                          " characters")
@@ -66,7 +94,8 @@ class AuthManager:
 
     With *mail* settings, a registration goes through
     :meth:`request_registration` and :meth:`confirm_registration`; without
-    them, :meth:`register` creates the account at once (#139).
+    them, :meth:`register` creates the account at once (#139). A password
+    reset needs mail: :meth:`request_password_reset`, :meth:`reset_password`.
     """
 
     def __init__(self, db: AuthDatabase,
@@ -101,36 +130,65 @@ class AuthManager:
 
         Raises:
             ValueError: The address is invalid.
-            RegistrationLimitError: It had too many mails recently.
+            MailLimitError: It had too many mails recently.
             MailError: The mail could not be sent.
         """
-        assert self.mail is not None  # the route checks
         email = email.strip().lower()
+        await self._mail_link(
+            PENDING_REGISTRATIONS, email,
+            link_mail=(_CONFIRM_SUBJECT, _CONFIRM_BODY),
+            notice=(_TAKEN_SUBJECT, _TAKEN_BODY),
+            wants_link=lambda user: user is None)
+
+    async def request_password_reset(self, email: str) -> None:
+        """Mail *email* a link to choose a new password, or a notice.
+
+        An address without an active account gets the notice; the rest is as
+        in :meth:`request_registration`, errors included.
+        """
+        email = email.strip().lower()
+        await self._mail_link(
+            PASSWORD_RESETS, email,
+            link_mail=(_RESET_SUBJECT, _RESET_BODY),
+            notice=(_NO_ACCOUNT_SUBJECT, _NO_ACCOUNT_BODY),
+            wants_link=lambda user: user is not None and user.is_active)
+
+    async def _mail_link(self, table: str, email: str,
+                         link_mail: tuple[str, str], notice: tuple[str, str],
+                         wants_link: Callable[[Optional[User]], bool]) -> None:
+        """Mail *email* a link kept in *table*, or a notice without one.
+
+        Both cost the same work, so the reply does not tell which was sent.
+
+        Args:
+            table: ``PENDING_REGISTRATIONS`` or ``PASSWORD_RESETS``.
+            email: The normalised address.
+            link_mail: Subject and body of the mail with the link.
+            notice: Subject and body of the mail without one.
+            wants_link: Whether the address's account, if any, gets the link.
+        """
+        assert self.mail is not None  # the route checks
         if not is_mailable(email):
             raise ValueError("Valid email address required")
-        link_token = self.db.create_pending_registration(email)
+        link_token = self.db.create_mail_link(table, email)
         if link_token is None:
-            raise RegistrationLimitError(
-                "Too many registration emails for this address. "
+            raise MailLimitError(
+                "Too many emails for this address. "
                 "Please check your inbox, or try again later.")
+        subject, body = (link_mail if wants_link(
+            self.db.get_user_by_email(email)) else notice)
         base_url = self.mail.base_url
-        if self.db.get_user_by_email(email):
-            subject = _TAKEN_SUBJECT
-            body = _TAKEN_BODY.format(base_url=base_url)
-        else:
-            subject = _CONFIRM_SUBJECT
-            # In the fragment, which no server or proxy log ever sees.
-            body = _CONFIRM_BODY.format(
-                link=f"{base_url}/#confirm={link_token}",
-                hours=CONFIRMATION_TTL_HOURS)
         try:
-            await send_mail(self.mail, email, subject, body)
+            await send_mail(self.mail, email, subject, body.format(
+                base_url=base_url,
+                # In the fragment, which no server or proxy log ever sees.
+                link=f"{base_url}/#{_LINK_FRAGMENTS[table]}={link_token}"))
         except MailError as exc:
             # A mail that may still arrive keeps its link and counts, or a
             # slow mail server would switch the limit off.
             if not exc.maybe_sent:
                 try:
-                    self.db.delete_pending_registration(link_token)
+                    self.db.delete_mail_link(table, link_token)
                 except sqlite3.Error:
                     logger.exception("Could not drop the link of a mail "
                                      "that was not sent")
@@ -142,7 +200,7 @@ class AuthManager:
         Raises ValueError if the link is unknown or expired, or the address
         has an account by now, such as after the link was used.
         """
-        email = self.db.pending_registration_email(link_token)
+        email = self.db.mail_link_email(PENDING_REGISTRATIONS, link_token)
         if not email:
             raise ValueError("This confirmation link is invalid or has "
                              "expired. Please register again.")
@@ -170,6 +228,37 @@ class AuthManager:
             )
         except ValueError:  # the address was taken since the check
             raise ValueError(_TAKEN_ERROR) from None
+        return user, self.db.create_token(user.id)
+
+    def reset_email(self, link_token: str) -> str:
+        """The address a mailed reset link is for.
+
+        Raises ValueError if the link is unknown, expired or used, or the
+        account is disabled.
+        """
+        email = self.db.mail_link_email(PASSWORD_RESETS, link_token)
+        user = self.db.get_user_by_email(email) if email else None
+        if not user or not user.is_active:
+            raise ValueError(_RESET_LINK_ERROR)
+        return user.email
+
+    def reset_password(self, link_token: str,
+                       password: str) -> tuple[User, str]:
+        """Set a new password through a mailed link and sign in.
+
+        Ends every other session: whoever knew the old password may hold
+        one. OAuth identities stay linked.
+
+        Returns (user, token) tuple.
+        Raises ValueError if the password is too short or
+        :meth:`reset_email` refuses the link.
+        """
+        _check_password(password)
+        self.reset_email(link_token)  # before the cost of a hash
+        user = self.db.reset_password(link_token, password)
+        if user is None:  # used, expired or disabled since the check
+            raise ValueError(_RESET_LINK_ERROR)
+        self.db.update_last_login(user.id)
         return user, self.db.create_token(user.id)
 
     def login(self, email: str, password: str) -> tuple[User, str]:

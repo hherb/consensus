@@ -21,6 +21,7 @@
             <div id="auth-login-form" class="card auth-card">
                 <h2>Sign In</h2>
                 <div id="auth-error" class="auth-error hidden" role="alert"></div>
+                <div id="auth-notice" class="auth-notice hidden" role="status"></div>
 
                 <div class="form-group">
                     <label for="login-email">Email</label>
@@ -31,6 +32,8 @@
                     <input id="login-password" type="password" placeholder="Password" autocomplete="current-password">
                 </div>
                 <button id="login-btn" class="btn btn-primary btn-large" style="width:100%">Sign In</button>
+                <!-- Shown when the server can send mail -->
+                <button id="forgot-btn" class="btn btn-ghost btn-sm hidden" style="width:100%">Forgot your password?</button>
 
                 <div id="oauth-providers" class="auth-oauth-section hidden">
                     <div class="auth-divider"><span>or continue with</span></div>
@@ -74,16 +77,16 @@
                 </p>
             </div>
 
-            <!-- Opened from the link in a confirmation email -->
+            <!-- Opened from the link in a confirmation or password reset email -->
             <div id="auth-confirm-form" class="card auth-card hidden">
-                <h2>Finish Creating Your Account</h2>
+                <h2 id="confirm-title">Finish Creating Your Account</h2>
                 <div id="confirm-error" class="auth-error hidden" role="alert"></div>
 
                 <div class="form-group">
                     <label for="confirm-email">Account for</label>
                     <input id="confirm-email" type="email" readonly autocomplete="username">
                 </div>
-                <div class="form-group">
+                <div id="confirm-name-group" class="form-group">
                     <label for="confirm-name">Display Name</label>
                     <input id="confirm-name" type="text" placeholder="Your name" autocomplete="name">
                 </div>

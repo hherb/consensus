@@ -6,14 +6,15 @@ import logging
 import os
 import secrets
 import time
-from typing import Callable, TypeVar
+from typing import Awaitable, Callable, TypeVar
 
 from aiohttp import web
 
 from ..auth import (
     AUTH_TOKEN_TTL,
+    AuthManager,
     MailError,
-    RegistrationLimitError,
+    MailLimitError,
     User,
     build_oauth_authorize_url,
     get_available_oauth_providers,
@@ -31,6 +32,9 @@ from .request_io import non_string_field, read_json_object
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
+
+_NO_CONFIRMATION = "Email confirmation not enabled"
+_NO_RESET = "Password reset not enabled"
 
 
 async def _hash_off_loop(request: web.Request, fn: Callable[..., _T],
@@ -68,29 +72,53 @@ def _may_request_mail(ctx: ServerContext, client: str) -> bool:
     return True
 
 
-async def _mail_confirmation(request: web.Request,
-                             email: str) -> web.Response:
-    """Mail a confirmation link; the reply is the same for a taken address."""
-    ctx = request.app[CTX_KEY]
-    assert ctx.auth_mgr is not None  # the caller checks
+async def _send_account_mail(request: web.Request,
+                             send: Callable[[str], Awaitable[None]],
+                             email: str, sent: str) -> web.Response:
+    """Mail *email* through *send*; the reply never tells of an account.
+
+    Args:
+        request: The request, for the per-client limit.
+        send: ``AuthManager.request_registration`` or
+            ``request_password_reset``.
+        email: The address as typed.
+        sent: Key of the 202 body.
+    """
     client = client_ip(request)
-    if not _may_request_mail(ctx, client):
-        logger.warning("Refused a registration mail: client %s reached %d in "
+    if not _may_request_mail(request.app[CTX_KEY], client):
+        logger.warning("Refused an account mail: client %s reached %d in "
                        "%d s", client, MAIL_RATE_LIMIT_MAX,
                        MAIL_RATE_LIMIT_WINDOW)
         return web.json_response(
-            {"error": "Too many registrations. Please try again later."},
+            {"error": "Too many emails requested. Please try again later."},
             status=429)
     try:
-        await ctx.auth_mgr.request_registration(email)
-    except RegistrationLimitError as e:
+        await send(email)
+    except MailLimitError as e:
         return web.json_response({"error": str(e)}, status=429)
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
     except MailError as e:
         return web.json_response({"error": f"{e} ({log_pointer()})."},
                                  status=503)
-    return web.json_response({"confirmation_sent": True}, status=202)
+    return web.json_response({sent: True}, status=202)
+
+
+async def _mail_route_input(
+        request: web.Request, disabled: str, *fields: str
+) -> tuple[AuthManager, dict] | web.Response:
+    """The manager and JSON body of a route that exists only with mail.
+
+    Returns the 404 (*disabled*) or 400 to answer with instead when mail is
+    not configured, or the body or one of its string *fields* is malformed.
+    """
+    mgr = request.app[CTX_KEY].auth_mgr
+    if not mgr or not mgr.mail:
+        return web.json_response({"error": disabled}, status=404)
+    data = await read_json_object(request)
+    if data is None:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    return non_string_field(data, fields) or (mgr, data)
 
 
 async def handle_auth_register(request: web.Request) -> web.StreamResponse:
@@ -111,7 +139,9 @@ async def handle_auth_register(request: web.Request) -> web.StreamResponse:
     if bad:
         return bad
     if ctx.auth_mgr.mail:
-        return await _mail_confirmation(request, data.get("email", ""))
+        return await _send_account_mail(
+            request, ctx.auth_mgr.request_registration,
+            data.get("email", ""), "confirmation_sent")
 
     try:
         user, token = await _hash_off_loop(
@@ -132,19 +162,12 @@ async def handle_auth_register_pending(
 
     A POST, so that the token stays out of URLs and logs.
     """
-    ctx = request.app[CTX_KEY]
-    if not ctx.auth_mgr or not ctx.auth_mgr.mail:
-        return web.json_response(
-            {"error": "Email confirmation not enabled"}, status=404,
-        )
-    data = await read_json_object(request)
-    if data is None:
-        return web.json_response({"error": "Invalid JSON"}, status=400)
-    bad = non_string_field(data, ("token",))
-    if bad:
-        return bad
+    found = await _mail_route_input(request, _NO_CONFIRMATION, "token")
+    if isinstance(found, web.Response):
+        return found
+    mgr, data = found
     try:
-        email = ctx.auth_mgr.pending_email(data.get("token", ""))
+        email = mgr.pending_email(data.get("token", ""))
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
     return web.json_response({"email": email})
@@ -153,28 +176,63 @@ async def handle_auth_register_pending(
 async def handle_auth_register_confirm(
         request: web.Request) -> web.StreamResponse:
     """Create the account a mailed link confirms, and sign it in (#139)."""
-    ctx = request.app[CTX_KEY]
-    if not ctx.auth_mgr or not ctx.auth_mgr.mail:
-        return web.json_response(
-            {"error": "Email confirmation not enabled"}, status=404,
-        )
-    data = await read_json_object(request)
-    if data is None:
-        return web.json_response({"error": "Invalid JSON"}, status=400)
-    bad = non_string_field(data, ("token", "password", "display_name"))
-    if bad:
-        return bad
-
+    found = await _mail_route_input(request, _NO_CONFIRMATION, "token",
+                                    "password", "display_name")
+    if isinstance(found, web.Response):
+        return found
+    mgr, data = found
     try:
         user, token = await _hash_off_loop(
-            request, ctx.auth_mgr.confirm_registration,
+            request, mgr.confirm_registration,
             link_token=data.get("token", ""),
             password=data.get("password", ""),
             display_name=data.get("display_name", ""),
         )
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
-    return _signed_in(ctx, user, token)
+    return _signed_in(request.app[CTX_KEY], user, token)
+
+
+async def handle_auth_reset(request: web.Request) -> web.StreamResponse:
+    """Mail a password reset link; the same reply for an unknown address."""
+    found = await _mail_route_input(request, _NO_RESET, "email")
+    if isinstance(found, web.Response):
+        return found
+    mgr, data = found
+    return await _send_account_mail(request, mgr.request_password_reset,
+                                    data.get("email", ""), "reset_sent")
+
+
+async def handle_auth_reset_pending(
+        request: web.Request) -> web.StreamResponse:
+    """Tell which account a mailed reset link is for."""
+    found = await _mail_route_input(request, _NO_RESET, "token")
+    if isinstance(found, web.Response):
+        return found
+    mgr, data = found
+    try:
+        email = mgr.reset_email(data.get("token", ""))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response({"email": email})
+
+
+async def handle_auth_reset_confirm(
+        request: web.Request) -> web.StreamResponse:
+    """Set the password a mailed reset link allows, and sign in."""
+    found = await _mail_route_input(request, _NO_RESET, "token", "password")
+    if isinstance(found, web.Response):
+        return found
+    mgr, data = found
+    try:
+        user, token = await _hash_off_loop(
+            request, mgr.reset_password,
+            link_token=data.get("token", ""),
+            password=data.get("password", ""),
+        )
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return _signed_in(request.app[CTX_KEY], user, token)
 
 
 async def handle_auth_login(request: web.Request) -> web.StreamResponse:

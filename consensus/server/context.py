@@ -53,7 +53,7 @@ class ServerContext:
             purged.
         password_slots: Bounds the password hashes running in worker
             threads at once (``PASSWORD_HASH_CONCURRENCY``, #141).
-        mail_requests: Client IP → times it had a registration mailed.
+        mail_requests: Client IP → times it had an account mail sent.
         trusted_proxies: Networks whose ``X-Forwarded-For`` is believed
             (``CONSENSUS_TRUSTED_PROXIES``, #201).
         proxy_warned: Whether ``client_ip`` has logged that a proxy hides

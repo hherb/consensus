@@ -50,7 +50,17 @@ MAIL_DEADLINE_SECONDS = SIGN_IN_DEADLINE_SECONDS
 MAIL_CONCURRENCY = 4
 #: How long a mailed confirmation link works.
 CONFIRMATION_TTL_HOURS = 24
-#: Confirmation mails one address may get per window, whoever asks. Its
+#: How long a mailed password reset link works.
+PASSWORD_RESET_TTL_MINUTES = 60
+#: Tables of mailed links. The values are SQL names, never user input.
+PENDING_REGISTRATIONS = "pending_registrations"
+PASSWORD_RESETS = "password_resets"
+#: Seconds the links of each table work.
+MAIL_LINK_TTL = {
+    PENDING_REGISTRATIONS: CONFIRMATION_TTL_HOURS * 3600,
+    PASSWORD_RESETS: PASSWORD_RESET_TTL_MINUTES * 60,
+}
+#: Mails of each kind one address may get per window, whoever asks. Its
 #: ``+tag`` aliases count as one (``database.inbox_key``); for others, such as
 #: Gmail's dots, only the per-client limit (``MAIL_RATE_LIMIT_MAX``) holds.
 CONFIRMATION_MAX_PER_ADDRESS = 3

@@ -75,7 +75,24 @@ before the move. Keep these when touching `consensus/auth/`:
     nothing after the server's acceptance (the reply to QUIT) is a failure.
   - `/auth/register` is outside the `/api/` limiter, so with mail on it has
     its own: `MAIL_RATE_LIMIT_MAX` per `MAIL_RATE_LIMIT_WINDOW` and client
-    (`context.client_ip`, below).
+    (`context.client_ip`, below). `/auth/reset` shares that count.
+- **Password reset by email** (only with `CONSENSUS_SMTP_HOST`; the routes are
+  a 404 without it) uses the same machinery, `AuthManager._mail_link` and the
+  `*_mail_link` methods of `AuthDatabase`, so every rule above holds for it.
+  The two kinds of link live in separate tables, and a token of one is refused
+  by the other's routes. What differs:
+  - An address without an *active* account gets a notice instead of a link; the
+    reply is the same.
+  - `AuthDatabase.reset_password` sets the hash, revokes **every** session and
+    deletes all the account's reset links in one transaction: whoever knew the
+    old password, such as a squatter from before mail was configured, is out.
+    A disabled account is neither reset nor enabled.
+  - OAuth identities stay linked, also one made from an unverified email before
+    #128 (those accounts were left as they are).
+  - An OAuth-only account can get a password this way: the link proves the
+    address, which is all a registration proves.
+  - Three requests an hour for `+tag` variants of an address keep its owner
+    from getting a link, as they do for a registration (the price of #201).
 - **An OAuth reply without an email *or* provider user id is refused** —
   an empty id would match another empty-id account via the legacy columns.
   Ids go through `oauth._provider_id`, so a JSON `null` id stays empty
@@ -111,7 +128,7 @@ before the move. Keep these when touching `consensus/auth/`:
   reveals a taken email only when no mail is configured (#139).
 - **Login and registration hash off the event loop** (#141):
   `routes_auth._hash_off_loop` runs `AuthManager.login` / `register` /
-  `confirm_registration` via `asyncio.to_thread`, at most
+  `confirm_registration` / `reset_password` via `asyncio.to_thread`, at most
   `PASSWORD_HASH_CONCURRENCY` at once (`ServerContext.password_slots`), so a
   burst cannot take the default executor that DNS lookups share. Because the
   rate-limit check and the result are now split by an await, **the handler
@@ -131,9 +148,9 @@ Tests: `tests/test_auth_db.py`, `_manager.py`, `_oauth_exchange.py`,
 `tests/auth_helpers.install_routes`, which scripts retries with a list), and
 the guard `tests/test_auth_facade.py`. Patch through the defining module
 (`auth_helpers.module_of`); `fast_hashing` lowers PBKDF2 rounds. Mail:
-`tests/test_auth_mailer.py` and `tests/test_server_registration_mail.py` drive
-the real `smtplib` against `tests/smtp_helpers.StubSMTPServer`; the TLS modes
-only against a fake client.
+`tests/test_auth_mailer.py`, `tests/test_server_registration_mail.py` and
+`tests/test_server_password_reset.py` drive the real `smtplib` against
+`tests/smtp_helpers.StubSMTPServer`; the TLS modes only against a fake client.
 
 ## Web server (`server/`, #61 slice 16 — keep these contracts)
 

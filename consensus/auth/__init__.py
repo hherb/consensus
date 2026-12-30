@@ -3,7 +3,7 @@
 Used only in multi-user web mode (``--web --multi-user``); desktop and
 single-user web run without authentication.  Two ways to sign in:
 - Email + password registration, no external deps; confirmed by email when
-  ``CONSENSUS_SMTP_HOST`` is set.
+  ``CONSENSUS_SMTP_HOST`` is set, which also offers a password reset.
 - OAuth: GitHub, Google, LinkedIn, Apple sign-in via the standard
   Authorization Code flow.
 
@@ -34,7 +34,7 @@ from .constants import (
 )
 from .database import AuthDatabase
 from .mailer import MailError, MailSettings, load_mail_settings
-from .manager import AuthManager, RegistrationLimitError
+from .manager import AuthManager, MailLimitError
 from .models import AuthToken, User
 from .oauth import (
     build_oauth_authorize_url,
@@ -60,8 +60,8 @@ __all__ = [
     "AuthManager",
     "AuthToken",
     "MailError",
+    "MailLimitError",
     "MailSettings",
-    "RegistrationLimitError",
     "User",
     "build_oauth_authorize_url",
     "exchange_oauth_code",

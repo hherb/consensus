@@ -315,7 +315,8 @@ maintain these invariants:
 - **Email ownership:** an OAuth sign-up or link needs an email the provider
   says is verified (#128). With `CONSENSUS_SMTP_HOST` set, a password
   registration is confirmed through a mailed link and does not reveal a taken
-  address (#139).
+  address (#139). A forgotten password is reset the same way: the link works
+  once, for an hour, and ends every other session of the account.
 
 - **OAuth state tokens:** Cryptographically random, stored in the database
   with a 10-minute TTL, consumed on use (single-use).

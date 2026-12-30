@@ -1,8 +1,8 @@
-"""Outgoing mail for registration: settings from the environment, sending.
+"""Outgoing account mail: settings from the environment, sending.
 
 Optional (#139): with ``CONSENSUS_SMTP_HOST`` set, a registration is confirmed
 through a mailed link, so ``/auth/register`` answers a taken address exactly
-as it answers a new one.
+as it answers a new one, and a forgotten password can be reset through one.
 """
 
 import asyncio
@@ -83,7 +83,7 @@ def is_mailable(address: str) -> bool:
     """Whether *address* is exactly one plain ASCII ``local@domain``.
 
     A list of addresses, a display name, a comment or a line break fails, so
-    a registration can only ever mail the one address it names.
+    a request can only ever mail the one address it names.
     """
     if len(address) > MAX_EMAIL_LENGTH or not address.isascii():
         return False
@@ -265,5 +265,5 @@ async def send_mail(settings: MailSettings, to: str, subject: str,
             raise MailError(
                 "The mail server did not confirm the email in time. Check "
                 "your inbox before you try again", maybe_sent=True) from exc
-        raise MailError("Could not send the confirmation email. Check the "
-                        "address, or try again later") from exc
+        raise MailError("Could not send the email. Check the address, or "
+                        "try again later") from exc
