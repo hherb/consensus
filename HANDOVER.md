@@ -1,10 +1,10 @@
 # HANDOVER
 
 _Last updated: 2026-12-29. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #198 (#194,
-#196). PR #199 (open) closes #186, #191, #193 and #195. The suite is at **4928
-passed, 9 skipped** on macOS and 4925 passed, 12 skipped on Linux with a
-working bubblewrap (each skips the other's sandbox tests)._
+everything merged since (git history; contracts below), up to PR #200, which
+closes #128 and #139. The suite is at **5014 passed, 9 skipped** on macOS;
+last run on Linux before that PR: 4925 passed, 12 skipped with a working
+bubblewrap (each skips the other's sandbox tests)._
 
 ## Where the project stands
 
@@ -14,7 +14,7 @@ working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 4928 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 6`, ~45 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5014 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 6`, ~45 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -191,42 +191,6 @@ Tests: `tests/test_error_text.py`, `tests/test_tools.py` (`SECRET`),
 `tests/test_server_api.py`, `tests/test_tools_memory_*.py`
 (`TestErrorTextIsSafe`), `tests/test_mcp_http_client.py`.
 
-## URL fetches and tool loading (#102 — keep these contracts)
-
-- **A guarded fetch connects only to the addresses its guard checked.** A
-  `guard` returns the addresses a request may reach
-  (`require_public_host` returns every checked one); `_guard_hook` records
-  them under the request's `raw_host`, which is the very string httpcore
-  passes to `connect_tcp`, and `http_pinning.PinnedBackend` connects only to
-  those and refuses an unchecked host. httpcore takes the TLS SNI name from
-  the origin, so certificates are still verified against the hostname. httpx
-  takes no network backend, so `pinned_transport` rebuilds the transport's
-  `_pool` (private; `tests/test_http_fetch_pinning.py` drives real
-  httpx/httpcore over a mock socket backend and fails if it stops
-  connecting). **When `getproxies()` has a proxy for any scheme (`http`,
-  `https` or `all`), the stock transport is kept** — repo owner's call:
-  env/system proxies keep working and the proxy resolves the name. Any
-  scheme counts because a transport switches off httpx's env proxies for
-  every hop and a redirect can change scheme; the first such fetch logs a
-  warning. A guard that returns no address is refused at once
-  (`FetchRejected`), not retried. `install_transport` in tests drops the
-  pinned transport for its `MockTransport`.
-- **`Retry-After` sets the wait** (never below our own backoff); a wait past
-  `FETCH_MAX_RETRY_AFTER` (30 s) or the deadline's time left gives up at once
-  ("after 1 attempt: HTTP 429 (retry after 60s)"). `max_retries < 1` is a
-  `ValueError`.
-- **`doc_add` is self-timed** (`DOC_ADD_DEADLINE`, 180 s; in
-  `SELF_TIMED_TOOL_NAMES`): its summary call alone may take `LLM_TIMEOUT`.
-  Storage never awaits, so a timed-out call stores nothing. `ingest_document`
-  parses in `asyncio.to_thread`, so a large PDF no longer stalls the loop.
-
-Tests: `tests/test_http_fetch.py`, `_pinning.py`, `_guard.py`,
-`tests/test_tools_document_doc_add_budget.py` (the real fetch and
-`ingest_document`, cut off in the fetch, parse or summary, store nothing;
-once stored, a document is not cancelled, #162),
-`tests/test_app_characterization.py` (`failed_provider_record`); each new
-branch was mutation-checked.
-
 ## Sandbox worker (#97, #163, #166, #169, #179, #189, #191, #196 — keep this contract)
 
 **On Linux the worker runs under bubblewrap when that works** (#191, repo
@@ -342,14 +306,17 @@ through `helpers.save_method_state`. The full contract is in
 [`docs/devel/contracts.md`](docs/devel/contracts.md); read it before touching
 the rotation, roles, or a `method_state` write.
 
-## Authentication, web server, visitor URLs, model list, tool loading, pricing
+## Authentication, web server, URL fetches, visitor URLs, model list, tool loading, pricing
 
-The `auth/` and `server/` contracts, the public-hosts-only rule for a
+The `auth/` and `server/` contracts (incl. registration confirmed by email,
+#139, and no account from an unverified provider email, #128), URL fetches
+pinned to the checked addresses (#102), the public-hosts-only rule for a
 `--multi-user` visitor's provider, MCP and embedding URLs (#185, #186), the
 model list and its pickers (#187, #190, #194), tool packages that fail to load
 (#96) and pricing downloads (#115, #118) live in
 [`docs/devel/contracts.md`](docs/devel/contracts.md); read it before touching
-`auth/`, `server/`, `ConsensusApp._init_*_tools`, `pricing.py`,
+`auth/`, `server/`, `http_fetch.py`, `http_pinning.py`, `doc_add` in
+`tools_document/`, `ConsensusApp._init_*_tools`, `pricing.py`,
 `static/model-list.js`, `http_retry.py`, or code that builds an `AIClient`.
 
 ## Open work
@@ -404,6 +371,11 @@ doc naming the old file.
 
 ### Deferred follow-ups (no issue filed)
 
+- No password reset, though a server with `CONSENSUS_SMTP_HOST` could now mail
+  one (`auth/mailer.py`, `pending_registrations`). It would also let an owner
+  reclaim an address someone registered before mail was configured.
+- Mail was checked against a local stub only, not a real SMTP server over
+  STARTTLS or TLS.
 - Panel diversity: family-level model grouping (`gpt-4o` vs `gpt-4o-mini`
   count as different estimators today) and a "diversify" auto-suggest.
 - ToT expansion refines in place; add child generation if the beam starves.
@@ -421,11 +393,11 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- Need the repo owner's call: #139 registration reveals a taken email and
-  #128 an unverified OAuth sign-up can pre-hijack an address. Both want an
-  email-verification design.
-- Suggested next: that design; or a ⬜ item in `ROADMAP.md` (Argument
-  Mapping, Tournament / Superforecasting, lazy message loading).
+- #201 (mail limits behind a reverse proxy, and for aliases of one inbox) and
+  #202 (the confirmation form does not say which address it is for), both left
+  over from PR #200.
+- Suggested next: password reset by email (above); or a ⬜ item in `ROADMAP.md`
+  (Argument Mapping, Tournament / Superforecasting, lazy message loading).
 
 ## Conventions and gotchas for the next session
 
@@ -502,4 +474,6 @@ doc naming the old file.
   {"triage"}`.
 - **Evidence gating annotates, never blocks** — see
   `memory/evidence-gating-philosophy.md`.
+- **#139, #128 (2026-12-29):** email confirmation is optional
+  (`CONSENSUS_SMTP_*`), and an unverified provider email opens no account.
 - **#156 (2026-12-27):** `add_document` keeps its `fidelity` default.

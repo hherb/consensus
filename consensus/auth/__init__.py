@@ -2,7 +2,8 @@
 
 Used only in multi-user web mode (``--web --multi-user``); desktop and
 single-user web run without authentication.  Two ways to sign in:
-- Email + password registration, no external deps.
+- Email + password registration, no external deps; confirmed by email when
+  ``CONSENSUS_SMTP_HOST`` is set.
 - OAuth: GitHub, Google, LinkedIn, Apple sign-in via the standard
   Authorization Code flow.
 
@@ -11,7 +12,8 @@ No additional libraries are needed.
 
 The package splits the former ``auth.py`` (issue #61): ``constants``,
 ``models``, ``passwords``, ``database`` (``AuthDatabase``), ``oauth``
-(provider helpers and code exchange) and ``manager`` (``AuthManager``).
+(provider helpers and code exchange), ``mailer`` (SMTP) and ``manager``
+(``AuthManager``).
 This facade re-exports the public API; private helpers are imported from
 their submodule.
 """
@@ -31,7 +33,8 @@ from .constants import (
     SIGN_IN_RETRY_BASE_DELAY,
 )
 from .database import AuthDatabase
-from .manager import AuthManager
+from .mailer import MailError, MailSettings, load_mail_settings
+from .manager import AuthManager, RegistrationLimitError
 from .models import AuthToken, User
 from .oauth import (
     build_oauth_authorize_url,
@@ -56,11 +59,15 @@ __all__ = [
     "AuthDatabase",
     "AuthManager",
     "AuthToken",
+    "MailError",
+    "MailSettings",
+    "RegistrationLimitError",
     "User",
     "build_oauth_authorize_url",
     "exchange_oauth_code",
     "get_available_oauth_providers",
     "hash_password",
+    "load_mail_settings",
     "needs_rehash",
     "verify_password",
 ]

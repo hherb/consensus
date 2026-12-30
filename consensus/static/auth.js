@@ -11,6 +11,12 @@ export let authUser = null;
 /** @type {boolean} Whether the server requires authentication */
 export let authRequired = false;
 
+/** @type {boolean} Whether registration is confirmed through a mailed link */
+let _emailConfirmation = false;
+
+/** Start of the URL fragment a confirmation email links to */
+const CONFIRM_HASH = '#confirm=';
+
 /** @type {boolean} Whether auth event listeners have been attached */
 let _authListenersAttached = false;
 
@@ -20,6 +26,22 @@ let _authListenersAttached = false;
  */
 export function setAuthUser(user) {
     authUser = user;
+}
+
+/**
+ * The token of the confirmation link this page was opened from.
+ * @returns {string} The token, or '' when it was opened any other way or the
+ *   server does not confirm registrations by email
+ */
+export function confirmToken() {
+    const hash = window.location.hash;
+    return _emailConfirmation && hash.startsWith(CONFIRM_HASH)
+        ? hash.slice(CONFIRM_HASH.length) : '';
+}
+
+/** Drop the confirmation token from the address bar and the history entry. */
+function clearConfirmToken() {
+    window.history.replaceState(null, '', window.location.pathname);
 }
 
 /** SVG icons for OAuth providers */
@@ -37,17 +59,21 @@ const OAUTH_ICONS = {
 export async function checkAuthStatus() {
     try {
         const resp = await fetch('/auth/status');
-        if (!resp.ok) return;
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         authRequired = data.auth_required;
+        _emailConfirmation = Boolean(data.email_confirmation);
         if (data.authenticated && data.user) {
             authUser = data.user;
         }
         if (authRequired && data.oauth_providers) {
             renderOAuthButtons(data.oauth_providers);
         }
-    } catch {
-        // Auth endpoint not available (e.g. desktop mode) — continue without auth
+    } catch (err) {
+        // Web mode only (bootstrap()), where the server always answers this.
+        console.error('Could not check the sign-in status:', err);
+        showToast('Could not check whether you are signed in. '
+            + 'Reload the page to try again.');
     }
 }
 
@@ -77,7 +103,8 @@ function renderOAuthButtons(providers) {
 }
 
 /**
- * Show the authentication phase (login/register screen).
+ * Show the authentication phase (login/register screen, or the form that
+ * finishes a registration when the page was opened from a confirmation link).
  */
 export function showAuthPhase() {
     show('#auth-phase');
@@ -85,34 +112,70 @@ export function showAuthPhase() {
     hide('#discussion-phase');
     hide('#user-bar');
 
-    show('#auth-login-form');
+    const confirming = confirmToken();
+    (confirming ? hide : show)('#auth-login-form');
+    (confirming ? show : hide)('#auth-confirm-form');
     hide('#auth-register-form');
-
-    if (!_authListenersAttached) {
-        _authListenersAttached = true;
-
-        $('#login-btn').addEventListener('click', doLogin);
-        $('#login-password').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') doLogin();
-        });
-        $('#show-register-link').addEventListener('click', (e) => {
-            e.preventDefault();
-            hide('#auth-login-form');
-            show('#auth-register-form');
-        });
-
-        $('#register-btn').addEventListener('click', doRegister);
-        $('#register-password').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') doRegister();
-        });
-        $('#show-login-link').addEventListener('click', (e) => {
-            e.preventDefault();
-            hide('#auth-register-form');
-            show('#auth-login-form');
-        });
-
-        $('#logout-btn').addEventListener('click', doLogout);
+    if (_emailConfirmation) {
+        // Name and password are chosen once the address is confirmed.
+        hide('#register-name-group');
+        hide('#register-password-group');
+        $('#register-btn').textContent = 'Email Me a Confirmation Link';
     }
+
+    attachAuthListeners();
+}
+
+/**
+ * Attach every listener of the auth forms and the user bar, once. Both phases
+ * call it: a page that starts signed in shows the forms after a sign-out.
+ */
+function attachAuthListeners() {
+    if (_authListenersAttached) return;
+    _authListenersAttached = true;
+
+    $('#login-btn').addEventListener('click', doLogin);
+    $('#login-password').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') doLogin();
+    });
+    $('#show-register-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        hide('#auth-login-form');
+        show('#auth-register-form');
+    });
+
+    $('#register-btn').addEventListener('click', submitRegister);
+    $('#register-password').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitRegister();
+    });
+    $('#register-email').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && _emailConfirmation) submitRegister();
+    });
+
+    $('#confirm-btn').addEventListener('click', submitConfirm);
+    $('#confirm-password').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitConfirm();
+    });
+    $('#confirm-login-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        clearConfirmToken();
+        // Reload: whoever opened the link may be signed in already.
+        window.location.reload();
+    });
+
+    $('#show-login-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        hide('#auth-register-form');
+        show('#auth-login-form');
+    });
+
+    $('#logout-btn').addEventListener('click', doLogout);
+
+    // A confirmation link pasted into a tab already on this page changes
+    // only the fragment, which loads nothing by itself.
+    window.addEventListener('hashchange', () => {
+        if (confirmToken()) window.location.reload();
+    });
 }
 
 /**
@@ -124,10 +187,7 @@ export function showAppPhase() {
     if (authUser) {
         show('#user-bar');
         $('#user-bar-name').textContent = authUser.display_name || authUser.email;
-        if (!_authListenersAttached) {
-            _authListenersAttached = true;
-            $('#logout-btn').addEventListener('click', doLogout);
-        }
+        attachAuthListeners();
     }
 }
 
@@ -164,6 +224,27 @@ async function doLogin() {
 }
 
 /**
+ * Run a form's request with its button disabled, so that it is sent once
+ * however often the button or Enter is pressed.
+ * @param {string} selector - The form's button
+ * @param {string} label - Button text while the request runs
+ * @param {() => Promise<void>} request - Sends the form
+ */
+async function whileBusy(selector, label, request) {
+    const button = $(selector);
+    if (button.disabled) return;
+    const idleLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = label;
+    try {
+        await request();
+    } finally {
+        button.disabled = false;
+        button.textContent = idleLabel;
+    }
+}
+
+/**
  * Handle registration form submission.
  */
 async function doRegister() {
@@ -171,8 +252,9 @@ async function doRegister() {
     const email = $('#register-email').value.trim();
     const password = $('#register-password').value;
     hide('#register-error');
+    hide('#register-notice');
 
-    if (!email || !password) {
+    if (!email || (!password && !_emailConfirmation)) {
         showAuthError('register-error', 'Please fill in all fields');
         return;
     }
@@ -188,6 +270,14 @@ async function doRegister() {
             showAuthError('register-error', data.error || 'Registration failed');
             return;
         }
+        if (data.confirmation_sent) {
+            const notice = $('#register-notice');
+            // Shown first: a status region is announced when its text changes.
+            show(notice);
+            notice.textContent = `We sent an email to ${email}. Open the link `
+                + 'in it to finish. If it does not arrive, check your spam folder.';
+            return;
+        }
         // Reload rather than resume: bootstrap() returned before init() and
         // the SSE stream for a signed-out page, so neither has run yet.
         window.location.reload();
@@ -195,6 +285,46 @@ async function doRegister() {
         showAuthError('register-error', 'Connection error. Please try again.');
     }
 }
+
+/**
+ * Finish a registration: set name and password for the confirmed address.
+ */
+async function doConfirm() {
+    const password = $('#confirm-password').value;
+    hide('#confirm-error');
+
+    if (!password) {
+        showAuthError('confirm-error', 'Please choose a password');
+        return;
+    }
+
+    try {
+        const resp = await fetch('/auth/register/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                token: confirmToken(),
+                password,
+                display_name: $('#confirm-name').value.trim(),
+            }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            showAuthError('confirm-error', data.error || 'Registration failed');
+            return;
+        }
+        clearConfirmToken();
+        window.location.reload();
+    } catch (err) {
+        showAuthError('confirm-error', 'Connection error. Please try again.');
+    }
+}
+
+/** Send the registration form once. */
+const submitRegister = () => whileBusy('#register-btn', 'Sending…', doRegister);
+
+/** Send the confirmation form once. */
+const submitConfirm = () => whileBusy('#confirm-btn', 'Creating…', doConfirm);
 
 /**
  * Handle logout.

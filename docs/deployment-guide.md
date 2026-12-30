@@ -272,6 +272,15 @@ CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
 XDG_DATA_HOME=/opt/consensus/data
 HOME=/opt/consensus/data/home
 
+# === RECOMMENDED: confirm registrations by email ===
+# Without these, anyone can register any address and can find out whether an
+# address has an account. STARTTLS on port 587; for TLS on port 465 add
+# CONSENSUS_SMTP_SECURITY=ssl
+# CONSENSUS_SMTP_HOST=smtp.example.com
+# CONSENSUS_SMTP_FROM=noreply@yourdomain.com
+# CONSENSUS_SMTP_USERNAME=
+# CONSENSUS_SMTP_PASSWORD=
+
 # === OPTIONAL: OAuth providers ===
 # Uncomment and fill in to enable OAuth login (see Section 12)
 # CONSENSUS_GITHUB_CLIENT_ID=
@@ -292,7 +301,7 @@ limits (`DEFAULT_MAX_SESSIONS` = 100 concurrent sessions,
 requests per `RATE_LIMIT_WINDOW` = 60 s) and per-email login limit (5 per
 5 minutes) are in `consensus/server/constants.py`.
 
-> **Replace `yourdomain.com`** with your actual domain name in both `CONSENSUS_BASE_URL` and `CONSENSUS_ALLOWED_ORIGINS`.
+> **Replace `yourdomain.com`** with your actual domain name in `CONSENSUS_BASE_URL`, `CONSENSUS_ALLOWED_ORIGINS` and, if used, `CONSENSUS_SMTP_FROM`.
 
 ### 7.2 Protect the Environment File
 

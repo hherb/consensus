@@ -467,6 +467,14 @@ oauth_states (
     redirect_uri TEXT NOT NULL DEFAULT '',
     created_at  REAL NOT NULL
 )
+
+-- Registrations waiting for their mailed link (24-hour TTL)
+pending_registrations (
+    token_hash  TEXT PRIMARY KEY,  -- SHA-256 of the token in the link
+    email       TEXT NOT NULL,
+    created_at  REAL NOT NULL
+)
+-- INDEX idx_pending_registrations_email ON pending_registrations(email)
 ```
 
 An OAuth sign-up stores its identity only in the `users` columns

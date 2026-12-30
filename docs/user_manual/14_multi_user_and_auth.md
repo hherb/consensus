@@ -27,7 +27,25 @@ Users can register (**Create one** on the sign-in screen) with:
 
 Passwords are hashed using PBKDF2-SHA256 with 600,000 iterations (OWASP 2023 recommendation). Each stored hash records its own iteration count, so if a later version raises the count, a user's hash is upgraded automatically at their next successful sign-in. (Hashes in this format cannot be read by older versions of Consensus, so downgrading after an upgrade locks out password users.) Brute-force protection limits login attempts to 5 per email address per 5-minute window. A sign-in attempt with an unknown email takes as long as one with a wrong password, so timing does not reveal which emails have accounts.
 
-Email addresses are not verified at registration, and an account's email cannot be changed afterwards.
+An account's email cannot be changed after registration.
+
+#### Confirming the address by email
+
+By default Consensus does not verify the address, and registering with one that already has an account says so. To verify addresses, let Consensus send mail:
+
+```bash
+export CONSENSUS_BASE_URL="https://consensus.example.com"   # the links point here
+export CONSENSUS_SMTP_HOST="smtp.example.com"
+export CONSENSUS_SMTP_FROM="noreply@example.com"
+export CONSENSUS_SMTP_USERNAME="your-smtp-user"
+export CONSENSUS_SMTP_PASSWORD="your-smtp-password"
+# CONSENSUS_SMTP_SECURITY: starttls (default, port 587), ssl (465) or none (25)
+# CONSENSUS_SMTP_PORT: only if your server uses another port
+```
+
+**Create one** then asks for the email address alone and sends a link. Opening the link lets the user choose a display name and password, which creates the account. The link works for 24 hours, and one address gets at most 3 mails per hour. One client IP address can request at most 30 mails per hour; behind a reverse proxy Consensus sees only the proxy's address, so all visitors share those 30. An address that already has an account receives a mail saying so, while the page shows the same message either way, so nobody else can find out who has an account.
+
+If one of these settings is missing or malformed (for example no `CONSENSUS_BASE_URL`), the server refuses to start and names the setting. It does not contact the mail server at startup: a wrong host or password shows only when someone registers, with the cause in the log, so register once yourself after setting this up. Accounts that existed before are not affected. There is no password reset by email.
 
 ### OAuth Providers
 
@@ -59,7 +77,7 @@ export CONSENSUS_APPLE_CLIENT_SECRET="your-client-secret"
 
 OAuth buttons appear on the login screen only for providers that have both a client ID and a client secret configured.
 
-Users can link multiple OAuth identities to a single account: signing in with a provider whose **verified** email matches an existing account links that provider to it. If that account had a password, the password is removed and the account's other sessions are signed out — registration never verified the email, so the provider's verification is taken as proof of who owns the address. From then on, sign in with the provider. If the provider does not confirm that the email is verified, Consensus refuses to link and asks you to sign in with your existing method.
+Users can link multiple OAuth identities to a single account: signing in with a provider whose **verified** email matches an existing account links that provider to it. If that account had a password, the password is removed and the account's other sessions are signed out — whoever registered it may not own the address, so the provider's verification is taken as proof of who does. From then on, sign in with the provider. If the provider does not confirm that the email is verified, Consensus neither links nor creates an account: verify the address with the provider first, or sign in another way.
 
 A provider sign-in that takes longer than 45 seconds (retries included) is abandoned with "did not answer in time. Please try again." before any account or session is created.
 

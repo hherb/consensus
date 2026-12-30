@@ -283,11 +283,14 @@ globals:
 **Bootstrap flow:**
 1. `bootstrap()` creates the API adapter
 2. In web mode, calls `checkAuthStatus()` which fetches `/auth/status`
-3. If `authRequired && !authUser`, shows the login screen
+3. If `authRequired && !authUser`, or the page was opened from a confirmation
+   link (`#confirm=<token>`), shows the login screen or the form that finishes
+   the registration
 4. Otherwise, initialises the app normally
 
 **UI elements:**
-- **`#auth-phase`** — login/register forms with a toggle between them
+- **`#auth-phase`** — login/register forms with a toggle between them, and the
+  form a confirmation link opens
 - **`#user-bar`** — top bar showing the authenticated user's display name and a
   sign-out button
 - **OAuth buttons** — rendered dynamically based on configured providers

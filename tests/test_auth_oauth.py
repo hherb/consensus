@@ -80,8 +80,9 @@ async def test_verified_email_links_existing_account(manager, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_new_user_created_even_if_unverified(manager, monkeypatch):
-    # No existing account → creating a brand new user carries no takeover risk.
+async def test_unverified_email_creates_no_account(manager, monkeypatch):
+    # Whoever holds the unverified provider account could otherwise squat the
+    # address and keep access once its owner signs in elsewhere (#128).
     _patch_exchange(monkeypatch, {
         "email": "new@example.com",
         "name": "New",
@@ -89,6 +90,40 @@ async def test_new_user_created_even_if_unverified(manager, monkeypatch):
         "oauth_id": "new-789",
         "email_verified": False,
     })
-    user, token = await manager.oauth_callback("google", "code", "https://x/cb")
-    assert user.email == "new@example.com"
+    with pytest.raises(ValueError, match="did not confirm"):
+        await manager.oauth_callback("google", "code", "https://x/cb")
+    assert manager.db.get_user_by_email("new@example.com") is None
+
+
+@pytest.mark.asyncio
+async def test_unverified_refusal_does_not_reveal_an_account(
+        manager, monkeypatch):
+    # The same words whether or not the address has an account (#139).
+    replies = []
+    for existing in (False, True):
+        if existing:
+            manager.db.create_user(email="a@example.com", password="pw")
+        _patch_exchange(monkeypatch, {
+            "email": "a@example.com", "oauth_id": "x-1",
+            "email_verified": False,
+        })
+        with pytest.raises(ValueError) as exc:
+            await manager.oauth_callback("google", "code", "https://x/cb")
+        replies.append(str(exc.value))
+    assert replies[0] == replies[1]
+
+
+@pytest.mark.asyncio
+async def test_a_known_identity_signs_in_even_if_unverified(
+        manager, monkeypatch):
+    # Accounts made before #128 keep working.
+    user = manager.db.create_user(email="old@example.com",
+                                  oauth_provider="google", oauth_id="old-1")
+    _patch_exchange(monkeypatch, {
+        "email": "old@example.com", "oauth_id": "old-1",
+        "email_verified": False,
+    })
+    signed_in, token = await manager.oauth_callback(
+        "google", "code", "https://x/cb")
+    assert signed_in.id == user.id
     assert token

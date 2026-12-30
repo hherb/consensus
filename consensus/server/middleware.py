@@ -11,7 +11,7 @@ from ..visitor_urls import public_hosts_only
 from .constants import (
     CSRF_HEADER, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW, RequestHandler,
 )
-from .context import CTX_KEY, extract_auth_token, prune_stale
+from .context import CTX_KEY, client_ip, extract_auth_token, prune_stale
 
 
 @web.middleware
@@ -76,12 +76,7 @@ async def rate_limit_middleware(request: web.Request,
     if not request.path.startswith("/api/"):
         return await handler(request)
 
-    # Key on the peer IP only.  A client-supplied cookie must never be
-    # the rate-limit key: an unauthenticated caller could otherwise rotate
-    # the cookie to get a fresh bucket per request and bypass the limit.
-    transport = request.transport
-    peername = transport.get_extra_info("peername") if transport else None
-    client_key = peername[0] if peername else "unknown"
+    client_key = client_ip(request)
 
     now = time.time()
     window_start = now - RATE_LIMIT_WINDOW

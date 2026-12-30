@@ -5,13 +5,50 @@ import logging
 import sqlite3
 from typing import Optional
 
-from .constants import MIN_PASSWORD_LENGTH, SIGN_IN_DEADLINE_SECONDS
+from .constants import (
+    CONFIRMATION_TTL_HOURS,
+    MIN_PASSWORD_LENGTH,
+    SIGN_IN_DEADLINE_SECONDS,
+)
 from .database import AuthDatabase
+from .mailer import MailError, MailSettings, is_mailable, send_mail
 from .models import User
 from .oauth import _coerce_verified, exchange_oauth_code
 from .passwords import burn_password_check, needs_rehash, verify_password
 
 logger = logging.getLogger(__name__)
+
+
+_CONFIRM_SUBJECT = "Confirm your Consensus registration"
+_CONFIRM_BODY = """\
+Someone, probably you, asked to create a Consensus account for this address.
+Open this link to choose a password and finish:
+
+{link}
+
+The link works for {hours} hours. If you did not ask for this, ignore this
+mail: no account is created unless the link is used.
+"""
+_TAKEN_SUBJECT = "You already have a Consensus account"
+_TAKEN_BODY = """\
+Someone, probably you, asked to create a Consensus account for this address,
+but it already has one. Sign in the way you did before:
+
+{base_url}/
+
+If you did not ask for this, ignore this mail: nothing has changed.
+"""
+
+
+class RegistrationLimitError(ValueError):
+    """An address was sent too many confirmation mails recently."""
+
+
+def _check_password(password: str) -> None:
+    """Raise ValueError unless *password* is long enough to register with."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH}"
+                         " characters")
 
 
 def _lookup_failed_message(provider: str) -> str:
@@ -25,10 +62,16 @@ class AuthManager:
 
     Used by the web server to handle login, registration, OAuth callbacks,
     and session validation.
+
+    With *mail* settings, a registration goes through
+    :meth:`request_registration` and :meth:`confirm_registration`; without
+    them, :meth:`register` creates the account at once (#139).
     """
 
-    def __init__(self, db: AuthDatabase) -> None:
+    def __init__(self, db: AuthDatabase,
+                 mail: Optional[MailSettings] = None) -> None:
         self.db = db
+        self.mail = mail
 
     def register(self, email: str, password: str,
                  display_name: str = "") -> tuple[User, str]:
@@ -41,15 +84,82 @@ class AuthManager:
         email = email.strip().lower()
         if not email or "@" not in email:
             raise ValueError("Valid email address required")
-        if len(password) < MIN_PASSWORD_LENGTH:
-            raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH}"
-                             " characters")
+        _check_password(password)
 
         user = self.db.create_user(
             email=email, display_name=display_name, password=password,
         )
         token = self.db.create_token(user.id)
         return user, token
+
+    async def request_registration(self, email: str) -> None:
+        """Mail *email* a link to finish registering, or a notice (#139).
+
+        A new and a taken address get the same reply, one mail each and the
+        same limit, so only the owner of the inbox learns which it is.
+
+        Raises:
+            ValueError: The address is invalid.
+            RegistrationLimitError: It had too many mails recently.
+            MailError: The mail could not be sent.
+        """
+        assert self.mail is not None  # the route checks
+        email = email.strip().lower()
+        if not is_mailable(email):
+            raise ValueError("Valid email address required")
+        link_token = self.db.create_pending_registration(email)
+        if link_token is None:
+            raise RegistrationLimitError(
+                "Too many registration emails for this address. "
+                "Please check your inbox, or try again later.")
+        base_url = self.mail.base_url
+        if self.db.get_user_by_email(email):
+            subject = _TAKEN_SUBJECT
+            body = _TAKEN_BODY.format(base_url=base_url)
+        else:
+            subject = _CONFIRM_SUBJECT
+            # In the fragment, which no server or proxy log ever sees.
+            body = _CONFIRM_BODY.format(
+                link=f"{base_url}/#confirm={link_token}",
+                hours=CONFIRMATION_TTL_HOURS)
+        try:
+            await send_mail(self.mail, email, subject, body)
+        except MailError as exc:
+            # A mail that may still arrive keeps its link and counts, or a
+            # slow mail server would switch the limit off.
+            if not exc.maybe_sent:
+                try:
+                    self.db.delete_pending_registration(link_token)
+                except sqlite3.Error:
+                    logger.exception("Could not drop the link of a mail "
+                                     "that was not sent")
+            raise
+
+    def confirm_registration(self, link_token: str, password: str,
+                             display_name: str = "") -> tuple[User, str]:
+        """Create the account a mailed link confirms.
+
+        The password is chosen here, not when the mail is requested: whoever
+        requested it may not own the address, and the owner opening the link
+        must not activate a stranger's password.
+
+        Returns (user, token) tuple.
+        Raises ValueError if the password is too short, the link is unknown
+        or expired, or the address got an account meanwhile.
+        """
+        _check_password(password)
+        email = self.db.pending_registration_email(link_token)
+        if not email:
+            raise ValueError("This confirmation link is invalid or has "
+                             "expired. Please register again.")
+        try:
+            user = self.db.create_user(
+                email=email, display_name=display_name, password=password,
+            )
+        except ValueError:  # the address is taken
+            raise ValueError("This address already has an account. "
+                             "Please sign in.") from None
+        return user, self.db.create_token(user.id)
 
     def login(self, email: str, password: str) -> tuple[User, str]:
         """Authenticate with email/password.
@@ -141,23 +251,26 @@ class AuthManager:
             token = self.db.create_token(user.id)
             return user, token
 
-        # Try to find existing user by email and link OAuth.  Only auto-link
-        # when the provider asserts the email is verified — otherwise an
-        # attacker controlling a provider account with the victim's email
-        # could take over an existing (e.g. password) account.
+        # Only an email the provider asserts is verified may open or link an
+        # account: otherwise whoever holds the provider account could take
+        # over an existing one, or squat the address of someone who signs up
+        # later (#128).  Checked before the lookup, so the refusal does not
+        # tell whether the address has an account.
+        if not _coerce_verified(userinfo.get("email_verified")):
+            # A failed lookup says nothing about verification.
+            if userinfo.get("email_lookup_failed"):
+                raise ValueError(_lookup_failed_message(provider))
+            raise ValueError(
+                f"{provider} did not confirm that {email} is verified.  "
+                f"Verify the address with {provider} first, or use another "
+                "sign-in method."
+            )
+
+        # Try to find existing user by email and link OAuth.
         user = self.db.get_user_by_email(email)
         if user:
-            if not _coerce_verified(userinfo.get("email_verified")):
-                # A failed lookup says nothing about verification.
-                if userinfo.get("email_lookup_failed"):
-                    raise ValueError(_lookup_failed_message(provider))
-                raise ValueError(
-                    f"An account already exists for {email}, but {provider} "
-                    "did not confirm this email is verified.  Sign in with "
-                    "your existing method instead."
-                )
-            # Registration never verifies the email, so a password may have
-            # been set by someone who does not own the address; the provider
+            # Registration may not have verified the email, so a password may
+            # have been set by someone who does not own it; the provider
             # just proved who does.  Lock that someone out, in the same
             # transaction as the link.
             had_password = bool(user.password_hash)

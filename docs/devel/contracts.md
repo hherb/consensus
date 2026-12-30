@@ -1,15 +1,17 @@
-# Contracts to keep: authentication, web server, visitor URLs, model list, tool loading, pricing, rotation
+# Contracts to keep: authentication, web server, visitor URLs, model list, URL fetches, tool loading, pricing, rotation
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
-2026-12-25; the speaking rotation on 2026-12-27; the model list on
-2026-12-28) to keep the handover short; the #185 visitor URLs section, with
-its #187 bullet, and the #194 rules of the model list were written here. Each
-rule was found by a characterization net during the #61 split or in the
-follow-up issues named; keep them when touching `consensus/auth/`,
-`consensus/server/`, `ConsensusApp._init_*_tools`, `consensus/pricing.py`,
-`consensus/static/model-list.js`, `consensus/http_retry.py`,
-`consensus/app_discussion_rotation.py` or the method-state helpers in
-`consensus/app_discussion_flow/`.
+2026-12-25; the speaking rotation on 2026-12-27; the model list on 2026-12-28;
+URL fetches on 2026-12-29) to keep the handover short; the #185 visitor URLs
+section, with its #187 bullet, the #194 rules of the model list and the #128
+and #139 rules of authentication were written here. Each rule was found by a
+characterization net during the #61 split or in the follow-up issues named;
+keep them when touching `consensus/auth/`, `consensus/server/`,
+`consensus/http_fetch.py`, `consensus/http_pinning.py`, `doc_add` in
+`consensus/tools_document/`, `ConsensusApp._init_*_tools`,
+`consensus/pricing.py`, `consensus/static/model-list.js`,
+`consensus/http_retry.py`, `consensus/app_discussion_rotation.py` or the
+method-state helpers in `consensus/app_discussion_flow/`.
 
 ## Authentication (`auth/`, #61 slice 15 — keep these contracts)
 
@@ -17,16 +19,56 @@ The characterization net found eight defects, each fixed in its own commit
 before the move. Keep these when touching `consensus/auth/`:
 
 - **Email is never user-editable.** `update_user` allows only
-  `display_name`/`avatar_url`. Nothing verifies a new address, and OAuth
+  `display_name`/`avatar_url`. Nothing verifies a changed address, and OAuth
   auto-links a provider-verified email to the account holding it, so an
   edit (or any future "change email" feature without verification) is an
   account-takeover path.
 - **A verified OAuth link to a password account clears the password and
   revokes every session**, in the same transaction as the link
-  (`link_oauth(..., lock_out_password=True)`). Registration never verifies
-  the email, so the password may belong to a squatter. Repo owner's
-  decision (2026-11-15). An unverified provider email never links; an
-  unverified OAuth *sign-up* can still squat an address (**#128**).
+  (`link_oauth(..., lock_out_password=True)`). Without mail, registration
+  does not verify the email, so the password may belong to a squatter. Repo
+  owner's decision (2026-11-15). `users` does not record how an address was
+  verified, so a password confirmed by email is cleared too.
+- **An unverified provider email neither links nor signs up** (#128, repo
+  owner's call, 2026-12-29). `oauth_callback` refuses it before it looks the
+  address up, so the refusal reads the same for a taken address. An identity
+  that already has an account still signs in; accounts made from an unverified
+  email before #128 were left as they are. A reply without `email_verified`
+  counts as unverified.
+- **With `CONSENSUS_SMTP_HOST` set, registration is confirmed by email**
+  (#139, repo owner's call: optional, unconfirmed as before without it, with a
+  startup warning). `/auth/register` then uses only the email and answers a new
+  and a taken address alike: the same 202, one mail each, one row in
+  `pending_registrations` each, so the per-address limit
+  (`CONFIRMATION_MAX_PER_ADDRESS` per `CONFIRMATION_WINDOW`) and the 503 of a
+  failed mail tell nothing either. **Keep both paths doing the same work.**
+  - **The password is chosen when the link is opened**, never when the mail is
+    requested: whoever asks may not own the address, and its owner opening the
+    link must not activate a stranger's password.
+  - The link is built from `CONSENSUS_BASE_URL`, never from the request's host,
+    and carries the token in the fragment, which reaches no server log. Opening
+    it changes nothing until the form is sent, so a mail scanner cannot use it
+    up.
+  - `load_mail_settings` raises `ConfigurationError` for a setting that is
+    missing, malformed or contradicts another, and the server does not start:
+    falling back to unconfirmed registration would undo what the operator
+    asked for. It never contacts the SMTP server.
+  - `is_mailable` accepts exactly one plain ASCII address; `smtplib` takes its
+    recipients from the `To` header, so a list would mail them all. It refuses
+    `[` and `"` before parsing: the stdlib parser crashes on some such
+    addresses and reads another recipient from others.
+  - `send_mail` retries network faults and 4xx replies within
+    `MAIL_DEADLINE_SECONDS`; the user sees a `MailError`, the log the server's
+    reply. It sends on its own pool of `MAIL_CONCURRENCY` threads, and the wait
+    for one counts towards the deadline.
+  - **A mail that may have arrived is not sent again, and keeps its row**
+    (`MailError.maybe_sent`: the reply was lost, or the deadline passed, which
+    does not stop the thread). Dropping the row would mail dead links and,
+    with a slow server, switch the per-address limit off. For the same reason
+    nothing after the server's acceptance (the reply to QUIT) is a failure.
+  - `/auth/register` is outside the `/api/` limiter, so with mail on it has
+    its own: `MAIL_RATE_LIMIT_MAX` per `MAIL_RATE_LIMIT_WINDOW` and peer IP.
+    Behind a reverse proxy all visitors share that IP and so the count.
 - **An OAuth reply without an email *or* provider user id is refused** —
   an empty id would match another empty-id account via the legacy columns.
   Ids go through `oauth._provider_id`, so a JSON `null` id stays empty
@@ -59,18 +101,18 @@ before the move. Keep these when touching `consensus/auth/`:
   → `burn_password_check`, exactly one current-cost PBKDF2 against an
   all-zero dummy hash. Until a raised count has reached every user, a
   dormant account's old cheaper hash is still distinguishable. Registration
-  still reveals a taken email (**#139**, needs email verification first).
+  reveals a taken email only when no mail is configured (#139).
 - **Login and registration hash off the event loop** (#141):
-  `routes_auth._hash_off_loop` runs `AuthManager.login` / `register` via
-  `asyncio.to_thread`, at most `PASSWORD_HASH_CONCURRENCY` at once
-  (`ServerContext.password_slots`), so a burst cannot take the default
-  executor that DNS lookups share. Because the rate-limit check and the
-  result are now split by an await, **the handler counts an attempt before
-  hashing** and removes it on success. `AuthDatabase` reads go through
-  `_query_one` under the write lock, so a worker-thread read never lands
-  inside `link_oauth`'s transaction on the shared connection. Login issues
-  its token with `create_token(password_hash=...)`, one statement that
-  requires the verified hash and `is_active`, so an OAuth lock-out or a
+  `routes_auth._hash_off_loop` runs `AuthManager.login` / `register` /
+  `confirm_registration` via `asyncio.to_thread`, at most
+  `PASSWORD_HASH_CONCURRENCY` at once (`ServerContext.password_slots`), so a
+  burst cannot take the default executor that DNS lookups share. Because the
+  rate-limit check and the result are now split by an await, **the handler
+  counts an attempt before hashing** and removes it on success. `AuthDatabase`
+  reads go through `_query_one` under the write lock, so a worker-thread read
+  never lands inside `link_oauth`'s transaction on the shared connection.
+  Login issues its token with `create_token(password_hash=...)`, one statement
+  that requires the verified hash and `is_active`, so an OAuth lock-out or a
   disable during the verify leaves no session; the rehash runs after it.
 - **An OAuth exchange has a deadline** (#130): `oauth_callback` wraps
   `exchange_oauth_code` in `asyncio.timeout(SIGN_IN_DEADLINE_SECONDS)` (45 s,
@@ -81,7 +123,10 @@ Tests: `tests/test_auth_db.py`, `_manager.py`, `_oauth_exchange.py`,
 `_oauth.py` (100% coverage; providers faked at the httpx transport via
 `tests/auth_helpers.install_routes`, which scripts retries with a list), and
 the guard `tests/test_auth_facade.py`. Patch through the defining module
-(`auth_helpers.module_of`); `fast_hashing` lowers PBKDF2 rounds.
+(`auth_helpers.module_of`); `fast_hashing` lowers PBKDF2 rounds. Mail:
+`tests/test_auth_mailer.py` and `tests/test_server_registration_mail.py` drive
+the real `smtplib` against `tests/smtp_helpers.StubSMTPServer`; the TLS modes
+only against a fake client.
 
 ## Web server (`server/`, #61 slice 16 — keep these contracts)
 
@@ -362,3 +407,39 @@ handoff and retry save after `switch_discussion_method` has already
 announced and saved the switch.) Tests:
 `tests/test_method_state_save_failure.py` (mutation-checked for every site
 but the retry's blocked re-pause, whose record is JSON-safe).
+
+## URL fetches and tool loading (#102 — keep these contracts)
+
+- **A guarded fetch connects only to the addresses its guard checked.** A
+  `guard` returns the addresses a request may reach
+  (`require_public_host` returns every checked one); `_guard_hook` records
+  them under the request's `raw_host`, which is the very string httpcore
+  passes to `connect_tcp`, and `http_pinning.PinnedBackend` connects only to
+  those and refuses an unchecked host. httpcore takes the TLS SNI name from
+  the origin, so certificates are still verified against the hostname. httpx
+  takes no network backend, so `pinned_transport` rebuilds the transport's
+  `_pool` (private; `tests/test_http_fetch_pinning.py` drives real
+  httpx/httpcore over a mock socket backend and fails if it stops
+  connecting). **When `getproxies()` has a proxy for any scheme (`http`,
+  `https` or `all`), the stock transport is kept** — repo owner's call:
+  env/system proxies keep working and the proxy resolves the name. Any
+  scheme counts because a transport switches off httpx's env proxies for
+  every hop and a redirect can change scheme; the first such fetch logs a
+  warning. A guard that returns no address is refused at once
+  (`FetchRejected`), not retried. `install_transport` in tests drops the
+  pinned transport for its `MockTransport`.
+- **`Retry-After` sets the wait** (never below our own backoff); a wait past
+  `FETCH_MAX_RETRY_AFTER` (30 s) or the deadline's time left gives up at once
+  ("after 1 attempt: HTTP 429 (retry after 60s)"). `max_retries < 1` is a
+  `ValueError`.
+- **`doc_add` is self-timed** (`DOC_ADD_DEADLINE`, 180 s; in
+  `SELF_TIMED_TOOL_NAMES`): its summary call alone may take `LLM_TIMEOUT`.
+  Storage never awaits, so a timed-out call stores nothing. `ingest_document`
+  parses in `asyncio.to_thread`, so a large PDF no longer stalls the loop.
+
+Tests: `tests/test_http_fetch.py`, `_pinning.py`, `_guard.py`,
+`tests/test_tools_document_doc_add_budget.py` (the real fetch and
+`ingest_document`, cut off in the fetch, parse or summary, store nothing;
+once stored, a document is not cancelled, #162),
+`tests/test_app_characterization.py` (`failed_provider_record`); each new
+branch was mutation-checked.

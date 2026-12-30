@@ -13,7 +13,8 @@ their fixes keep, are listed in [Contracts to keep](contracts.md).
 
 The auth system supports two registration paths:
 
-1. **Email/password** — simple registration with PBKDF2-SHA256 hashing
+1. **Email/password** — registration with PBKDF2-SHA256 hashing, confirmed
+   through a mailed link when `CONSENSUS_SMTP_HOST` is set (#139)
 2. **OAuth** — Authorization Code flow for GitHub, Google, LinkedIn, and Apple
 
 Both paths produce an auth token stored as an httpOnly cookie. The token is
@@ -24,8 +25,8 @@ SHA-256 hashed before storage in the database (never stored in plaintext).
 `consensus/auth/` (split from `auth.py`, issue #61): `constants.py`
 (constants and `SIGN_IN_PROVIDERS`), `models.py`, `passwords.py`,
 `database.py` (`AuthDatabase`), `oauth.py` (provider helpers and code
-exchange) and `manager.py` (`AuthManager`). `__init__.py` re-exports the
-public API.
+exchange), `mailer.py` (SMTP settings and sending) and `manager.py`
+(`AuthManager`). `__init__.py` re-exports the public API.
 
 ### Data Classes
 
@@ -75,6 +76,7 @@ the main `Database` class. In multi-user mode, auth data lives in a dedicated
 | `auth_tokens` | Hashed bearer tokens with expiry |
 | `user_oauth_identities` | Multiple OAuth identities per user (provider + oauth_id) |
 | `oauth_states` | CSRF state tokens for OAuth flow (10-minute TTL) |
+| `pending_registrations` | Hashed tokens of mailed confirmation links (24-hour TTL); a request for a taken address gets a row too, so the per-address limit treats both alike |
 
 An OAuth sign-up stores its identity only in the `users` columns
 `oauth_provider` and `oauth_id`; the first `link_oauth()` copies it into
@@ -95,25 +97,28 @@ Lookups check that table first and fall back to the `users` columns.
 | `change_password(user_id, new_password, expected=None)` | Store a fresh hash; with `expected`, only while the stored hash still equals it (compare-and-swap) |
 | `revoke_token()` / `revoke_all_tokens()` | Revoke one session / every session of a user |
 | `store_oauth_state()` / `consume_oauth_state()` | CSRF protection for OAuth flow |
+| `create_pending_registration()` / `pending_registration_email()` / `delete_pending_registration()` | Issue (rate-limited per address), look up and drop a confirmation link |
 
 ### `AuthManager`
 
-High-level API used by `server/` (`routes_auth.py`). `login` and
-`register` are synchronous and CPU-bound (PBKDF2), so the route handlers run
-them through `routes_auth._hash_off_loop`: `asyncio.to_thread`, at most
-`PASSWORD_HASH_CONCURRENCY` (4) at once via `ServerContext.password_slots`,
-so a burst of sign-ins never blocks the event loop or takes the default
-executor that DNS lookups share (#141). `AuthDatabase` reads go through
-`_query_one` under the write lock, so a worker-thread read never lands
-inside another write's transaction. Methods:
+High-level API used by `server/` (`routes_auth.py`). `login`, `register` and
+`confirm_registration` are synchronous and CPU-bound (PBKDF2), so the route
+handlers run them through `routes_auth._hash_off_loop`: `asyncio.to_thread`,
+at most `PASSWORD_HASH_CONCURRENCY` (4) at once via
+`ServerContext.password_slots`, so a burst of sign-ins never blocks the event
+loop or takes the default executor that DNS lookups share (#141).
+`AuthDatabase` reads go through `_query_one` under the write lock, so a
+worker-thread read never lands inside another write's transaction. Methods:
 
 | Method | Purpose |
 |--------|---------|
 | `register(email, password, display_name)` | Create user + token. Validates email format and password length (`MIN_PASSWORD_LENGTH`, 8) |
+| `request_registration(email)` | With mail configured: send a new address a confirmation link and a taken one a notice. Async |
+| `confirm_registration(link_token, password, display_name)` | Create the account the link confirms + token |
 | `login(email, password)` | Authenticate, return user + token. Checks the password before reporting a disabled account; re-hashes an older-cost hash after success |
 | `logout(token)` | Revoke a single token |
 | `get_current_user(token)` | Validate token, return `User` or `None` |
-| `oauth_callback(provider, code, redirect_uri)` | Exchange OAuth code, find-or-create user, return user + token. Refuses a reply without an email or provider user id. Links to an existing account by email only when the provider says the email is verified; if that account has a password, the password is cleared and its sessions revoked |
+| `oauth_callback(provider, code, redirect_uri)` | Exchange OAuth code, find-or-create user, return user + token. Refuses a reply without an email or provider user id, and, unless the identity already has an account, one whose email the provider does not say is verified (#128). Links to an existing account by email; if that account has a password, the password is cleared and its sessions revoked |
 
 ### OAuth Flow
 
@@ -184,10 +189,11 @@ They are protected by the CSRF middleware (except OAuth callbacks).
 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
-| `/auth/register` | POST | Register with email/password |
+| `/auth/register` | POST | Register with email/password. With mail configured: mail a confirmation link (202) |
+| `/auth/register/confirm` | POST | Create the account a mailed link confirms (404 without mail) |
 | `/auth/login` | POST | Login with email/password |
 | `/auth/logout` | POST | Revoke current token, clear cookie |
-| `/auth/status` | GET | Check auth state (returns `auth_required`, `authenticated`, `user`, `oauth_providers`) |
+| `/auth/status` | GET | Check auth state (returns `auth_required`, `authenticated`, `user`, `oauth_providers`, `email_confirmation`) |
 | `/auth/me` | GET | Get current user profile (401 when not signed in) |
 | `/auth/me` | POST | Update profile (display_name, avatar_url only) |
 | `/auth/oauth/providers` | GET | List configured OAuth providers |
@@ -217,19 +223,23 @@ Two global variables track auth state:
 
 1. `bootstrap()` creates the API adapter
 2. In web mode, calls `checkAuthStatus()` which fetches `/auth/status`
-3. If `auth_required && !authUser`, shows the login screen (`showAuthPhase()`)
+3. If `auth_required && !authUser`, or the page was opened from a
+   confirmation link (`#confirm=<token>`), shows the login screen or the
+   form that finishes the registration (`showAuthPhase()`)
 4. Otherwise, initializes the app normally
 
 ### Auth UI
 
-- **`#auth-phase`** — login/register forms with toggle between them
+- **`#auth-phase`** — login/register forms with toggle between them, and the
+  form a confirmation link opens
 - **`#user-bar`** — top bar showing authenticated user name + sign out button
 - **OAuth buttons** — rendered dynamically from `/auth/status` response
 - **401 handling** — `WebAPI._post()` intercepts 401 responses and redirects
   to the login screen
 
-Event listeners are attached once via a `_authListenersAttached` guard to
-prevent stacking on repeated `showAuthPhase()` / `showAppPhase()` calls.
+`attachAuthListeners()` attaches every listener once, whichever of
+`showAuthPhase()` / `showAppPhase()` runs first, so the forms also work after
+a sign-out.
 
 ---
 
@@ -237,7 +247,12 @@ prevent stacking on repeated `showAuthPhase()` / `showAppPhase()` calls.
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `CONSENSUS_BASE_URL` | For OAuth | Public base URL (e.g. `https://yourdomain.com`). Used for OAuth redirect URIs |
+| `CONSENSUS_BASE_URL` | For OAuth and mail | Public base URL (e.g. `https://yourdomain.com`). Used for OAuth redirect URIs and the links in mails |
+| `CONSENSUS_SMTP_HOST` | No | SMTP server. Setting it turns email confirmation on; a missing or malformed mail setting then stops the start |
+| `CONSENSUS_SMTP_FROM` | With mail | Plain address mail is sent from |
+| `CONSENSUS_SMTP_SECURITY` | No | `starttls` (default), `ssl` or `none` |
+| `CONSENSUS_SMTP_PORT` | No | Default 587, 465 or 25, by security |
+| `CONSENSUS_SMTP_USERNAME`, `CONSENSUS_SMTP_PASSWORD` | No | SMTP login; both or neither, never with `none` |
 | `CONSENSUS_GITHUB_CLIENT_ID` | No | GitHub OAuth app client ID |
 | `CONSENSUS_GITHUB_CLIENT_SECRET` | No | GitHub OAuth app client secret |
 | `CONSENSUS_GOOGLE_CLIENT_ID` | No | Google OAuth client ID |
@@ -259,14 +274,16 @@ OAuth providers only appear in the UI when both client ID and secret are set.
   meant 600k) is re-hashed at the user's next successful login
 - Login timing: an unknown or password-less email is checked against an
   all-zero dummy hash at the current count, so it costs what a wrong
-  password on an up-to-date hash does. Registration still says when an
-  email is taken (#139)
+  password on an up-to-date hash does. Registration says when an email is
+  taken only if no mail is configured (#139)
 - Hashing off the event loop: login and registration run in a worker
   thread, bounded by `PASSWORD_HASH_CONCURRENCY`
 - Tokens: `secrets.token_urlsafe(32)`, SHA-256 hashed in DB, httpOnly cookie
 - CSRF: a POST to `/api/` or `/auth/` must be `application/json` or carry
   the `X-Consensus-Request` header
 - Brute-force: 5 attempts per email per 5 minutes
+- Confirmation mails: `CONFIRMATION_MAX_PER_ADDRESS` (3) per address and
+  `MAIL_RATE_LIMIT_MAX` (30) per peer IP, each per hour
 - OAuth state: cryptographically random, 10-minute expiry, single-use
 - OAuth redirect: derived from `CONSENSUS_BASE_URL` (not request headers)
 - OAuth exchange: bounded by `SIGN_IN_DEADLINE_SECONDS`; nothing is written
@@ -275,9 +292,11 @@ OAuth providers only appear in the UI when both client ID and secret are set.
   email is not editable: nothing verifies a new address, and OAuth links a
   provider-verified email to the account holding it, so an edit could claim
   someone else's address
-- Account pre-hijack: registration does not verify the email, so when a
-  verified OAuth sign-in links to a password account, the password is cleared
-  and every session revoked — whoever set it may not own the address
+- Account pre-hijack: an OAuth sign-up needs a verified email (#128), and a
+  mailed confirmation link lets its reader choose the password (#139).
+  Without mail, registration does not verify the email, so when a verified
+  OAuth sign-in links to a password account, the password is cleared and
+  every session revoked — whoever set it may not own the address
 - Login checks the password before reporting a disabled account
 - XSS: OAuth error pages use `html.escape()` on user-controlled input
 

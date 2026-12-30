@@ -311,6 +311,11 @@ maintain these invariants:
 - **Login brute-force protection:** Maximum 5 failed login attempts per email
   per 5-minute window. State is in-memory (resets on server restart).
 
+- **Email ownership:** an OAuth sign-up or link needs an email the provider
+  says is verified (#128). With `CONSENSUS_SMTP_HOST` set, a password
+  registration is confirmed through a mailed link and does not reveal a taken
+  address (#139).
+
 - **OAuth state tokens:** Cryptographically random, stored in the database
   with a 10-minute TTL, consumed on use (single-use).
 
