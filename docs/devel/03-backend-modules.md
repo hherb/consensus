@@ -196,7 +196,7 @@ through aiohttp's `TestClient`).
 | Module | Contents |
 |--------|----------|
 | `app_factory.py` | `create_web_app()` (route table, `/eval/` mount, `on_startup`/`on_cleanup`), `launch_web()` |
-| `context.py` | `ServerContext` (all per-server state), `CTX_KEY`, `build_context()`, `get_app_for_request()`, `session_app()`, cookie/token/BYOK-header helpers, `prune_stale()` |
+| `context.py` | `ServerContext` (all per-server state), `CTX_KEY`, `build_context()`, `get_app_for_request()`, `session_app()`, cookie/token/BYOK-header helpers, `client_ip()` (the key of the per-client limits; `load_trusted_proxies()`, `resolve_client()`), `prune_stale()` |
 | `middleware.py` | The middleware stack (`MIDDLEWARES`) |
 | `routes_api.py` | `handle_api()`: the `POST /api/{method}` dispatch |
 | `routes_auth.py` | `/auth/*`: password sign-in, profile, OAuth |

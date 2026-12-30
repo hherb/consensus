@@ -124,6 +124,33 @@ export function showAuthPhase() {
     }
 
     attachAuthListeners();
+    if (confirming) showConfirmAddress();
+}
+
+/**
+ * Show which address the confirmation link is for. The form can be sent only
+ * once it is on screen: whoever opens the link may not be who asked for it.
+ */
+async function showConfirmAddress() {
+    const button = $('#confirm-btn');
+    button.disabled = true;
+    try {
+        const resp = await fetch('/auth/register/pending', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: confirmToken() }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            showAuthError('confirm-error', data.error || 'Could not check this link');
+            return;
+        }
+        $('#confirm-email').value = data.email;
+        button.disabled = false;
+    } catch (err) {
+        console.error('Could not look up the confirmation link:', err);
+        showAuthError('confirm-error', 'Connection error. Reload the page to try again.');
+    }
 }
 
 /**

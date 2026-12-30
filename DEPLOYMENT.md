@@ -248,6 +248,8 @@ WorkingDirectory=/opt/consensus
 Environment=CONSENSUS_ALLOWED_ORIGINS=https://your-domain.com
 Environment=CONSENSUS_BASE_URL=https://your-domain.com
 Environment=CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
+# Caddy runs on this machine: take each visitor's address from its header
+Environment=CONSENSUS_TRUSTED_PROXIES=127.0.0.1
 # Email confirmation of registrations (recommended for a public server)
 # Environment=CONSENSUS_SMTP_HOST=smtp.example.com
 # Environment=CONSENSUS_SMTP_FROM=noreply@your-domain.com

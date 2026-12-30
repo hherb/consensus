@@ -124,6 +124,30 @@ async def handle_auth_register(request: web.Request) -> web.StreamResponse:
     return _signed_in(ctx, user, token)
 
 
+async def handle_auth_register_pending(
+        request: web.Request) -> web.StreamResponse:
+    """Tell which address a mailed link confirms (#202).
+
+    A POST, so that the token stays out of URLs and logs.
+    """
+    ctx = request.app[CTX_KEY]
+    if not ctx.auth_mgr or not ctx.auth_mgr.mail:
+        return web.json_response(
+            {"error": "Email confirmation not enabled"}, status=404,
+        )
+    data = await read_json_object(request)
+    if data is None:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    bad = non_string_field(data, ("token",))
+    if bad:
+        return bad
+    try:
+        email = ctx.auth_mgr.pending_email(data.get("token", ""))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response({"email": email})
+
+
 async def handle_auth_register_confirm(
         request: web.Request) -> web.StreamResponse:
     """Create the account a mailed link confirms, and sign it in (#139)."""

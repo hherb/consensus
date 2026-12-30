@@ -7,23 +7,28 @@ it with ``request.app[CTX_KEY]``.
 """
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from aiohttp import web
 
 from ..app import ConsensusApp
 from ..auth import AuthDatabase, AuthManager, load_mail_settings
+from ..models import ConfigurationError
 from ..session import SessionManager
 from .constants import (
-    AUTH_COOKIE, AUTH_HEADER, NO_SESSION_ERROR, PASSWORD_HASH_CONCURRENCY,
-    SESSION_COOKIE,
+    AUTH_COOKIE, AUTH_HEADER, CLIENT_IPV6_PREFIX, NO_SESSION_ERROR,
+    PASSWORD_HASH_CONCURRENCY, SESSION_COOKIE,
 )
 
 logger = logging.getLogger(__name__)
+
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 @dataclass
@@ -49,6 +54,8 @@ class ServerContext:
         password_slots: Bounds the password hashes running in worker
             threads at once (``PASSWORD_HASH_CONCURRENCY``, #141).
         mail_requests: Client IP → times it had a registration mailed.
+        trusted_proxies: Networks whose ``X-Forwarded-For`` is believed
+            (``CONSENSUS_TRUSTED_PROXIES``, #201).
     """
 
     host: str
@@ -66,6 +73,7 @@ class ServerContext:
     password_slots: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY))
     mail_requests: dict[str, list[float]] = field(default_factory=dict)
+    trusted_proxies: tuple[IPNetwork, ...] = ()
 
 
 CTX_KEY = web.AppKey("consensus_server_context", ServerContext)
@@ -86,6 +94,7 @@ def build_context(host: str, port: int, multi_user: bool) -> ServerContext:
     # consensus/server/context.py -> consensus/static
     static_dir = os.path.realpath(os.path.join(
         os.path.dirname(os.path.dirname(__file__)), "static"))
+    trusted_proxies = load_trusted_proxies()
 
     # Single-user mode: one shared app
     shared_app: ConsensusApp | None = None
@@ -128,18 +137,74 @@ def build_context(host: str, port: int, multi_user: bool) -> ServerContext:
         shared_app=shared_app, session_mgr=session_mgr, auth_mgr=auth_mgr,
         auth_required=multi_user,  # auth only enforced in multi-user mode
         allowed_origins=allowed_origins,
+        trusted_proxies=trusted_proxies,
     )
 
 
+def load_trusted_proxies() -> tuple[IPNetwork, ...]:
+    """Read ``CONSENSUS_TRUSTED_PROXIES``: comma-separated IPs or networks.
+
+    Raises:
+        ConfigurationError: An entry is neither. The server must not start
+            then: it would count every visitor as the proxy.
+    """
+    entries = os.environ.get("CONSENSUS_TRUSTED_PROXIES", "").split(",")
+    try:
+        return tuple(ipaddress.ip_network(entry.strip())
+                     for entry in entries if entry.strip())
+    except ValueError as exc:
+        raise ConfigurationError(
+            "CONSENSUS_TRUSTED_PROXIES must list IP addresses or networks, "
+            f"such as 127.0.0.1,10.0.0.0/8: {exc}") from None
+
+
+def resolve_client(peer: str, forwarded: Iterable[str],
+                   trusted: tuple[IPNetwork, ...]) -> str:
+    """The key the per-client limits count a request under.
+
+    ``X-Forwarded-For`` is read from the right, the end our proxies append
+    to, up to the first hop that is not one of them. Whatever stands left of
+    that hop is the caller's own claim.
+
+    Args:
+        peer: IP of the connection.
+        forwarded: The request's ``X-Forwarded-For`` header lines, in order.
+        trusted: The proxies we run.
+
+    Returns:
+        The client's IPv4 address or IPv6 network; the last hop known for
+        sure when an entry is no IP address.
+    """
+    hops = [hop.strip() for line in forwarded for hop in line.split(",")]
+    client = None
+    for hop in [peer, *reversed(hops)]:
+        try:
+            address = ipaddress.ip_address(hop)
+        except ValueError:
+            break
+        client = getattr(address, "ipv4_mapped", None) or address
+        if not any(client in network for network in trusted):
+            break
+    if client is None:
+        return peer
+    if client.version == 6:
+        return str(ipaddress.ip_network((int(client), CLIENT_IPV6_PREFIX),
+                                        strict=False))
+    return str(client)
+
+
 def client_ip(request: web.Request) -> str:
-    """The peer IP, the key of the per-client limits.
+    """The client's IP, the key of the per-client limits.
 
     A client-supplied cookie or header must never be the key: a caller could
-    rotate it to get a fresh bucket per request and bypass the limit.
+    rotate it to get a fresh bucket per request and bypass the limit. So
+    ``X-Forwarded-For`` counts only as far as our own proxies wrote it.
     """
     transport = request.transport
     peername = transport.get_extra_info("peername") if transport else None
-    return peername[0] if peername else "unknown"
+    return resolve_client(peername[0] if peername else "unknown",
+                          request.headers.getall("X-Forwarded-For", ()),
+                          request.app[CTX_KEY].trusted_proxies)
 
 
 def prune_stale(buckets: dict[str, list[float]], window_start: float) -> None:

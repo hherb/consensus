@@ -268,6 +268,9 @@ cat > /opt/consensus/.env << 'EOF'
 CONSENSUS_BASE_URL=https://yourdomain.com
 CONSENSUS_ALLOWED_ORIGINS=https://yourdomain.com
 CONSENSUS_SESSION_DIR=/opt/consensus/data/sessions
+# Caddy (Section 8) tells Consensus each visitor's address; without this line
+# the per-client limits count all visitors as one
+CONSENSUS_TRUSTED_PROXIES=127.0.0.1
 # Keep all app data inside ReadWritePaths (the service uses ProtectHome=yes)
 XDG_DATA_HOME=/opt/consensus/data
 HOME=/opt/consensus/data/home
@@ -356,6 +359,15 @@ sudo chown caddy:caddy /etc/caddy/certs/*
 
 ```bash
 sudo tee /etc/caddy/Caddyfile << 'EOF'
+{
+    servers {
+        # Cloudflare's networks (https://www.cloudflare.com/ips/): only they
+        # may say which visitor a request comes from.
+        trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+        client_ip_headers CF-Connecting-IP
+    }
+}
+
 yourdomain.com {
     # Use Cloudflare Origin Certificate (no Let's Encrypt needed)
     tls /etc/caddy/certs/cloudflare-origin.pem /etc/caddy/certs/cloudflare-origin-key.pem
@@ -363,7 +375,10 @@ yourdomain.com {
     # Proxy everything to the Consensus server. It serves the frontend
     # itself, at the site root (/app.js, /style.css, ...), with path
     # traversal protection.
-    reverse_proxy localhost:8080
+    reverse_proxy localhost:8080 {
+        # The visitor's address, not Cloudflare's (CONSENSUS_TRUSTED_PROXIES)
+        header_up X-Forwarded-For {client_ip}
+    }
 
     # Security headers (defense in depth — Consensus also sets these)
     header {
@@ -384,7 +399,9 @@ yourdomain.com {
 EOF
 ```
 
-> **Replace `yourdomain.com`** with your actual domain.
+> **Replace `yourdomain.com`** with your actual domain. Cloudflare changes its
+> networks rarely; if it adds one, visitors arriving through it share one
+> rate-limit count until you add it here.
 
 ### 8.4 Create Log Directory and Restart Caddy
 
@@ -794,6 +811,8 @@ Before going live, verify:
 - [ ] `XDG_DATA_HOME` and `HOME` point into `/opt/consensus/data`
 - [ ] `CONSENSUS_BASE_URL` matches your actual domain
 - [ ] `CONSENSUS_ALLOWED_ORIGINS` matches your actual domain
+- [ ] `CONSENSUS_TRUSTED_PROXIES=127.0.0.1` is set, and the Caddyfile has
+      `trusted_proxies` and `header_up X-Forwarded-For`
 - [ ] Cloudflare SSL mode is **Full (strict)**
 - [ ] Cloudflare "Always Use HTTPS" is **ON**
 - [ ] Origin certificate key file is `chmod 600`

@@ -44,6 +44,10 @@ def auth_manager(client) -> AuthManager:
     return client.app[CTX_KEY].auth_mgr
 
 
+async def pending(client, token):
+    return await client.post("/auth/register/pending", json={"token": token})
+
+
 async def ask(client, email=TEST_EMAIL, headers=None, **extra):
     return await client.post("/auth/register", json={"email": email} | extra,
                              headers=headers)
@@ -189,6 +193,61 @@ async def test_mails_per_client_are_limited(
     assert resp.status == 429
 
 
+async def test_aliases_of_one_inbox_share_its_limit(
+        mail_client, smtp_server):  # noqa: F811
+    for n in range(CONFIRMATION_MAX_PER_ADDRESS):
+        alias = f"alice+{n}@example.com"
+        assert (await ask(mail_client, email=alias)).status == 202
+        # The mail and the account keep the address as it was typed.
+        assert smtp_server.mails[-1][0] == [alias]
+    for email in (TEST_EMAIL, "alice+a+b@example.com"):
+        assert (await ask(mail_client, email=email)).status == 429, email
+    for email in ("alice@example.org", "+0@example.com", "+1@example.com",
+                  "+2@example.com", "+3@example.com"):
+        assert (await ask(mail_client, email=email)).status == 202, email
+
+
+async def test_visitors_behind_a_trusted_proxy_are_counted_apart(
+        server_home, mail_client, smtp_server, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(routes_auth, "MAIL_RATE_LIMIT_MAX", 1)
+    monkeypatch.setenv("CONSENSUS_TRUSTED_PROXIES", "127.0.0.1")
+    client = await make_client(multi_user=True)
+    try:
+        statuses = [(await ask(client, email=f"v{n}@example.com",
+                               headers=[("X-Forwarded-For", line)
+                                        for line in lines])).status
+                    for n, lines in enumerate([
+                        ["203.0.113.9"], ["203.0.113.10"],
+                        # What the visitor sent itself comes first.
+                        ["198.51.100.1, 203.0.113.9"],
+                        ["198.51.100.2", "203.0.113.9"]])]
+    finally:
+        await client.close()
+    assert statuses == [202, 202, 429, 429]
+
+
+async def test_an_open_link_tells_its_address(
+        mail_client, smtp_server):  # noqa: F811
+    await ask(mail_client)
+    token = smtp_server.last_token()
+    resp = await pending(mail_client, token)
+    assert (resp.status, await resp.json()) == (200, {"email": TEST_EMAIL})
+    # Looking does not use the link up.
+    assert (await confirm(mail_client, token)).status == 200
+
+
+async def test_a_dead_link_is_reported_before_a_password_is_typed(
+        mail_client, smtp_server, monkeypatch):  # noqa: F811
+    await ask(mail_client)
+    assert (await pending(mail_client, "made-up")).status == 400
+    assert (await pending(mail_client, 123)).status == 400
+    later = time.time() + CONFIRMATION_TTL_HOURS * 3600 + 1
+    monkeypatch.setattr(database.time, "time", lambda: later)
+    resp = await pending(mail_client, smtp_server.last_token())
+    assert resp.status == 400
+    assert "invalid or has expired" in (await resp.json())["error"]
+
+
 async def test_an_unknown_token_is_a_400(mail_client):
     resp = await confirm(mail_client, "made-up")
     assert resp.status == 400
@@ -207,7 +266,7 @@ async def test_an_expired_link_is_a_400(
 
 async def test_other_requests_prune_only_expired_links(
         mail_client, smtp_server, monkeypatch):  # noqa: F811
-    def pending() -> list[tuple]:
+    def rows() -> list[tuple]:
         return [tuple(row) for row in auth_manager(mail_client).db.conn.execute(
             "SELECT email, token_hash FROM pending_registrations")]
 
@@ -215,7 +274,7 @@ async def test_other_requests_prune_only_expired_links(
     monkeypatch.setattr(database.time, "time", lambda: start)
     await ask(mail_client)
     token = smtp_server.last_token()
-    [(_, stored)] = pending()
+    [(_, stored)] = rows()
     assert token not in stored  # only its hash is
 
     monkeypatch.setattr(database.time, "time", lambda: start + ttl - 60)
@@ -224,8 +283,8 @@ async def test_other_requests_prune_only_expired_links(
 
     monkeypatch.setattr(database.time, "time", lambda: start + ttl + 1)
     await ask(mail_client, email="carol@example.com")
-    assert [email for email, _ in pending()] == ["bob@example.com",
-                                                 "carol@example.com"]
+    assert [email for email, _ in rows()] == ["bob@example.com",
+                                              "carol@example.com"]
 
 
 async def test_confirming_hashes_off_the_event_loop(
@@ -278,6 +337,7 @@ async def test_without_smtp_nothing_changes(multi_client):  # noqa: F811
     body = await (await multi_client.get("/auth/status")).json()
     assert body["email_confirmation"] is False
     assert (await confirm(multi_client, "x")).status == 404
+    assert (await pending(multi_client, "x")).status == 404
     resp = await ask(multi_client, password=TEST_PASSWORD)
     assert resp.status == 200
 

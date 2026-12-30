@@ -104,6 +104,7 @@ def _expected_routes() -> dict[tuple[str, str], object]:
     return {
         ("GET", "/health"): misc.handle_health,
         ("POST", "/auth/register"): auth.handle_auth_register,
+        ("POST", "/auth/register/pending"): auth.handle_auth_register_pending,
         ("POST", "/auth/register/confirm"): auth.handle_auth_register_confirm,
         ("POST", "/auth/login"): auth.handle_auth_login,
         ("POST", "/auth/logout"): auth.handle_auth_logout,

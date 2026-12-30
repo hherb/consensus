@@ -135,6 +135,17 @@ class AuthManager:
                                      "that was not sent")
             raise
 
+    def pending_email(self, link_token: str) -> str:
+        """The address a mailed link confirms.
+
+        Raises ValueError if the link is unknown or expired.
+        """
+        email = self.db.pending_registration_email(link_token)
+        if not email:
+            raise ValueError("This confirmation link is invalid or has "
+                             "expired. Please register again.")
+        return email
+
     def confirm_registration(self, link_token: str, password: str,
                              display_name: str = "") -> tuple[User, str]:
         """Create the account a mailed link confirms.
@@ -148,10 +159,7 @@ class AuthManager:
         or expired, or the address got an account meanwhile.
         """
         _check_password(password)
-        email = self.db.pending_registration_email(link_token)
-        if not email:
-            raise ValueError("This confirmation link is invalid or has "
-                             "expired. Please register again.")
+        email = self.pending_email(link_token)
         try:
             user = self.db.create_user(
                 email=email, display_name=display_name, password=password,

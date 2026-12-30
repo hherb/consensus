@@ -42,6 +42,9 @@ before the move. Keep these when touching `consensus/auth/`:
   `pending_registrations` each, so the per-address limit
   (`CONFIRMATION_MAX_PER_ADDRESS` per `CONFIRMATION_WINDOW`) and the 503 of a
   failed mail tell nothing either. **Keep both paths doing the same work.**
+  - The limit counts by `database.inbox_key`, which drops a `+tag` (#201).
+    **Never store, look up or mail that key**: on some servers `a+b@` and `a@`
+    are two people. Gmail's dots still count apart.
   - **The password is chosen when the link is opened**, never when the mail is
     requested: whoever asks may not own the address, and its owner opening the
     link must not activate a stranger's password.
@@ -49,6 +52,10 @@ before the move. Keep these when touching `consensus/auth/`:
     and carries the token in the fragment, which reaches no server log. Opening
     it changes nothing until the form is sent, so a mail scanner cannot use it
     up.
+  - The form shows the address, as whoever opens the link may not be who asked
+    for it, and cannot be sent before it does (#202). The address comes from
+    `POST /auth/register/pending`, never from the URL, where the maker of the
+    link could forge it.
   - `load_mail_settings` raises `ConfigurationError` for a setting that is
     missing, malformed or contradicts another, and the server does not start:
     falling back to unconfirmed registration would undo what the operator
@@ -67,8 +74,8 @@ before the move. Keep these when touching `consensus/auth/`:
     with a slow server, switch the per-address limit off. For the same reason
     nothing after the server's acceptance (the reply to QUIT) is a failure.
   - `/auth/register` is outside the `/api/` limiter, so with mail on it has
-    its own: `MAIL_RATE_LIMIT_MAX` per `MAIL_RATE_LIMIT_WINDOW` and peer IP.
-    Behind a reverse proxy all visitors share that IP and so the count.
+    its own: `MAIL_RATE_LIMIT_MAX` per `MAIL_RATE_LIMIT_WINDOW` and client
+    (`context.client_ip`, below).
 - **An OAuth reply without an email *or* provider user id is refused** —
   an empty id would match another empty-id account via the legacy columns.
   Ids go through `oauth._provider_id`, so a JSON `null` id stays empty
@@ -149,6 +156,16 @@ middleware through aiohttp's `TestClient` (sessions and SSE in
   that read only (everything else stays at 1 MiB). Those constants are
   imported *inside* the handlers, like `app._init_*_tools`, so a broken
   optional backend cannot stop the server from starting.
+- **`context.client_ip` is the key of every per-client limit** (#201). It
+  reads `X-Forwarded-For` only on a connection from a network in
+  `CONSENSUS_TRUSTED_PROXIES`, and from the right, up to the first hop that is
+  not one of them: what stands further left is the caller's own claim. An
+  entry that is no IP address ends the walk at the last known hop. An IPv6
+  client counts by its /64 (`CLIENT_IPV6_PREFIX`), as one visitor can use any
+  address in it. A malformed setting stops the start. Without the setting all
+  visitors behind a proxy share its count. Tests:
+  `tests/test_server_client_ip.py`; the Caddy lines of the deployment guide
+  were checked against Caddy 2.11.9, with a local peer in Cloudflare's place.
 - **`auth_middleware` resolves the user for `/auth/me`** too (enforces only
   on `/api/*`); before, both `/auth/me` routes were always 401.
 - Bodies go through `read_json_object` (non-object → 400, `/api/<method>`

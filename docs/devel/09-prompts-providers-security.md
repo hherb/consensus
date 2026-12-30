@@ -266,7 +266,8 @@ maintain these invariants:
   explicitly configured via `CONSENSUS_ALLOWED_ORIGINS`.
 
 - **Rate limiting:** Per-IP rate limiting prevents abuse (120 requests per
-  60-second window by default).
+  60-second window by default). Behind a reverse proxy, name it in
+  `CONSENSUS_TRUSTED_PROXIES`, or all visitors count as one.
 
 - **Session security:** Session IDs are cryptographically random
   (`secrets.token_urlsafe(32)`), validated against a strict regex, and set as

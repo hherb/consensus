@@ -41,6 +41,7 @@ def create_web_app(host: str = DEFAULT_HOST, port: int = DEFAULT_PORT,
 
     # Auth routes
     webapp.router.add_post("/auth/register", routes_auth.handle_auth_register)
+    webapp.router.add_post("/auth/register/pending", routes_auth.handle_auth_register_pending)
     webapp.router.add_post("/auth/register/confirm", routes_auth.handle_auth_register_confirm)
     webapp.router.add_post("/auth/login", routes_auth.handle_auth_login)
     webapp.router.add_post("/auth/logout", routes_auth.handle_auth_logout)

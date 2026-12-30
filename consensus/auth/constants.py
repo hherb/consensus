@@ -50,9 +50,9 @@ MAIL_DEADLINE_SECONDS = SIGN_IN_DEADLINE_SECONDS
 MAIL_CONCURRENCY = 4
 #: How long a mailed confirmation link works.
 CONFIRMATION_TTL_HOURS = 24
-#: Confirmation mails one address may get per window, whoever asks. Aliases
-#: of one inbox (``a+1@``, ``a+2@``) count apart; the server's per-client
-#: limit (``MAIL_RATE_LIMIT_MAX``) bounds those.
+#: Confirmation mails one address may get per window, whoever asks. Its
+#: ``+tag`` aliases count as one (``database.inbox_key``); for others, such as
+#: Gmail's dots, only the per-client limit (``MAIL_RATE_LIMIT_MAX``) holds.
 CONFIRMATION_MAX_PER_ADDRESS = 3
 CONFIRMATION_WINDOW = 3600  # 1 hour
 
