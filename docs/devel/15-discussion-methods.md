@@ -6,7 +6,7 @@
 
 ## Overview
 
-Consensus supports eighteen discussion methods (seventeen analytical
+Consensus supports nineteen discussion methods (eighteen analytical
 frameworks plus the Guided Triage meta-method), each imposing a
 different reasoning structure on the conversation. The method framework lives
 in `consensus/methods/` and integrates with the moderator and discussion flow
@@ -47,8 +47,9 @@ consensus/methods/
     decision_matrix.py   — WeightedDecisionMatrix (multi-criteria decision analysis)
     double_crux.py       — DoubleCrux (disagreement resolution by crux-finding)
     tree_of_thoughts.py  — TreeOfThoughts (iterative parallel exploration)
+    argument_mapping.py  — ArgumentMapping (tree of claims, reasons, objections)
     recommender.py       — MethodRecommender (LLM-based method classification)
-    phases/              — 68 PhaseHandler implementations + 15 helper modules
+    phases/              — 71 PhaseHandler implementations + 17 helper modules
         __init__.py
         _belief_helpers.py
         _delphi_helpers.py
@@ -84,6 +85,7 @@ consensus/methods/
         hunt_cruxes.py, identify_crux.py, poll_belief.py
         test_crux.py, resolve_crux.py
         _tot_helpers.py, _tot_analysis.py
+        _argument_helpers.py, _argument_analysis.py
         propose_thoughts.py, score_thoughts.py, prune_thoughts.py
         expand_thoughts.py, synthesise_thoughts.py
 ```
@@ -344,6 +346,7 @@ phase in a custom analytical method.
 | Weighted Decision Matrix (MCDA) | 5 | Options → Criteria & Weights → Score → Sensitivity → Decide |
 | Double Crux | 6 | Positions → Hunt Cruxes → Identify Crux → Belief Poll → Test Crux → Resolve (identify loops back to hunting when no shared crux is found yet; on the factual path every party's pre-test belief is polled; a values verdict skips polling and testing) |
 | Tree of Thoughts | 5 | Propose → Score → Prune → Expand → Synthesise (prune loops the score→prune→expand cycle until the ordered beam stabilises, the depth budget is spent, or the tree is degenerate) |
+| Argument Mapping | 3 | Claims → Argue → Rate (arguing ends after a round that adds nothing, or after `MAX_ARGUE_ROUNDS`) |
 
 ---
 

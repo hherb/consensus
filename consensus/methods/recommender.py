@@ -102,6 +102,7 @@ Problem-type taxonomy — method strengths:
 - Decision-making by scoring options against weighted criteria → Weighted Decision Matrix (MCDA)
 - Generating and prioritising options / structured brainstorming → Nominal Group Technique (NGT)
 - Open-ended problem-solving by exploring, scoring, and iteratively refining parallel solution paths → Tree of Thoughts
+- Laying out the claims, reasons, objections and rebuttals of a contested question → Argument Mapping
 - General exploration from multiple perspectives → Open Discussion
 """
 

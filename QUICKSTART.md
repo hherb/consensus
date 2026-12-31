@@ -131,7 +131,7 @@ Go to **New Discussion** tab:
 
 ### 3b. Choose a discussion method (optional)
 
-The default is **Open Discussion** (freeform turn-taking). Seventeen structured methods are available in the setup panel — a representative selection:
+The default is **Open Discussion** (freeform turn-taking). Eighteen structured methods are available in the setup panel — a representative selection:
 
 | Method | Purpose |
 |--------|---------|
@@ -147,6 +147,7 @@ The default is **Open Discussion** (freeform turn-taking). Seventeen structured 
 | **Nominal Group Technique** | Generate and prioritise options rather than critique a position |
 | **Weighted Decision Matrix** | Score options against weighted criteria to reach a decision |
 | **Tree of Thoughts** | Propose, score, and prune solution approaches iteratively |
+| **Argument Mapping** | Map claims, reasons, and objections, and see what went unanswered |
 | **Voting** | Formal vote to reach a decision |
 | **Guided Triage** | Not sure which to use? This interviews you and picks one |
 

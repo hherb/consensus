@@ -28,6 +28,7 @@ from .nominal_group import NominalGroupTechnique
 from .decision_matrix import WeightedDecisionMatrix
 from .double_crux import DoubleCrux
 from .tree_of_thoughts import TreeOfThoughts
+from .argument_mapping import ArgumentMapping
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ _METHODS: dict[str, type[DiscussionMethod]] = {
     "decision_matrix": WeightedDecisionMatrix,
     "double_crux": DoubleCrux,
     "tree_of_thoughts": TreeOfThoughts,
+    "argument_mapping": ArgumentMapping,
 }
 _INSTANCES: dict[str, DiscussionMethod] = {}
 _METHODS_METADATA: list[dict] | None = None
@@ -130,4 +132,5 @@ __all__ = [
     "WeightedDecisionMatrix",
     "DoubleCrux",
     "TreeOfThoughts",
+    "ArgumentMapping",
 ]
