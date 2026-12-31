@@ -816,7 +816,7 @@ Before going live, verify:
 - [ ] Cloudflare SSL mode is **Full (strict)**
 - [ ] Cloudflare "Always Use HTTPS" is **ON**
 - [ ] Origin certificate key file is `chmod 600`
-- [ ] No API keys are stored on the server
+- [ ] No provider API key is set in the server's environment or `.env` (one that is set pays for every visitor who uses the unmodified built-in provider)
 - [ ] VM SSH uses key-based auth (no password auth)
 - [ ] iptables only opens ports 22, 80, 443
 - [ ] `unattended-upgrades` is enabled

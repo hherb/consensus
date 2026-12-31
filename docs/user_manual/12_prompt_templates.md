@@ -58,7 +58,7 @@ For more targeted customisation, use the **System Prompt** field in an entity's 
 
 ### Creating New Templates
 
-Click **"+ Add Prompt"** to create a new template. For each role / target / task combination Consensus uses **one** template, and it always prefers the seeded **DEFAULT** one. A template you add is therefore only used for a combination that has no default template (for example, after you delete the default). To change behaviour that a default template controls, edit the default instead — for example:
+Click **"+ Add Prompt"** to create a new template. For each role / target / task combination Consensus uses **one** template: the newest one you added, or the seeded **DEFAULT** one if you added none. Your template therefore replaces the default for its combination in every discussion, and deleting it brings the default back. Up to and including v2.0.0 the default always won, so a template you added back then takes effect once you update. Uses include:
 - Domain-specific moderator behaviour (e.g., a medical discussion moderator that enforces evidence standards)
 - Alternative participant styles (e.g., a template that emphasises quantitative reasoning)
 - Specialised summary formats (e.g., structured summaries with explicit claims and evidence)

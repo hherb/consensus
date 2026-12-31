@@ -315,10 +315,14 @@ class PromptsMixin:
 
     def get_prompt_by_task(self, role: str, target: str,
                            task: str) -> Optional[dict]:
-        """Get the first matching prompt for a role/target/task (prefers default)."""
+        """Get the prompt in use for a role/target/task.
+
+        The newest user-created prompt wins; the seeded default is the
+        fallback (repo owner's call, 2026-12-31).
+        """
         row = self.conn.execute(
             "SELECT * FROM prompts WHERE role=? AND target=? AND task=? "
-            "ORDER BY is_default DESC LIMIT 1",
+            "ORDER BY is_default, id DESC LIMIT 1",
             (role, target, task),
         ).fetchone()
         return dict(row) if row else None
