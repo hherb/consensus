@@ -69,6 +69,7 @@ class TestMethodRecommender:
     def test_taxonomy_mentions_double_crux(self):
         from consensus.methods.recommender import _TAXONOMY
         assert "Double Crux" in _TAXONOMY
+        assert "Argument Mapping" in _TAXONOMY
 
     def test_build_system_prompt_contains_methods(self):
         catalog = [

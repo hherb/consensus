@@ -81,7 +81,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - **Provider registry** with pre-seeded defaults (Ollama, Anthropic, DeepSeek, Google Gemini, Groq, Kimi, Mistral, OpenAI, OpenRouter, xAI, Zhipu)
 - **Dynamic model discovery** — automatically fetches available models from each provider
 - **Per-entity configuration** — temperature, max tokens, and custom system prompts per participant
-- **Secure API key handling** — keys referenced by environment variable name, never stored on disk
+- **Secure API key handling** — keys referenced by environment variable name; never stored in the database
 - **Retry with exponential backoff** — transient API failures (429, 5xx, timeouts) get up to 3 attempts with backoff; a participant whose provider still fails is skipped with a notice in the transcript
 
 ### Web Access

@@ -83,6 +83,11 @@ class RateClaimsHandler(PhaseHandler):
         if not kept:
             logger.warning("Could not extract claim ratings from %s's "
                            "response", entity.name)
+        missing = [n["label"] for n in claims(discussion.method_state)
+                   if n["label"] not in kept]
+        if missing and content.strip():
+            content += ("\n\n*Not recorded: no usable rating for "
+                        f"{', '.join(missing)}.*")
         return self._display(content, kept)
 
     def get_output_tool(self, entity: Entity,

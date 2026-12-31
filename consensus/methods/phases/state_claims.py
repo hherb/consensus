@@ -20,6 +20,7 @@ from ._argument_helpers import (
     MAX_CLAIMS_PER_TURN,
     extract_claims,
     format_turn,
+    format_unread,
     record_claims,
     validate_claims_payload,
 )
@@ -53,6 +54,7 @@ class StateClaimsHandler(GenerationGiveUpMixin, PhaseHandler):
     giveup_method_title = "Argument Mapping"
     giveup_usable_noun = "claims"
     giveup_skipped_phases = "the arguing and rating phases"
+    giveup_rephrase_as = "a question that claims can answer"
 
     requires_structured_output = True
 
@@ -95,8 +97,12 @@ class StateClaimsHandler(GenerationGiveUpMixin, PhaseHandler):
 
     def process_response(self, content: str, entity: Entity,
                          discussion: Discussion) -> ProcessedResponse:
-        return self._record(extract_claims(content), content, entity,
-                            discussion)
+        items = extract_claims(content)
+        if not items:
+            logger.warning("Could not extract claims from %s's response",
+                           entity.name)
+            return ProcessedResponse(display_content=format_unread(content))
+        return self._record(items, content, entity, discussion)
 
     def get_output_tool(self, entity: Entity,
                         discussion: Discussion) -> OutputToolSpec:

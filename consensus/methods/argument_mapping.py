@@ -62,7 +62,7 @@ class ArgumentMapping(DiscussionMethod):
                 "stop there.  Do NOT invent claims, arguments or ratings."
             )
         ratings = (
-            "The number after a claim is its mean rating by the "
+            "The number after a claim is its mean rating, and from how many "
             "participants." if mean_ratings(state) else
             "Nobody rated the claims, so give no ranking of them.")
         return (

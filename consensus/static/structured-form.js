@@ -35,7 +35,7 @@ function widgetFor(key, prop, required = true) {
         // An optional enum gets a blank sentinel selected by default, so an
         // untouched optional <select> submits nothing instead of silently
         // defaulting to its first option (#59). Required enums keep the
-        // first-option default — a value is mandatory there.
+        // first-option default, except in array rows (see renderArray).
         if (!required) {
             const blank = document.createElement('option');
             blank.value = '';

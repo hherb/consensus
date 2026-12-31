@@ -137,9 +137,10 @@ function bulletList(run) {
  */
 export function renderMarkdown(text) {
     if (!text) return '';
-    // Code is set aside, so none of the rules below change it.
+    // Fenced code is set aside, so none of the rules below change it.
     const code = [];
     return escHtml(text)
+        .replace(/\0/g, '') // marks the set-aside code below
         .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, body) =>
             `\0${code.push(`<pre><code>${body}</code></pre>`) - 1}\0`)
         .replace(/^### (.+)$/gm, '<h3>$1</h3>')

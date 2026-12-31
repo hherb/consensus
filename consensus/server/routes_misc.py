@@ -12,8 +12,8 @@ from .context import CTX_KEY, session_app
 
 logger = logging.getLogger(__name__)
 
-#: Sent with every frontend file, so the browser asks (ETag, 304) before it
-#: reuses one.  Without it a browser guesses how long to keep each module, and
+#: Sent with every file served here (not ``/eval/``), so the browser asks
+#: (ETag, 304) before it reuses one.  Without it a browser guesses how long to keep each module, and
 #: after an upgrade runs old ones against the new server.
 REVALIDATE = {"Cache-Control": "no-cache"}
 

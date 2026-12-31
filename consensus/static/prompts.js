@@ -20,7 +20,7 @@ export function renderPrompts() {
     list.innerHTML = prompts.map(p => `
         <div class="settings-item">
             <div class="entity-info">
-                <div class="entity-name">${escHtml(p.name)} ${p.is_default ? '<span class="moderator-badge">DEFAULT</span>' : ''}</div>
+                <div class="entity-name">${escHtml(p.name)} ${p.is_default ? '<span class="moderator-badge">DEFAULT</span>' : ''}${p.in_use ? '' : ' <span class="badge" title="A newer template replaces this one">NOT IN USE</span>'}</div>
                 <div class="settings-detail">${p.role} / ${p.target} / ${p.task}</div>
             </div>
             <div class="entity-actions">

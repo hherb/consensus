@@ -52,22 +52,31 @@ def unanswered(state: dict) -> list[str]:
             if n["kind"] == OBJECTION and stands(state, n["label"])]
 
 
-def mean_ratings(state: dict) -> dict[str, float]:
-    """Return each rated claim's mean over the participants who rated it."""
+def _ratings_by_claim(state: dict) -> dict[str, list[int]]:
+    """Return the ratings each rated claim received."""
     by_claim: dict[str, list[int]] = {}
     for ratings in state.get("claim_ratings", {}).values():
         for label, value in ratings.items():
             by_claim.setdefault(label, []).append(value)
-    return {label: fmean(values) for label, values in by_claim.items()}
+    return by_claim
 
 
-def _tag(state: dict, node: dict, means: dict[str, float]) -> str:
+def mean_ratings(state: dict) -> dict[str, float]:
+    """Return each rated claim's mean over the participants who rated it."""
+    return {label: fmean(values)
+            for label, values in _ratings_by_claim(state).items()}
+
+
+def _tag(state: dict, node: dict, ratings: dict[str, list[int]]) -> str:
     """Return the bracketed status shown after an item, or ''."""
     label, kind = node["label"], node["kind"]
     if kind == CLAIM:
         tag = "open objection" if has_open_objection(state, label) else "stands"
-        if label in means:
-            tag += f", {means[label]:.1f}/{RATING_MAX}"
+        if label in ratings:
+            values = ratings[label]
+            tag += f", {fmean(values):.1f}/{RATING_MAX} from {len(values)}"
+        elif ratings:
+            tag += ", not rated"
         return f" [{tag}]"
     if kind == REASON and has_open_objection(state, label):
         return " [open objection]"
@@ -78,7 +87,7 @@ def _tag(state: dict, node: dict, means: dict[str, float]) -> str:
 
 def format_map(state: dict) -> str:
     """Render the map as a nested Markdown list, one claim per top item."""
-    means = mean_ratings(state)
+    ratings = _ratings_by_claim(state)
     lines: list[str] = []
 
     def add(node: dict, depth: int) -> None:
@@ -86,7 +95,7 @@ def format_map(state: dict) -> str:
         lines.append(
             f"{' ' * OUTLINE_INDENT * depth}- **{node['label']}** "
             f"({node['entity_name']}) {kind}{node['text']}"
-            f"{_tag(state, node, means)}")
+            f"{_tag(state, node, ratings)}")
         for child in _children(state, node["label"]):
             add(child, depth + 1)
 

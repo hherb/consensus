@@ -111,7 +111,7 @@ class TestMap:
         record_ratings(state, ANA, {"C1": 5, "C2": 2})
         record_ratings(state, BEN, {"C1": 2, "C2": 2})
         assert format_map(state) == (
-            f"- **C1** (Ana) {FOUR_DAYS} [open objection, 3.5/5]\n"
+            f"- **C1** (Ana) {FOUR_DAYS} [open objection, 3.5/5 from 2]\n"
             "    - **R1** (Ana) Reason: Trials kept output steady "
             "[open objection]\n"
             "        - **O1** (Ben) Objection: The trial firms - were "
@@ -120,7 +120,7 @@ class TestMap:
             "days\n"
             "        - **B1** (Ana) Rebuttal: Stagger the free days by "
             "team\n"
-            f"- **C2** (Ben) {FLEXIBLE} [stands, 2.0/5]\n"
+            f"- **C2** (Ben) {FLEXIBLE} [stands, 2.0/5 from 2]\n"
             "    - **R2** (Ben) Reason: No contract has to change")
 
     def test_repeated_claim_adds_only_its_reason(self):
@@ -129,6 +129,22 @@ class TestMap:
             {"claim": FOUR_DAYS + ".", "reason": "Sick leave went down"}])
         assert [(n["label"], n["parent"]) for n in accepted] == [("R3", "C1")]
         assert "C1" in notes[0]
+        assert record_claims(state, BEN, [
+            {"claim": FOUR_DAYS.upper()}])[0] == []
+
+    @pytest.mark.parametrize("other", [
+        "The company should not adopt a four-day week next year",
+        "The company should adopt a three-day week next year"])
+    def test_a_claim_worded_almost_the_same_is_its_own_claim(self, other):
+        """One word can turn a claim around: its reason must not move over."""
+        state = _discussion().method_state
+        record_claims(state, ANA, [
+            {"claim": "The company should adopt a four-day week next year"}])
+        accepted, notes = record_claims(state, BEN, [
+            {"claim": other, "reason": "Support needs cover on five days"}])
+        assert [(n["label"], n["parent"]) for n in accepted] == [
+            ("C2", ""), ("R1", "C2")]
+        assert notes == []
 
     def test_a_reason_left_out_is_named(self):
         state = _with_claims().method_state
@@ -165,12 +181,40 @@ class TestMap:
             "Support needs no cover on five days"]
         assert "O1" in notes[0]
 
+    def test_an_argument_may_bear_on_two_items(self):
+        state = _with_claims().method_state
+        text = "Support needs cover on five days"
+        accepted, notes = record_moves(state, BEN, [
+            _move("C1", "opposes", text), _move("C2", "opposes", text)])
+        assert [n["parent"] for n in accepted] == ["C1", "C2"]
+        assert notes == []
+
+    def test_a_reworded_argument_is_a_repeat(self):
+        state = _with_claims().method_state
+        record_moves(state, BEN, [
+            _move("C1", "opposes", "Support needs cover on five days")])
+        accepted, notes = record_moves(state, ANA, [
+            _move("C1", "opposes", "Support still needs cover on five days")])
+        assert accepted == [] and "O1" in notes[0]
+
+    def test_support_for_an_objection_is_a_reason(self):
+        state = _with_claims().method_state
+        accepted, _ = record_moves(state, BEN, [
+            _move("C1", "opposes", "Support needs cover on five days"),
+            _move("O1", "supports", "Customers call on Fridays too")])
+        assert [(n["label"], n["parent"]) for n in accepted] == [
+            ("O1", "C1"), ("R3", "O1")]
+        assert stands(state, "O1")
+
     def test_surplus_items_are_named(self):
         state = _with_claims().method_state
         moves = [_move("C1", "supports", f"alpha{i} beta{i} gamma{i}")
                  for i in range(MAX_MOVES_PER_TURN + 2)]
         accepted, notes = record_moves(state, ANA, moves)
         assert len(accepted) == MAX_MOVES_PER_TURN and len(notes) == 1
+        accepted, notes = record_claims(_discussion().method_state, ANA, [
+            {"claim": move["text"]} for move in moves])
+        assert len(accepted) == MAX_CLAIMS_PER_TURN and len(notes) == 1
 
     def test_ratings_keep_only_usable_cells(self):
         state = _with_claims().method_state
@@ -180,6 +224,13 @@ class TestMap:
         assert mean_ratings(state) == {"C1": 4.0}
         json.dumps(state)
 
+    def test_outline_says_which_claims_have_no_rating(self):
+        state = _with_claims().method_state
+        record_ratings(state, ANA, {"C1": 5})
+        outline = format_map(state)
+        assert "[stands, 5.0/5 from 1]" in outline
+        assert "[stands, not rated]" in outline
+
 
 class TestFreeText:
     def test_lines(self):
@@ -188,6 +239,47 @@ class TestFreeText:
             "Supports **R2** - It is quick to do\nC1: ignored") == [
                 _move("C1", "opposes", "Support needs cover on five days"),
                 _move("R2", "supports", "It is quick to do")]
+
+    @pytest.mark.parametrize("line", [
+        "1. opposes C1: {}", "opposes C1 (Ana): {}", "**Opposes C1:** {}",
+        "- **opposes C1** ({}): {}", "opposes C1 — {}"])
+    def test_line_variants(self, line):
+        text = "**Support** needs cover on five days"
+        line = line.replace("({})", "(Ana)").format(text)
+        assert extract_moves(line) == [_move("C1", "opposes", text)]
+
+    def test_an_empty_line_does_not_take_the_next_one(self):
+        assert extract_moves(
+            "opposes C1:\nsupports C2: No contract has to change") == [
+                _move("C2", "supports", "No contract has to change")]
+
+    @pytest.mark.parametrize("phase", ["state_claims", "argue"])
+    def test_an_unreadable_turn_says_so(self, phase):
+        disc = _with_claims(phase)
+        method = get_method("argument_mapping")
+        shown = method.process_response("I agree.", BEN, disc).display_content
+        assert shown.startswith("I agree.\n\n*Not added:")
+        assert method.process_response("", BEN, disc).display_content == ""
+
+    def test_a_claim_given_as_plain_text_counts(self):
+        disc = _discussion()
+        get_method("argument_mapping").process_response(
+            json.dumps({"claims": [FOUR_DAYS]}), ANA, disc)
+        assert _nodes(disc)["C1"]["text"] == FOUR_DAYS
+
+    def test_a_rating_left_out_is_named(self):
+        disc = _with_claims("rate_claims")
+        shown = get_method("argument_mapping").process_response(
+            '{"ratings": {"C1": 5, "C2": 9}}', ANA, disc).display_content
+        assert "- **C1**: 5/5" in shown
+        assert "Not recorded: no usable rating for C2" in shown
+
+    def test_ratings_given_as_a_list_are_not_guessed(self):
+        disc = _with_claims("rate_claims")
+        shown = get_method("argument_mapping").process_response(
+            '{"ratings": [5, 2]}', ANA, disc).display_content
+        assert mean_ratings(disc.method_state) == {}
+        assert "no usable rating for C1, C2" in shown
 
     def test_json_block(self):
         move = _move("C1", "opposes", "Support needs cover on five days")
@@ -230,8 +322,15 @@ class TestPhases:
         assert "C9" in error and "C1, R1, C2, R2" in error
         for moves in ([good] * (MAX_MOVES_PER_TURN + 1),
                       [{**good, "stance": "maybe"}],
-                      [{**good, "text": "short"}]):
+                      [{**good, "text": "short"}], "", {}):
             assert self._error(disc, {"moves": moves, "reasoning": "x"})
+
+    def test_misplaced_moves_are_not_read_as_nothing_to_add(self):
+        disc = _with_claims()
+        good = _move("C1", "opposes", "Support needs cover on five days")
+        for payload in ({"arguments": [good]}, good):
+            error = self._error(disc, {**payload, "reasoning": "x"})
+            assert "'moves'" in error
 
     def test_ratings_payload_covers_every_claim(self):
         disc = _with_claims("rate_claims")
@@ -249,10 +348,30 @@ class TestPhases:
         assert ratings["required"] == ["C1", "C2"]
         assert FOUR_DAYS in ratings["properties"]["C1"]["description"]
 
-    def test_argue_prompt_shows_the_map(self):
-        disc = _with_claims()
-        assert format_map(disc.method_state) in self.method.get_system_prompt(
-            ANA, disc)
+    @pytest.mark.parametrize("phase", ["argue", "rate_claims"])
+    def test_everyone_sees_the_map(self, phase):
+        disc = _with_claims(phase)
+        outline = format_map(disc.method_state)
+        assert outline in self.method.get_system_prompt(ANA, disc)
+        assert outline in self.method.get_output_tool(ANA, disc).description
+        assert outline in self.method.get_phase_transition_message(
+            self.method.current_phase(disc), disc)
+
+    def test_structured_ratings_reach_the_conclusion(self):
+        disc = _with_claims("rate_claims")
+        shown = self.method.process_structured_response(
+            {"ratings": {"C1": 4, "C2": 2}, "reasoning": "Why"},
+            ANA, disc).display_content
+        assert shown == "Why\n\n- **C1**: 4/5\n- **C2**: 2/5"
+        assert mean_ratings(disc.method_state) == {"C1": 4.0, "C2": 2.0}
+        assert "Nobody rated" not in self.method.get_conclusion_prompt(disc)
+
+    def test_a_repeated_claim_is_named_in_the_turn(self):
+        disc = _with_claims("state_claims")
+        shown = self.method.process_structured_response(
+            {"claims": [{"claim": FOUR_DAYS, "reason": "Sick leave fell"}],
+             "reasoning": "x"}, BEN, disc).display_content
+        assert "Not added" in shown and "C1" in shown
 
     def test_structured_turn_shows_labels_and_what_was_left_out(self):
         disc = _with_claims()
@@ -271,12 +390,26 @@ class TestPhases:
             _move("C1", "opposes", "Support needs cover on five days")])
         state["phase_round"] = 2
         assert not self.method.should_advance_phase(disc)
+        self._nothing_to_add(disc)
         state["phase_round"] = 3
         assert self.method.should_advance_phase(disc)
 
+    def _nothing_to_add(self, disc: Discussion) -> None:
+        self.method.process_structured_response(
+            {"reasoning": "Nothing new"}, ANA, disc)
+
     def test_claims_do_not_count_as_a_first_round_of_arguing(self):
         disc = _with_claims()
+        self._nothing_to_add(disc)
         disc.method_state["phase_round"] = 2
+        assert self.method.should_advance_phase(disc)
+
+    def test_a_round_nobody_was_heard_in_does_not_end_arguing(self):
+        """Failed turns say nothing about whether the map is finished."""
+        disc = _with_claims()
+        disc.method_state["phase_round"] = 2
+        assert not self.method.should_advance_phase(disc)
+        disc.method_state["phase_round"] = MAX_ARGUE_ROUNDS + 1
         assert self.method.should_advance_phase(disc)
 
     def test_argue_is_capped(self):
@@ -295,7 +428,9 @@ class TestPhases:
         disc.method_state["phase_round"] = MAX_CLAIM_ROUNDS + 1
         assert self.method.should_advance_phase(disc)
         assert self.method.advance_phase(disc) is None
-        assert "ended early" in self.method.get_method_complete_message(disc)
+        message = self.method.get_method_complete_message(disc)
+        assert "ended early" in message
+        assert "claims can answer" in message and "How might we" not in message
         assert "Do NOT invent" in self.method.get_conclusion_prompt(disc)
 
 
@@ -331,11 +466,11 @@ async def test_full_run_through_the_real_pipeline(tmp_db):
     assert result["method_complete"] is True
     assert [phase for phase, _ in trace] == (
         ["state_claims"] * 2 + ["argue"] * 6 + ["rate_claims"] * 2)
-    final = (f"- **C1** (P1) {FOUR_DAYS} [stands, 4.5/5]\n"
+    final = (f"- **C1** (P1) {FOUR_DAYS} [stands, 4.5/5 from 2]\n"
              "    - **R1** (P1) Reason: Trials kept output steady\n"
              "    - **O1** (P2) Objection: Support needs cover on five days\n"
              "        - **B1** (P1) Rebuttal: Stagger the free days by team\n"
-             f"- **C2** (P2) {FLEXIBLE} [stands, 2.5/5]")
+             f"- **C2** (P2) {FLEXIBLE} [stands, 2.5/5 from 2]")
     assert final in disc.messages[-1].content
     assert final in get_method("argument_mapping").get_conclusion_prompt(disc)
     started = f"- **C1** (P1) {FOUR_DAYS} [stands]\n- **C2** (P2)"

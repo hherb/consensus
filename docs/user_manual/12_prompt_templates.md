@@ -50,7 +50,7 @@ Not every variable is available in every template: `{entity_name}`, `{topic}` an
 
 ### Editing Defaults
 
-Click **Edit** on a template to change it. Templates are looked up each time they are used, so a change takes effect from the next AI call — including in discussions already under way.
+Click **Edit** on a template to change it. Templates are looked up each time they are used, so a change takes effect from the next AI call — including in discussions already under way. If you added a template for the same role / target / task, only the newest one is used, so edit that one; the others are marked **NOT IN USE** in the list.
 
 ### Per-Entity System Prompt Override
 
@@ -58,7 +58,7 @@ For more targeted customisation, use the **System Prompt** field in an entity's 
 
 ### Creating New Templates
 
-Click **"+ Add Prompt"** to create a new template. For each role / target / task combination Consensus uses **one** template: the newest one you added, or the seeded **DEFAULT** one if you added none. Your template therefore replaces the default for its combination in every discussion, and deleting it brings the default back. Up to and including v2.0.0 the default always won, so a template you added back then takes effect once you update. Uses include:
+Click **"+ Add Prompt"** to create a new template. For each role / target / task combination Consensus uses **one** template: the newest one you added, or the seeded **DEFAULT** one if you added none. Your template therefore replaces the default for its combination in every discussion, and deleting it brings back the one you added before it, or the default if there is none. Up to and including v2.0.0 the default always won, so a template you added back then takes effect once you update. Uses include:
 - Domain-specific moderator behaviour (e.g., a medical discussion moderator that enforces evidence standards)
 - Alternative participant styles (e.g., a template that emphasises quantitative reasoning)
 - Specialised summary formats (e.g., structured summaries with explicit claims and evidence)

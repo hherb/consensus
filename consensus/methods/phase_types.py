@@ -43,6 +43,11 @@ class ProcessedResponse:
     display_content: str  # what gets stored as the message content
 
 
+#: Longest function description OpenAI accepts; it answers a longer one with
+#: HTTP 400.
+MAX_TOOL_DESCRIPTION = 1024
+
+
 @dataclass
 class OutputToolSpec:
     """Declares the forced output tool for a structured phase (issue #23).
@@ -54,16 +59,22 @@ class OutputToolSpec:
     """
 
     name: str  # e.g. "submit_estimate"
-    description: str  # shown to the model as the tool description
+    #: The tool description, and the heading of the human form.  Its first
+    #: line must stand alone: a long one reaches the model as that line only,
+    #: so the system prompt has to carry any list that follows.
+    description: str
     parameters: dict  # JSON Schema for the tool arguments
 
     def to_openai_schema(self) -> dict:
         """Return the OpenAI function-tool schema for this spec."""
+        description = self.description
+        if len(description) > MAX_TOOL_DESCRIPTION:
+            description = description.split("\n")[0][:MAX_TOOL_DESCRIPTION]
         return {
             "type": "function",
             "function": {
                 "name": self.name,
-                "description": self.description,
+                "description": description,
                 "parameters": self.parameters,
             },
         }

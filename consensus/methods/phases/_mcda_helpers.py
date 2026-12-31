@@ -147,7 +147,8 @@ SCORES_TOOL_PARAMETERS: dict = {
 
 #: JSON Schema for the submit_decision output tool.  The required
 #: ``rationale`` plays the usual ``reasoning`` role (like
-#: ``submit_claims``' ``preliminary_conclusion``).
+#: ``preliminary_conclusion`` in Counterfactual Stress Testing's
+#: ``submit_claims``).
 DECISION_TOOL_PARAMETERS: dict = {
     "type": "object",
     "properties": {

@@ -1,10 +1,10 @@
-"""Shared give-up/abort behaviour for anonymised generation phases.
+"""Shared give-up/abort behaviour for generation phases.
 
-``generate_ideas`` (NGT) and ``propose_thoughts`` (ToT) share the same
-containment shape: hold the phase open until something is collected,
-give up after a bounded number of rounds, and abort the whole method
-(``next_phase -> None``) when generation produced nothing — every
-later phase would be degenerate, consolidating and voting over an
+``generate_ideas`` (NGT), ``propose_thoughts`` (ToT) and ``state_claims``
+(Argument Mapping) share the same containment shape: hold the phase open
+until something is collected, give up after a bounded number of rounds,
+and abort the whole method (``next_phase -> None``) when generation
+produced nothing — every later phase would be degenerate, working on an
 empty list while burning API spend.  The shape lives here once,
 parametrised by declarative class attributes, so fixes stay in sync.
 """
@@ -41,6 +41,8 @@ class GenerationGiveUpMixin:
       (``"ideas"`` / ``"approaches"``).
     * ``giveup_skipped_phases`` — later-phase list for that message
       (``"the clustering, clarification, and voting phases"``).
+    * ``giveup_rephrase_as`` — optional: the kind of topic that message
+      suggests instead.
     """
 
     giveup_state_key: ClassVar[str]
@@ -51,6 +53,7 @@ class GenerationGiveUpMixin:
     giveup_method_title: ClassVar[str]
     giveup_usable_noun: ClassVar[str]
     giveup_skipped_phases: ClassVar[str]
+    giveup_rephrase_as: ClassVar[str] = "an open 'How might we…' question"
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         """Reject subclasses missing a ``giveup_*`` declaration.
@@ -92,8 +95,8 @@ class GenerationGiveUpMixin:
         """Abort the method when generation produced nothing.
 
         Without contributions the remaining phases are degenerate —
-        they would consolidate, rank, and vote over an empty list and
-        burn API spend producing nothing usable.
+        they would work on an empty list and burn API spend
+        producing nothing usable.
         """
         if self._gave_up(discussion):
             logger.warning(
@@ -113,6 +116,6 @@ class GenerationGiveUpMixin:
             "generation phase collected no usable "
             f"{self.giveup_usable_noun} after {self.giveup_max_rounds} "
             f"rounds, so {self.giveup_skipped_phases} were skipped.  "
-            "Consider rephrasing the topic as an open 'How might we…' "
-            "question and starting a new discussion."
+            f"Consider rephrasing the topic as {self.giveup_rephrase_as} "
+            "and starting a new discussion."
         )

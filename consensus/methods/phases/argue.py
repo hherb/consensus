@@ -4,11 +4,14 @@ Participants respond to labelled items on the map with arguments that support
 or oppose them, via the forced ``submit_moves`` output tool (issue #23);
 ``opposes C1: ...`` lines stay the human/fallback path.  Whether an argument
 is a reason, an objection or a rebuttal follows from its target.  The phase
-ends after a round that adds nothing, or after ``MAX_ARGUE_ROUNDS``.
+ends after a round that adds nothing, or after ``MAX_ARGUE_ROUNDS``.  A round
+in which nobody submitted anything (failed or passed turns) is not such a
+round: it says nothing about whether the map is finished.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from ..base import OutputToolSpec, Phase, ProcessedResponse
@@ -20,12 +23,18 @@ from ._argument_helpers import (
     MOVES_TOOL_PARAMETERS,
     extract_moves,
     format_turn,
+    format_unread,
     record_moves,
     validate_moves_payload,
 )
 
 if TYPE_CHECKING:
     from ...models import Discussion, Entity
+
+logger = logging.getLogger(__name__)
+
+#: ``method_state`` key: the last round in which a submission was read.
+HEARD_ROUND_KEY = "_argue_heard_round"
 
 
 class ArgueHandler(PhaseHandler):
@@ -87,8 +96,12 @@ class ArgueHandler(PhaseHandler):
 
     def process_response(self, content: str, entity: Entity,
                          discussion: Discussion) -> ProcessedResponse:
-        return self._record(extract_moves(content), content, entity,
-                            discussion)
+        items = extract_moves(content)
+        if not items:
+            logger.warning("Could not extract arguments from %s's response",
+                           entity.name)
+            return ProcessedResponse(display_content=format_unread(content))
+        return self._record(items, content, entity, discussion)
 
     def get_output_tool(self, entity: Entity,
                         discussion: Discussion) -> OutputToolSpec:
@@ -106,6 +119,8 @@ class ArgueHandler(PhaseHandler):
 
     def process_structured_response(self, payload: dict, entity: Entity,
                                     discussion: Discussion) -> ProcessedResponse:
+        state = discussion.method_state
+        state[HEARD_ROUND_KEY] = state.get("phase_round", 1)
         return self._record(payload.get("moves") or [], payload["reasoning"],
                             entity, discussion)
 
@@ -117,12 +132,13 @@ class ArgueHandler(PhaseHandler):
             text, *record_moves(discussion.method_state, entity, items)))
 
     def should_advance(self, discussion: Discussion) -> bool:
-        """Advance once the last full round added nothing, or at the cap."""
+        """Advance once a round with a submission added nothing, or at the cap.
+        """
         state = discussion.method_state
         last_round = state.get("phase_round", 1) - 1
         if last_round >= MAX_ARGUE_ROUNDS:
             return True
-        return last_round > 0 and not any(
+        return state.get(HEARD_ROUND_KEY) == last_round and not any(
             n["phase"] == self.phase.name and n["round"] == last_round
             for n in state["argument_nodes"])
 

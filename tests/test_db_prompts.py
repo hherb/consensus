@@ -43,6 +43,8 @@ class TestPrompts:
         tmp_db.save_prompt(None, "Older", *key, "older")
         newest = tmp_db.save_prompt(None, "Newer", *key, "newer")
         assert tmp_db.get_prompt_by_task(*key)["content"] == "newer"
+        assert [p["id"] for p in tmp_db.get_prompts(*key) if p["in_use"]] == [
+            newest]
         tmp_db.delete_prompt(newest)
         assert tmp_db.get_prompt_by_task(*key)["content"] == "older"
 

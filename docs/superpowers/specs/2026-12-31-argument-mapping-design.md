@@ -23,7 +23,7 @@ answered. Kialo / Argdown style. ROADMAP: "Argument Mapping".
 | Phase | Tool | Ends |
 |-------|------|------|
 | `state_claims` | `submit_claims`: 1–3 `{claim, reason}` | after a round with a claim; the method aborts after `MAX_CLAIM_ROUNDS` without one |
-| `argue` | `submit_moves`: 0–4 `{target, stance, text}` | after `MAX_ARGUE_ROUNDS`, or a round that adds nothing |
+| `argue` | `submit_moves`: 0–4 `{target, stance, text}` | after `MAX_ARGUE_ROUNDS`, or a round that adds nothing (one with no submission at all does not count) |
 | `rate_claims` | `submit_claim_ratings`: every claim 1–5 | after one round |
 
 ## The map
@@ -38,12 +38,14 @@ answered. Kialo / Argdown style. ROADMAP: "Argument Mapping".
   reason has an **open objection** when a standing item opposes it or one of
   the reasons under it. Computed in code, never by a model. It shows what was
   answered, not who is right, and the conclusion prompt says so.
-- Ratings are averaged in code over the participants who rated the claim.
-- Builder's calls: a claim that repeats one on the map adds only its reason to
-  that claim; a repeated argument under the same item is not added, nor the
-  very same words for the other side; whatever is not added is named in the
-  message, never dropped silently. The conclusion prompt lists the unanswered
-  objections, as a small model misread their tags.
+- Ratings are averaged in code over the participants who rated the claim; the
+  outline shows how many did.
+- Builder's calls: a claim that repeats one on the map word for word adds only
+  its reason to that claim (one "not" makes a different claim); a repeated
+  argument under the same item is not added, nor the very same words for the
+  other side; whatever is not added is noted in the
+  message (items over the limit share one note). The conclusion prompt lists
+  the unanswered objections, as a small model misread their tags.
 - The outline is posted when arguing starts, when rating starts, and at the
   end, as a nested Markdown list.
 

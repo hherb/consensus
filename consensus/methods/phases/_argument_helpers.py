@@ -49,10 +49,13 @@ OPPOSES = "opposes"
 _LABEL_PREFIX = {CLAIM: "C", REASON: "R", OBJECTION: "O", REBUTTAL: "B"}
 _VERB = {REASON: "supports", OBJECTION: "objects to", REBUTTAL: "rebuts"}
 
-#: A free-text move: "opposes C1: ..." (bullets and bold tolerated).
+#: A free-text move: "opposes C1: ...".  Tolerates a bullet or number, bold,
+#: and the author's name after the label, as the outline shows it.
 _MOVE_LINE_RE = re.compile(
-    r"^[^\w\n]*(supports|opposes)[^\w\n]+([CROB]\d+)[^\w\n]*?[:\-–—]"
-    r"\s*(.+)$",
+    r"^[^\w\n]*(?:\d+[.)][^\w\n]*)?"
+    r"(supports|opposes)[^\w\n]+([CROB]\d+)"
+    r"[^\w\n(:\-–—]*(?:\([^)\n]*\)[^\w\n:\-–—]*)?"
+    r"[:\-–—](?:\*+(?=\s))?[^\S\n]*(.+)$",
     re.IGNORECASE | re.MULTILINE)
 
 #: JSON Schema for the submit_claims output tool (issue #23 pattern).
@@ -208,7 +211,13 @@ def _move_error(state: dict, move: object) -> str:
 
 def validate_moves_payload(state: dict, payload: dict) -> str:
     """Return '' if a submit_moves payload is usable, else an error."""
-    moves = payload.get("moves") or []
+    moves = payload.get("moves")
+    if moves is None:
+        stray = sorted(payload.keys() - {"moves", "reasoning"})
+        if stray:
+            return ("Put your arguments in 'moves', an array of {target, "
+                    f"stance, text}}, not in {', '.join(stray)}.")
+        moves = []
     if not isinstance(moves, list):
         return "'moves' must be an array of {target, stance, text}."
     if len(moves) > MAX_MOVES_PER_TURN:
@@ -241,13 +250,14 @@ def validate_ratings_payload(state: dict, payload: dict) -> str:
 def _repeated(state: dict, kind: str, parent: str, text: str) -> str:
     """Label of the node under *parent* that already says *text*, or ''.
 
-    Similar words repeat an item only when they take the same side, since one
-    "not" turns an argument around; the very same words always do.
+    Similar words repeat an argument only when both take the same side, since
+    one "not" turns it around.  A claim has no side to compare, so it takes
+    the very same words, which always repeat an item.
     """
     return next((n["label"] for n in state["argument_nodes"]
                  if n["parent"] == parent
-                 and (n["text"] == text
-                      or n["kind"] == kind and word_overlap_similar(
+                 and (n["text"].casefold() == text.casefold()
+                      or n["kind"] == kind != CLAIM and word_overlap_similar(
                           text, n["text"], threshold=SIMILARITY_THRESHOLD))),
                 "")
 
@@ -282,15 +292,17 @@ def record_claims(state: dict, entity: Entity,
     """Add claims, each with its reason, to the map.
 
     A claim that repeats one on the map is not added again; its reason goes
-    under the existing claim.
+    under the existing claim.  A free-text item may be the bare claim.
 
     Returns:
-        The nodes added, and one note for everything that was not.
+        The nodes added, and notes on what was not.
     """
     accepted: list[dict] = []
     notes: list[str] = []
     for item in items[:MAX_CLAIMS_PER_TURN]:
-        text = _clean(item.get("claim")) if isinstance(item, dict) else ""
+        if not isinstance(item, dict):
+            item = {"claim": item}
+        text = _clean(item.get("claim"))
         if len(text) < MIN_TEXT_LENGTH:
             notes.append(f"a claim needs at least {MIN_TEXT_LENGTH} "
                          "characters")
@@ -324,7 +336,7 @@ def record_moves(state: dict, entity: Entity,
     follows from the target.
 
     Returns:
-        The nodes added, and one note for everything that was not.
+        The nodes added, and notes on what was not.
     """
     accepted: list[dict] = []
     notes: list[str] = []
@@ -400,6 +412,16 @@ def extract_ratings(content: str) -> dict:
 # ----------------------------------------------------------------------
 # Turn display
 # ----------------------------------------------------------------------
+
+def format_unread(content: str) -> str:
+    """Render a turn whose text held nothing for the map, saying so.
+
+    An empty turn stays empty: the flow explains that one itself.
+    """
+    return format_turn(content, [], [
+        "nothing in this message could be read as an item for the map"
+    ]) if content.strip() else ""
+
 
 def format_turn(text: str, added: list[dict], notes: list[str]) -> str:
     """Render a turn: its text, the labels it added, and what was not added."""

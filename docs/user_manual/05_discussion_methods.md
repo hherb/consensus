@@ -308,16 +308,16 @@ Makes the structure of a contested question visible. Participants first state cl
 
 The platform draws the map as an outline when arguing starts, when rating starts, and at the end:
 
-- **C1** (Ana) Move everyone to a four-day week [open objection, 3.5/5]
+- **C1** (Ana) Move everyone to a four-day week [open objection, 3.5/5 from 2]
     - **R1** (Ana) Reason: Trials kept output steady
     - **O1** (Ben) Objection: Support needs cover on five days [unanswered]
-- **C2** (Ben) Keep five days but add flexible hours [stands, 2.5/5]
+- **C2** (Ben) Keep five days but add flexible hours [stands, 2.5/5 from 2]
 
-*Unanswered* means that nobody rebutted the objection, or that the rebuttal was itself rebutted. A claim has an *open objection* when an unanswered one is attached to it or to one of its reasons. The marks show what was answered, not who is right; the ratings are the group's judgement of that.
+*Unanswered* means that nobody rebutted the objection, or that the rebuttal was itself rebutted. A claim has an *open objection* when an unanswered one is attached to it or to one of its reasons. The marks show what was answered, not who is right; the ratings are the group's judgement of that, shown with the number of participants who gave one.
 
 **Phases:**
 1. **Claims** — Up to three claims per participant, each with a reason
-2. **Arguing** — Reasons, objections, and rebuttals, up to four per turn. Ends when a round adds nothing new, after three rounds at most
+2. **Arguing** — Reasons, objections, and rebuttals, up to four per turn. Ends when a round adds nothing new, after three rounds at most. A round in which everyone skipped or failed does not count as adding nothing
 3. **Rating** — Every participant rates every claim
 
 **Best for:** Contested questions with many arguments, where you want to see how the case hangs together and what is still open, more than a quick verdict.

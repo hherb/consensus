@@ -63,3 +63,13 @@ def test_html_is_escaped():
 
 def test_blank_item_does_not_break_the_list():
     assert render("- a\n-  ") == "<ul><li>a</li><li> </li></ul>"
+
+
+def test_each_code_block_keeps_its_own_text():
+    assert render("```\na\n```\n```\nb\n```") == (
+        "<pre><code>a</code></pre><pre><code>b</code></pre>")
+
+
+def test_star_bullets_and_numbered_lists():
+    assert render("* a\n* b") == "<ul><li>a</li><li>b</li></ul>"
+    assert render("1. a\n2. b") == "<ol><li>a</li><li>b</li></ol>"

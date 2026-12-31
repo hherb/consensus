@@ -45,7 +45,7 @@ class TestSecurityHeaders:
 
 
 class TestFrontendCaching:
-    @pytest.mark.parametrize("path", ["/", "/utils.js"])
+    @pytest.mark.parametrize("path", ["/", "/utils.js", "/client/route"])
     async def test_browser_revalidates_every_frontend_file(
             self, single_client, path):
         resp = await single_client.get(path)

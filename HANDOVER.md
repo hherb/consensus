@@ -2,7 +2,7 @@
 
 _Last updated: 2027-01-01. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #204 and the
-PR that adds Argument Mapping. The suite is at **5116 passed, 9
+PR that adds Argument Mapping. The suite is at **5143 passed, 9
 skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
 with a working bubblewrap (each skips the other's sandbox tests)._
 
@@ -14,7 +14,7 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping when the next version ships** (`index.html`: 18 → 19 twice, +13 → +14; `methods.html`: the count and a card) |
-| Tests | 5116 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5143 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -388,9 +388,9 @@ doc naming the old file.
 - Argument Mapping: raters see earlier ratings (as in MCDA); no links between
   branches and no graph view. Run with one 3B local model so far.
 - No DOM test harness: UI-only behaviour (Attach-evidence button, SSE reopen,
-  the #96 and #81 notices, the structured form) is verified by hand only. A
-  pure module can be tested in Node, as `tests/test_render_markdown.py` does
-  (skipped without Node).
+  the #96 and #81 notices) is verified by hand only. A module with few
+  dependencies can be tested in Node, as `tests/test_render_markdown.py` and
+  `tests/test_structured_form.py` do (skipped without Node).
 
 ### Open GitHub issues
 
@@ -407,9 +407,14 @@ doc naming the old file.
 - **Every condition-based phase (`rounds=0`) needs a give-up cap** so an
   unparseable group cannot loop forever (`MAX_*_ATTEMPTS` / `MAX_*_ROUNDS`
   constants — no magic numbers, per `docs/llm/golden_rules.md`).
+- **A tool description over 1024 characters reaches the model as its first
+  line only** (`MAX_TOOL_DESCRIPTION`; OpenAI answers a longer one with HTTP
+  400). The human form shows all of it, so any list in it must also be in the
+  system prompt.
 - **Structured conversions include a required `reasoning` field**, rendered
   before the data display so a validated payload reads as a real contribution.
-  Exceptions: `submit_beliefs` declares it optional; `submit_claims` has none.
+  Exceptions: `submit_beliefs` declares it optional; the `submit_claims` of
+  Counterfactual Stress Testing has none (Argument Mapping's requires it).
   Dynamic-key maps (belief distributions, matrix ratings) declare
   `additionalProperties` rather than enumerating keys.
 - **Never derive a phase turn order from the incoming `entity_ids` by
