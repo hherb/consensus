@@ -394,7 +394,9 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- None.
+- #206: after three rejected tool calls the transcript says "produced no
+  visible output". #207: any HTTP 400 that mentions a tool is reported as a
+  model without tool support.
 - Suggested next: a ⬜ item in `ROADMAP.md` (Tournament / Superforecasting,
   lazy message loading).
 
