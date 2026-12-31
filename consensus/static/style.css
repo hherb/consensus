@@ -644,6 +644,7 @@ input[type="checkbox"] { width: auto; }
     border: none;
     max-width: 100%;
 }
+.message.system ul, .message.system ol { text-align: left; }
 
 .typing-indicator {
     padding: 0.75rem 1rem;
@@ -763,6 +764,14 @@ input[type="checkbox"] { width: auto; }
 .sf-title {
     font-weight: 600;
     font-size: 0.95rem;
+    max-height: 30vh;
+    overflow: auto;
+    user-select: text;
+}
+.sf-title ul, .sf-title ol {
+    padding-left: 1.5em;
+    font-weight: 400;
+    font-size: 0.85rem;
 }
 .sf-row {
     display: flex;

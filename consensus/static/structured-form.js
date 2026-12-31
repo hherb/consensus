@@ -2,8 +2,10 @@
  * @module structured-form
  * Generic schema-driven input form for human turns in structured phases
  * (issue #57). Renders one widget per JSON-schema property; falls back to a
- * guided-JSON textarea when spec.renderable is false. No external deps.
+ * guided-JSON textarea when spec.renderable is false.
  */
+
+import { renderMarkdown } from './utils.js';
 
 /** Build a labelled wrapper for one field. */
 function fieldRow(labelText, help, inputEl) {
@@ -85,7 +87,8 @@ export function renderStructuredForm(spec, { onSubmit, onSkip }) {
 
     const title = document.createElement('div');
     title.className = 'sf-title';
-    title.textContent = spec.description || spec.tool_name;
+    // Descriptions list what the turn is about (options, the argument map).
+    title.innerHTML = renderMarkdown(spec.description || spec.tool_name);
     form.appendChild(title);
 
     const body = document.createElement('div');
@@ -237,7 +240,9 @@ function renderArray(body, key, prop) {
         const inputs = [];
         if (items.type === 'object' && items.properties) {
             for (const [ik, ip] of Object.entries(items.properties)) {
-                const w = widgetFor(ik, ip, itemRequired.includes(ik));
+                // Blank first option even for a required choice: the row must
+                // read as empty until touched, and nobody picks by accident.
+                const w = widgetFor(ik, ip, false);
                 w.placeholder = itemRequired.includes(ik) ? `${ik} *` : ik;
                 row.appendChild(w);
                 inputs.push(w);

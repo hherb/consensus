@@ -83,6 +83,15 @@ async def handle_events(request: web.Request) -> web.StreamResponse:
     return resp
 
 
+def _static_file(path: str) -> web.FileResponse:
+    """Serve a frontend file the browser must revalidate (ETag, 304).
+
+    Without the header a browser guesses how long to keep each module, and
+    after an upgrade runs old ones against the new server.
+    """
+    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
 async def serve_static(request: web.Request) -> web.StreamResponse:
     """Serve static files with path traversal protection."""
     ctx = request.app[CTX_KEY]
@@ -92,11 +101,11 @@ async def serve_static(request: web.Request) -> web.StreamResponse:
     if not filepath.startswith(ctx.static_dir + os.sep) and filepath != ctx.static_dir:
         return web.Response(status=403, text="Forbidden")
     if os.path.isfile(filepath):
-        return web.FileResponse(filepath)
-    return web.FileResponse(os.path.join(ctx.static_dir, "index.html"))
+        return _static_file(filepath)
+    return _static_file(os.path.join(ctx.static_dir, "index.html"))
 
 
 async def serve_index(request: web.Request) -> web.StreamResponse:
     """Serve the single-page app's ``index.html`` for ``/``."""
     ctx = request.app[CTX_KEY]
-    return web.FileResponse(os.path.join(ctx.static_dir, "index.html"))
+    return _static_file(os.path.join(ctx.static_dir, "index.html"))

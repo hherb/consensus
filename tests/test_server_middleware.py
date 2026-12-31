@@ -44,6 +44,17 @@ class TestSecurityHeaders:
             assert resp.headers[name] == value
 
 
+class TestFrontendCaching:
+    @pytest.mark.parametrize("path", ["/", "/utils.js"])
+    async def test_browser_revalidates_every_frontend_file(
+            self, single_client, path):
+        resp = await single_client.get(path)
+        assert resp.headers["Cache-Control"] == "no-cache"
+        again = await single_client.get(
+            path, headers={"If-None-Match": resp.headers["ETag"]})
+        assert again.status == 304
+
+
 class TestCors:
     async def test_no_origin_is_allowed(self, single_client):
         resp = await api(single_client, "list_discussion_methods")
