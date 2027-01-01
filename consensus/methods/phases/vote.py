@@ -111,6 +111,7 @@ class VoteHandler(PhaseHandler):
     # ------------------------------------------------------------------
 
     requires_structured_output = True
+    partial_output_key = "votes"
 
     def get_output_tool(self, entity: Entity,
                         discussion: Discussion) -> OutputToolSpec | None:

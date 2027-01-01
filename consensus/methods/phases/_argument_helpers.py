@@ -229,11 +229,16 @@ def validate_moves_payload(state: dict, payload: dict) -> str:
     return _reasoning_error(payload)
 
 
-def validate_ratings_payload(state: dict, payload: dict) -> str:
-    """Return '' if a payload rates every claim and nothing else."""
+def validate_ratings_payload(state: dict, payload: dict,
+                             partial: bool = False) -> str:
+    """Return '' if a payload rates every claim and nothing else.
+
+    With *partial*, claims may be left unrated.
+    """
     ratings = payload.get("ratings")
     labels = [n["label"] for n in claims(state)]
-    if not isinstance(ratings, dict) or set(ratings) != set(labels):
+    if (not isinstance(ratings, dict) or set(ratings) - set(labels)
+            or not partial and len(ratings) < len(labels)):
         return ("'ratings' must rate every claim and nothing else: "
                 f"{', '.join(labels)}.")
     for label, value in ratings.items():

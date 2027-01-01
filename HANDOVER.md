@@ -2,7 +2,7 @@
 
 _Last updated: 2027-01-01. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #205 and the
-PR that closes #206 and #207. The suite is at **5167 passed, 9
+PR that closes #206 and #207. The suite is at **5207 passed, 9
 skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
 with a working bubblewrap (each skips the other's sandbox tests)._
 
@@ -14,7 +14,7 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping when the next version ships** (`index.html`: 18 → 19 twice, +13 → +14; `methods.html`: the count and a card) |
-| Tests | 5167 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5207 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -62,7 +62,9 @@ with a working bubblewrap (each skips the other's sandbox tests)._
   the provider's text. The plain tool loop's fallback warning uses it too.
 - **A rejected submission is not an empty turn** (#206):
   `AIResponse.rejection_reason` holds the last validation error, for the
-  transcript notice; the toast names it as well.
+  transcript notice; the toast names it as well. After the last attempt the
+  good items are kept (repo owner's call, 2027-01-01) in phases that set
+  `partial_output_key`; `docs/devel/15-discussion-methods.md` says which.
 - **Every new result key has a consumer.** `error_kind`, `notice_unsaved`,
   `conclusion_error` and `recommender_error` are each read by production code.
   A key that only tests read is a contract nobody honours.
@@ -382,9 +384,6 @@ doc naming the old file.
   STARTTLS or TLS.
 - Panel diversity: family-level model grouping (`gpt-4o` vs `gpt-4o-mini`
   count as different estimators today) and a "diversify" auto-suggest.
-- A structured payload is accepted or refused whole: one bad item among good
-  ones still costs the turn after three attempts (#206). Keeping the good ones
-  is a per-phase decision for the repo owner.
 - ToT expansion refines in place; add child generation if the beam starves.
 - Double Crux loop-backs re-enter `hunt_cruxes` only, never `positions`, even
   when vague positions are why hunting fails.

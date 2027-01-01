@@ -173,6 +173,14 @@ exhausted retries. The last `validate_output` error is then shown to the user
 people too. `next_phase` lets a handler loop back (Double Crux, Tree of
 Thoughts) instead of advancing linearly.
 
+If the items of a payload stand alone (ideas, votes, scores), name their field in
+`partial_output_key`. When every attempt was refused, the items that pass
+`validate_output` on their own are then recorded and the turn says how many were
+not. Override `validate_partial_output` if `validate_output` demands a complete
+set (`rate_claims.py`, `blind_evaluate.py`). Leave the key empty for values that
+must add up (points, beliefs) and for a structure the whole group works from
+(idea clusters, hypotheses to frame, a skeleton).
+
 ### `Phase` (dataclass)
 
 ```python

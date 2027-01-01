@@ -104,6 +104,10 @@ async def generate_ai_turn(
                 # validated by the method's validate_output hook.
                 processed = method.process_structured_response(
                     resp.structured_output, current, discussion)
+                if resp.dropped_items:
+                    processed.display_content += (
+                        f"\n\n*Not recorded: {resp.dropped_items} invalid "
+                        f"item(s) (first error: {resp.rejection_reason})*")
             else:
                 processed = method.process_response(
                     resp.content, current, discussion)

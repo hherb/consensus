@@ -52,6 +52,7 @@ class ArgueHandler(PhaseHandler):
     )
 
     requires_structured_output = True
+    partial_output_key = "moves"
 
     def get_system_prompt(self, entity: Entity,
                           discussion: Discussion) -> str:

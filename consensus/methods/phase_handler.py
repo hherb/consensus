@@ -89,6 +89,12 @@ class PhaseHandler(ABC):
     #: ``get_output_tool``.
     requires_structured_output: ClassVar[bool] = False
 
+    #: Payload field whose items stand alone, so the good ones are kept when
+    #: every attempt at a structured turn was refused (issue #206).  Empty:
+    #: the submission is accepted or refused whole, as for values that must
+    #: add up or a structure the whole group works from.
+    partial_output_key: ClassVar[str] = ""
+
     #: True when this phase's free-text fallback carries the participant's
     #: reasoning as prose OUTSIDE the fenced JSON block (e.g. "My scores:\n
     #: ```json\n{...}```"), so a block that omits a ``reasoning`` key is still
@@ -118,6 +124,14 @@ class PhaseHandler(ABC):
         Default: accept everything.
         """
         return ""
+
+    def validate_partial_output(self, payload: dict, entity: Entity,
+                                discussion: Discussion) -> str:
+        """Validate a payload that may lack items dropped from it.
+
+        Override when ``validate_output`` demands a complete set.
+        """
+        return self.validate_output(payload, entity, discussion)
 
     def process_structured_response(self, payload: dict, entity: Entity,
                                     discussion: Discussion) -> ProcessedResponse:

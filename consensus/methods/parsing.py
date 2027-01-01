@@ -257,6 +257,50 @@ def validate_string_list_payload(payload: dict, key: str, min_length: int,
     return ""
 
 
+def keep_valid_items(
+        payload: dict, key: str, validate: Callable[[dict], str],
+) -> tuple[Optional[dict], int]:
+    """Reduce a refused payload to the items of ``key`` that are good.
+
+    An item is good when the payload holding it alone passes *validate*, so
+    the phase's own validator stays the only rule.  In a map of maps (a
+    score matrix) a bad cell costs only itself, if its row is usable
+    without it.  A fault of the items together (duplicates, too many) is no
+    single item's, so such a payload stays refused (issue #206).
+
+    Returns:
+        The reduced payload and how many items were dropped, or
+        ``(None, 0)`` when it cannot be made acceptable this way.
+    """
+    def alone(items: Union[list, dict]) -> bool:
+        return not validate({**payload, key: items})
+
+    items = payload.get(key)
+    kept: Union[list, dict]
+    dropped = 0
+    if isinstance(items, list):
+        kept = [item for item in items if alone([item])]
+        dropped = len(items) - len(kept)
+    elif isinstance(items, dict):
+        kept = {}
+        for label, value in items.items():
+            if alone({label: value}):
+                kept[label] = value
+                continue
+            cells = {k: v for k, v in value.items()
+                     if alone({label: {k: v}})
+                     } if isinstance(value, dict) else {}
+            dropped += len(value) - len(cells) if cells else 1
+            if cells:
+                kept[label] = cells
+    else:
+        return None, 0
+    reduced = {**payload, key: kept}
+    if not kept or validate(reduced):
+        return None, 0
+    return reduced, dropped
+
+
 def _balanced_object_end(content: str, start: int) -> Optional[int]:
     """Index of the ``}`` closing the object opened at ``start``, or None.
 

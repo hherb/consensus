@@ -205,6 +205,7 @@ class BlindEvaluateHandler(PhaseHandler):
     # ------------------------------------------------------------------
 
     requires_structured_output = True
+    partial_output_key = "scores"
 
     def get_output_tool(self, entity: Entity,
                         discussion: Discussion) -> OutputToolSpec | None:
@@ -229,9 +230,18 @@ class BlindEvaluateHandler(PhaseHandler):
 
     def validate_output(self, payload: dict, entity: Entity,
                         discussion: Discussion) -> str:
+        return self._validate(payload, discussion)
+
+    def validate_partial_output(self, payload: dict, entity: Entity,
+                                discussion: Discussion) -> str:
+        return self._validate(payload, discussion, partial=True)
+
+    def _validate(self, payload: dict, discussion: Discussion,
+                  partial: bool = False) -> str:
+        """Check the scores against the skeleton's steps."""
         skeleton = discussion.method_state.get("skeleton") or {}
-        eval_items = self._eval_item_ids(skeleton)
-        return validate_validity_scores_payload(payload, eval_items)
+        return validate_validity_scores_payload(
+            payload, self._eval_item_ids(skeleton), partial=partial)
 
     def process_structured_response(self, payload: dict, entity: Entity,
                                     discussion: Discussion) -> ProcessedResponse:

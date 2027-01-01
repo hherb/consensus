@@ -40,6 +40,9 @@ class _Method:
             return "'estimate' is required."
         return ""
 
+    def keep_valid_items(self, payload, entity, discussion):
+        return None, 0
+
 
 def _tool_call(args: dict, name: str = "submit_estimate") -> dict:
     return {"id": "call_1", "type": "function",

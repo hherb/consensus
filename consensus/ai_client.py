@@ -82,6 +82,9 @@ class AIResponse:
     #: Why the last forced tool call was refused, when every attempt failed;
     #: empty when the model made no call at all (issue #206).
     rejection_reason: str = ""
+    #: Invalid items left out of ``structured_output``; the first one's
+    #: fault is the ``rejection_reason``.
+    dropped_items: int = 0
     #: Provider finish reason ("stop", "length", ...) — "length" means the
     #: completion budget ran out, which for reasoning models can leave the
     #: visible content empty.

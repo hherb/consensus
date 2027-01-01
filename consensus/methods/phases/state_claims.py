@@ -57,6 +57,7 @@ class StateClaimsHandler(GenerationGiveUpMixin, PhaseHandler):
     giveup_rephrase_as = "a question that claims can answer"
 
     requires_structured_output = True
+    partial_output_key = "claims"
 
     def init_state(self, discussion: Discussion) -> dict:
         return {"argument_nodes": [], "claim_ratings": {}}

@@ -188,6 +188,7 @@ class ScoreThoughtsHandler(PhaseHandler):
     # ------------------------------------------------------------------
 
     requires_structured_output = True
+    partial_output_key = "scores"
 
     #: The free-text fallback's scripted/typical shape is "My scores:\n
     #: ```json\n{"scores": {...}}```" — reasoning is the prose prefix, not

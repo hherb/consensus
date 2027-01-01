@@ -127,6 +127,7 @@ class HuntCruxesHandler(PhaseHandler):
     # ------------------------------------------------------------------
 
     requires_structured_output = True
+    partial_output_key = "cruxes"
 
     def get_output_tool(self, entity: Entity,
                         discussion: Discussion) -> OutputToolSpec:

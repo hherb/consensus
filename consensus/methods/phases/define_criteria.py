@@ -189,6 +189,7 @@ class DefineCriteriaHandler(PhaseHandler):
     # ------------------------------------------------------------------
 
     requires_structured_output = True
+    partial_output_key = "criteria"
 
     def get_output_tool(self, entity: Entity,
                         discussion: Discussion) -> OutputToolSpec:

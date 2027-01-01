@@ -12,7 +12,9 @@ HTTP 400 that says tools are not supported, a ``StructuredOutputError``
 is raised so the misconfiguration is loud, never a silent degrade (owner
 decision 2026-07-12).  Any other provider error propagates unchanged to
 the normal per-turn error handling, which quotes the provider.  If a
-tool-capable model keeps producing invalid payloads, the turn falls
+tool-capable model keeps producing invalid payloads, the good items of
+its last submission are kept where the phase allows that
+(``PhaseHandler.partial_output_key``, issue #206); else the turn falls
 back to the free-text path with a user-visible warning that names the
 last validation error — the phase's own give-up caps (e.g.
 ``MAX_FRAMING_ATTEMPTS``) then bound the damage.
@@ -268,10 +270,12 @@ async def generate_structured_turn(
 
     Returns:
         AIResponse with ``structured_output`` set to the validated
-        payload, or — after exhausting retries — ``structured_output=None``
-        plus a non-empty ``warning`` so the caller can fall back to
-        free-text processing, and a ``rejection_reason`` if the model did
-        call a tool.
+        payload.  After exhausting retries it has a ``warning`` and either
+        the good items of the last submission that held any, with
+        ``dropped_items`` counting the others, or
+        ``structured_output=None`` so the caller falls back to free-text
+        processing.  ``rejection_reason`` is set if the model did call a
+        tool.
 
     Raises:
         StructuredOutputError: the provider rejected the forced tool
@@ -283,6 +287,7 @@ async def generate_structured_turn(
     prompt_tokens = completion_tokens = latency_ms = 0
     model_used = cfg.model
     last_content = rejection_reason = ""
+    partial: Optional[AIResponse] = None
 
     for attempt in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS):
         try:
@@ -348,6 +353,14 @@ async def generate_structured_turn(
         last_error = " ".join(error.split())[:MAX_REJECTION_REASON_LENGTH]
         if tool_calls:
             rejection_reason = last_error
+        if payload is not None:
+            kept, dropped = method.keep_valid_items(
+                payload, entity, discussion)
+            if kept is not None:
+                partial = AIResponse(
+                    content=msg.get("content") or "",
+                    structured_output=kept, dropped_items=dropped,
+                    rejection_reason=last_error)
         feedback = (
             f"Rejected: {error} Call {spec.name} again with corrected "
             "arguments."
@@ -371,22 +384,25 @@ async def generate_structured_turn(
                     "content": feedback,
                 })
 
-    warning = (
-        f"{entity.name}'s model could not produce a valid {spec.name} "
-        f"output after {MAX_STRUCTURED_OUTPUT_ATTEMPTS} attempts — "
-        "falling back to free-text parsing for this turn. "
-        f"Last error: {rejection_reason or last_error}"
-    )
-    logger.warning("%s", warning)
-    return AIResponse(
-        content=last_content,
-        model=model_used,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=prompt_tokens + completion_tokens,
-        latency_ms=latency_ms,
-        structured_output=None,
-        warning=warning,
-        finish_reason=result.get("finish_reason") or "",
-        rejection_reason=rejection_reason,
-    )
+    if partial is not None:
+        resp = partial
+        resp.warning = (
+            f"{entity.name}'s {spec.name} output was recorded without "
+            f"{partial.dropped_items} invalid item(s). "
+            f"First error: {partial.rejection_reason}")
+    else:
+        resp = AIResponse(
+            content=last_content, rejection_reason=rejection_reason,
+            finish_reason=result.get("finish_reason") or "")
+        resp.warning = (
+            f"{entity.name}'s model could not produce a valid {spec.name} "
+            f"output after {MAX_STRUCTURED_OUTPUT_ATTEMPTS} attempts — "
+            "falling back to free-text parsing for this turn. "
+            f"Last error: {rejection_reason or last_error}")
+    logger.warning("%s", resp.warning)
+    resp.model = model_used
+    resp.prompt_tokens = prompt_tokens
+    resp.completion_tokens = completion_tokens
+    resp.total_tokens = prompt_tokens + completion_tokens
+    resp.latency_ms = latency_ms
+    return resp
