@@ -298,7 +298,7 @@ def record_thought_scores(state: dict, entity: Entity,
                 break
             try:
                 value = int(raw)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 break
             if not SCORE_MIN <= value <= SCORE_MAX:
                 break
@@ -377,7 +377,7 @@ def record_expansions(state: dict, entity: Entity,
             continue
         try:
             thought_id = int(entry.get("thought_id"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             logger.warning("Expansion with non-numeric thought_id %r from "
                            "%s, skipping", entry.get("thought_id"),
                            entity.name)

@@ -5,12 +5,15 @@ import json
 import httpx
 import pytest
 
+from consensus.app_discussion_flow.helpers import describe_flow_error
 from consensus.methods.base import OutputToolSpec
 from consensus.models import AIConfig, Discussion, Entity, EntityType
 from consensus.structured_output import (
+    MAX_REJECTION_REASON_LENGTH,
     MAX_STRUCTURED_OUTPUT_ATTEMPTS,
     StructuredOutputError,
     generate_structured_turn,
+    is_tool_support_error,
 )
 
 SPEC = OutputToolSpec(
@@ -36,6 +39,9 @@ class _Method:
         if "estimate" not in payload:
             return "'estimate' is required."
         return ""
+
+    def keep_valid_items(self, payload, entity, discussion):
+        return None, []
 
 
 def _tool_call(args: dict, name: str = "submit_estimate") -> dict:
@@ -138,6 +144,60 @@ async def test_attempts_exhausted_falls_back_with_warning():
     assert resp.warning
     assert resp.content == "prose only"
     assert len(client.calls) == MAX_STRUCTURED_OUTPUT_ATTEMPTS
+    # The user learns why, not only that it failed (#206)
+    assert "'estimate' is required" in resp.warning
+    assert resp.rejection_reason == "'estimate' is required."
+
+
+@pytest.mark.asyncio
+async def test_no_tool_call_at_all_is_not_a_rejection():
+    """An empty completion stays distinct from a rejected one, and keeps
+    the finish reason that explains it (#206)."""
+    empty = dict(_result({"content": ""}), finish_reason="length")
+    client = _StubClient([dict(empty, message={"content": ""})
+                          for _ in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS)])
+    entity = _entity()
+    resp = await generate_structured_turn(
+        client, entity.ai_config, entity, Discussion(topic="t"),
+        [{"role": "user", "content": "go"}], SPEC, _Method())
+    assert resp.rejection_reason == ""
+    assert resp.finish_reason == "length"
+    assert resp.warning
+
+
+@pytest.mark.asyncio
+async def test_going_silent_does_not_hide_an_earlier_rejection():
+    """Refused once, then empty: still a rejected turn (#206)."""
+    client = _StubClient([
+        _result({"content": "", "tool_calls": [_tool_call({})]})]
+        + [_result({"content": ""})
+           for _ in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS - 1)])
+    entity = _entity()
+    resp = await generate_structured_turn(
+        client, entity.ai_config, entity, Discussion(topic="t"),
+        [{"role": "user", "content": "go"}], SPEC, _Method())
+    assert resp.rejection_reason == "'estimate' is required."
+    assert "'estimate' is required." in resp.warning
+
+
+@pytest.mark.asyncio
+async def test_long_rejection_reason_is_one_short_line():
+    """A reason can quote the model's own text, whatever its length."""
+    class _Quoting(_Method):
+        def validate_output(self, payload, entity, discussion) -> str:
+            return "Unknown label:\n" + "x" * 5000
+
+    client = _StubClient([
+        _result({"content": "", "tool_calls": [_tool_call({})]})
+        for _ in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS)])
+    entity = _entity()
+    resp = await generate_structured_turn(
+        client, entity.ai_config, entity, Discussion(topic="t"),
+        [{"role": "user", "content": "go"}], SPEC, _Quoting())
+    assert resp.rejection_reason.startswith("Unknown label: xxx")
+    assert len(resp.rejection_reason) <= MAX_REJECTION_REASON_LENGTH
+    # The model still gets the whole reason
+    assert "x" * 5000 in client.calls[1]["messages"][-1]["content"]
 
 
 @pytest.mark.asyncio
@@ -175,6 +235,73 @@ async def test_http_400_unrelated_to_tools_is_reraised(caplog):
             client, entity.ai_config, entity, Discussion(topic="t"),
             [{"role": "user", "content": "go"}], SPEC, _Method())
     assert "maximum context length" in caplog.text
+
+
+@pytest.mark.parametrize("body", [
+    "registry.ollama.ai/library/gemma3:4b does not support tools",
+    '"auto" tool choice requires --enable-auto-tool-choice and '
+    "--tool-call-parser to be set",
+    "Function calling is not enabled for models/gemma-3",
+    "This model does not support this tool_choice",
+    "Unsupported parameter: 'tools' is not supported with this model.",
+    "tool_choice 'specified' is incompatible with thinking enabled",
+    "Thinking may not be enabled when tool_choice forces tool use.",
+    "This model doesn't support function calling",
+])
+def test_missing_tool_support_is_recognised(body):
+    assert is_tool_support_error(_http_400(body))
+
+
+@pytest.mark.parametrize("status, body, expected", [
+    # OpenRouter, reported online (goose #3054, mastra #2839)
+    (404, "No endpoints found that support tool use. To learn more about "
+          "provider routing, visit: https://openrouter.ai/docs", True),
+    (422, "Tool use is not supported by this model", True),
+    (404, "No endpoints found that support image input", False),
+    (404, "The model 'x' does not exist", False),
+    (500, "Tool use is not supported by this model", False),
+])
+def test_tool_support_statuses(status, body, expected):
+    request = httpx.Request("POST", "http://test/v1/chat/completions")
+    exc = httpx.HTTPStatusError(
+        str(status), request=request,
+        response=httpx.Response(status, text=body, request=request))
+    assert is_tool_support_error(exc) is expected
+
+
+@pytest.mark.parametrize("body", [
+    '{"error": {"message": "Invalid \'tools[0].function.description\': '
+    'string too long.", "code": "string_above_max_length"}}',
+    "Invalid schema for function 'submit_claims': array schema missing items",
+    "Invalid schema for function 'f': keyword 'oneOf' is not supported",
+    "tools.0.custom.input_schema: 'oneOf' is not supported",
+    "GenerateContentRequest.tools[0].function_declarations[0].parameters: "
+    "unsupported type",
+    "This model's maximum context length is 8192 tokens. However, your "
+    "messages resulted in 9000 tokens (8000 in the messages, 1000 in the "
+    "functions). Please reduce the length of the messages or functions.",
+    "Failed to call a function. Please adjust your prompt.",
+    "Unsupported parameter: 'max_tokens'",
+    "Unsupported value: 'tools[0].function.strict' is not supported",
+    "function_declarations[0].parameters: type is not supported",
+])
+def test_request_faults_are_not_missing_tool_support(body):
+    """The advice "assign a tool-capable model" would be wrong (#207)."""
+    assert not is_tool_support_error(_http_400(body))
+
+
+@pytest.mark.asyncio
+async def test_tool_schema_fault_reaches_the_user_as_the_provider_put_it():
+    """#207, end to end: the flow's notice quotes the provider."""
+    client = _StubClient([_http_400(
+        '{"error": {"message": "Invalid schema for function \'x\'"}}')])
+    entity = _entity()
+    with pytest.raises(httpx.HTTPStatusError) as excinfo:
+        await generate_structured_turn(
+            client, entity.ai_config, entity, Discussion(topic="t"),
+            [{"role": "user", "content": "go"}], SPEC, _Method())
+    assert describe_flow_error(excinfo.value) == (
+        "HTTP 400: Invalid schema for function 'x'")
 
 
 # ---------------------------------------------------------------------------

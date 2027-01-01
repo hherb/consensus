@@ -98,21 +98,34 @@ async def generate_ai_turn(
 
         # Method-specific response post-processing
         method = get_active_method(discussion)
+        rejected = (
+            f"{current.name} submitted output that was rejected (last "
+            f"error: {resp.rejection_reason})"
+            if resp.rejection_reason else "")
         if method and not passed:
             if resp.structured_output is not None:
                 # Forced-tool path (issue #23): the payload was already
                 # validated by the method's validate_output hook.
                 processed = method.process_structured_response(
                     resp.structured_output, current, discussion)
+                if resp.partial_note:
+                    processed.display_content += (
+                        f"\n\n*{resp.partial_note}*")
             else:
                 processed = method.process_response(
                     resp.content, current, discussion)
             content = processed.display_content
             phase = method.current_phase(discussion)
-            if phase is not None and phase.track_evidence:
+            # A blank turn stays blank, so the notice below replaces it.
+            if (phase is not None and phase.track_evidence
+                    and content.strip()):
                 content = record_and_annotate_evidence(
                     discussion, current, discussion.turn_number, content,
                     resp.tool_calls)
+            if rejected and content.strip():
+                # Added last, so that a source quoted in the error does not
+                # count as the turn's evidence.
+                content += f"\n\n*{rejected}.*"
             # Triage recommend phase: run async MethodRecommender
             in_recommend_phase = (
                 discussion.discussion_method == "triage"
@@ -156,11 +169,15 @@ async def generate_ai_turn(
             # (golden rule 6).
             capped = resp.finish_reason == "length"
             detail = (
-                " — it hit its max_tokens limit before emitting any text; "
-                "reasoning models may need a larger completion budget"
+                " — it hit its max_tokens limit; reasoning models may "
+                "need a larger completion budget"
                 if capped else ""
             )
-            content = f"*{current.name} produced no visible output{detail}.*"
+            # Rejected submissions are output; say why they were refused
+            # instead of calling the turn empty (issue #206).
+            outcome = (rejected
+                       or f"{current.name} produced no visible output")
+            content = f"*{outcome}{detail}.*"
             if not resp.warning:
                 resp.warning = (
                     f"{current.name} produced no visible output"

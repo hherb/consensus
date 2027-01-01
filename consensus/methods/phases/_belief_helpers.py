@@ -154,7 +154,7 @@ def validate_beliefs_payload(payload: dict, hypotheses: list[str]) -> str:
     for key, value in beliefs.items():
         try:
             v = float(value)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return (f"The belief for '{key}' must be a number between "
                     f"{BELIEF_MIN} and {BELIEF_MAX}.")
         if not (BELIEF_MIN <= v <= BELIEF_MAX):

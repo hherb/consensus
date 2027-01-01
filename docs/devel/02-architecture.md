@@ -274,6 +274,8 @@ class AIResponse:
     tool_calls: list = field(default_factory=list)   # list[ToolCallRecord]
     warning: str = ""                     # shown to the user as a toast
     structured_output: Optional[dict] = None  # forced-tool-call payload
+    rejection_reason: str = ""            # why the last forced call was refused
+    partial_note: str = ""                # what a partly kept payload lacks
     finish_reason: str = ""               # "length" = budget exhausted
 ```
 

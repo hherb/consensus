@@ -9,7 +9,8 @@ import logging
 
 import pytest
 
-from consensus.ai_client import AIResponse
+from consensus.ai_client import AIClient, AIResponse
+from consensus.error_text import log_pointer
 from consensus.moderator import Moderator
 from consensus.tools import MAX_TOOL_ITERATIONS, ToolResult
 from .document_helpers import patch_where_defined
@@ -248,7 +249,9 @@ class TestToolLoop:
                                                           caplog):
         moderator, disc, ai, human = mod
         install_registry(moderator, "web_search")
-        scripted_llm.replies = [400, {"content": "plain"}]
+        scripted_llm.replies = [
+            (400, "model 'gemma3' does not support tools"),
+            {"content": "plain"}]
         with caplog.at_level(logging.WARNING):
             resp = await moderator.generate_turn(ai)
 
@@ -256,6 +259,46 @@ class TestToolLoop:
         assert "does not support tool use" in resp.warning
         assert "tools" not in scripted_llm.payloads[1]
         assert "Falling back to plain completion" in caplog.text
+
+    @pytest.mark.parametrize("reply", [
+        (400, "Invalid schema for function 'web_search'"),
+        500,
+    ])
+    async def test_other_first_call_failure_does_not_blame_the_model(
+            self, mod, scripted_llm, reply):
+        """Only a provider that says so makes the model tool-less (#207)."""
+        moderator, disc, ai, human = mod
+        install_registry(moderator, "web_search")
+        scripted_llm.replies = [reply, {"content": "plain"}]
+        resp = await moderator.generate_turn(ai)
+
+        status = reply if isinstance(reply, int) else reply[0]
+        assert resp.content == "plain"
+        assert "does not support" not in resp.warning
+        assert f"HTTP {status}" in resp.warning
+        assert log_pointer() in resp.warning
+        assert "tools are disabled for this response" in resp.warning
+        # The provider's text and the URL are for the log alone (#92)
+        for private in ("Invalid schema", "boom", "://"):
+            assert private not in resp.warning
+
+    async def test_first_call_without_a_reply_falls_back_to_plain(
+            self, mod, scripted_llm, monkeypatch):
+        """A timeout or dropped connection has no response to read."""
+        import httpx
+        moderator, disc, ai, human = mod
+        install_registry(moderator, "web_search")
+        post = AIClient._post_with_retry
+
+        async def drop_first(self, url, payload, model):
+            monkeypatch.setattr(AIClient, "_post_with_retry", post)
+            raise httpx.ReadTimeout("slow")
+
+        monkeypatch.setattr(AIClient, "_post_with_retry", drop_first)
+        scripted_llm.replies = [{"content": "plain"}]
+        resp = await moderator.generate_turn(ai)
+        assert resp.content == "plain"
+        assert "ReadTimeout" in resp.warning
 
     async def test_later_failure_raises(self, mod, scripted_llm):
         import httpx

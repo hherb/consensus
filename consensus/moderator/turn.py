@@ -6,9 +6,12 @@ import logging
 import time
 
 from ..ai_client import AIResponse
+from ..error_text import log_pointer, public_error
 from ..methods import get_active_method
 from ..models import Entity
-from ..structured_output import generate_structured_turn
+from ..structured_output import (
+    generate_structured_turn, is_tool_support_error,
+)
 from ..tools import MAX_TOOL_ITERATIONS, ToolCallRecord
 from ..tools_image import is_vision_capable
 
@@ -154,12 +157,16 @@ class TurnMixin:
                 )
             except Exception as exc:
                 if iteration == 0 and current_tools:
-                    # Model likely doesn't support tool calling — fall
-                    # back to a plain completion and warn the user.
+                    # Fall back to a plain completion and warn the user;
+                    # blame the model only if the provider did (#207).
+                    if is_tool_support_error(exc):
+                        cause = f"{cfg.model} does not support tool use"
+                    else:
+                        cause = public_error(
+                            f"The request with tools to {cfg.model} failed",
+                            exc) + f"; {log_pointer()}"
                     warning = (
-                        f"{cfg.model} does not support tool use — "
-                        f"tools are disabled for this response"
-                    )
+                        f"{cause} — tools are disabled for this response")
                     logger.warning(
                         "Tool-enabled request failed for %s (%s): %s. "
                         "Falling back to plain completion.",

@@ -279,7 +279,7 @@ def record_criteria(state: dict, entity: Entity,
             continue
         try:
             weight = int(item.get("weight", DEFAULT_WEIGHT))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             weight = DEFAULT_WEIGHT
         weight = min(max(weight, WEIGHT_MIN), WEIGHT_MAX)
         raw.append({"entity_id": entity.id, "entity_name": entity.name,
@@ -401,7 +401,7 @@ def record_scores(state: dict, entity: Entity, scores: dict) -> int:
                 continue
             try:
                 score = int(value)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
             if not SCORE_MIN <= score <= SCORE_MAX:
                 continue

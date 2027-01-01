@@ -22,16 +22,17 @@ from consensus.tools import ToolDefinition, ToolResult
 PROMPT_TOKENS = 3
 COMPLETION_TOKENS = 4
 
-#: A scripted reply: an assistant message dict, or an HTTP error status.
-Reply = Union[dict, int]
+#: A scripted reply: an assistant message dict, or an HTTP error status,
+#: alone or with the provider's error text.
+Reply = Union[dict, int, tuple[int, str]]
 
 
 class ScriptedLLM:
     """Answers completion requests from a queue and records each payload.
 
-    Each queued reply is an assistant ``message`` dict or an ``int`` HTTP
-    status (answered as an error). An empty queue answers
-    ``{"content": DEFAULT_REPLY}``.
+    Each queued reply is an assistant ``message`` dict, an ``int`` HTTP
+    status (answered as an error) or a ``(status, error text)`` pair. An
+    empty queue answers ``{"content": DEFAULT_REPLY}``.
     """
 
     DEFAULT_REPLY = "default reply"
@@ -40,6 +41,7 @@ class ScriptedLLM:
         self.replies: list[Reply] = []
         self.payloads: list[dict] = []
         self.api_keys: list[str] = []
+        self.finish_reason = "stop"
 
     def respond(self, client: AIClient, url: str, payload: dict) -> httpx.Response:
         """Record the request and build the provider's HTTP response."""
@@ -50,11 +52,14 @@ class ScriptedLLM:
         reply = self.replies.pop(0) if self.replies else {
             "content": self.DEFAULT_REPLY}
         if isinstance(reply, int):
-            return httpx.Response(reply, json={"error": "boom"}, request=request)
+            reply = (reply, "boom")
+        if isinstance(reply, tuple):
+            status, error = reply
+            return httpx.Response(status, json={"error": error}, request=request)
         body = {
             "model": payload["model"],
             "choices": [{"message": {"role": "assistant", **reply},
-                         "finish_reason": "stop"}],
+                         "finish_reason": self.finish_reason}],
             "usage": {"prompt_tokens": PROMPT_TOKENS,
                       "completion_tokens": COMPLETION_TOKENS,
                       "total_tokens": PROMPT_TOKENS + COMPLETION_TOKENS},

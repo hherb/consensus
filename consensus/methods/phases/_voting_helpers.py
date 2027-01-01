@@ -69,7 +69,7 @@ def record_votes(state: dict, entity: Entity, votes: list[dict]) -> int:
         # not silently drop an otherwise-valid vote.
         try:
             motion_id = int(motion_id)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             logger.warning(
                 "Vote with non-numeric motion_id %r from %s, skipping",
                 motion_id, entity.name,

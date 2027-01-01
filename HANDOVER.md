@@ -1,8 +1,8 @@
 # HANDOVER
 
 _Last updated: 2027-01-01. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #204 and the
-PR that adds Argument Mapping. The suite is at **5143 passed, 9
+everything merged since (git history; contracts below), up to PR #205 and the
+PR that closes #206 and #207. The suite is at **5248 passed, 9
 skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
 with a working bubblewrap (each skips the other's sandbox tests)._
 
@@ -14,7 +14,7 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping when the next version ships** (`index.html`: 18 → 19 twice, +13 → +14; `methods.html`: the count and a card) |
-| Tests | 5143 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5248 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -56,6 +56,18 @@ with a working bubblewrap (each skips the other's sandbox tests)._
   `mcp_server.run_discussion` returns `conclusion_error` as its own field and
   matches the synthesis on `MessageRole.MODERATOR`, not a substring scan;
   `evaluation/runner` sets `result.error`.
+- **"No tool support" needs the provider to say so** (#207):
+  `structured_output.is_tool_support_error` wants a 400, 404 (OpenRouter) or
+  422 that mentions tools, says "unsupported" and is not about a tool's
+  definition. Anything else keeps the provider's text in a structured phase;
+  the plain tool loop uses the same check, but otherwise names only the error
+  class and HTTP status and points to the log.
+- **A rejected submission is not an empty turn** (#206):
+  `AIResponse.rejection_reason` holds the last validation error, for the
+  transcript notice; the toast names it as well. In phases that set
+  `partial_output_key` the attempt with the most good items is kept after the
+  last one failed (repo owner's call, 2027-01-01), and `partial_note` says what
+  it lacks; `docs/devel/15-discussion-methods.md` has the rule.
 - **Every new result key has a consumer.** `error_kind`, `notice_unsaved`,
   `conclusion_error` and `recommender_error` are each read by production code.
   A key that only tests read is a contract nobody honours.
@@ -394,16 +406,15 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- #206: after three rejected tool calls the transcript says "produced no
-  visible output". #207: any HTTP 400 that mentions a tool is reported as a
-  model without tool support.
+- None once the PR for #206 and #207 is merged.
 - Suggested next: a ⬜ item in `ROADMAP.md` (Tournament / Superforecasting,
   lazy message loading).
 
 ## Conventions and gotchas for the next session
 
 - **Structured-phase conversions must keep `process_response`.** Humans type
-  free text, and the structured path falls back to it after exhausted retries.
+  free text, and the structured path falls back to it after exhausted retries
+  that left no good items.
   The real containment is each phase's give-up cap (`MAX_FRAMING_ATTEMPTS`,
   `MAX_VOTE_ROUNDS`, `phase_round` advancement).
 - **Every condition-based phase (`rounds=0`) needs a give-up cap** so an

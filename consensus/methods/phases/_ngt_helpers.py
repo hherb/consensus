@@ -239,12 +239,12 @@ def _validated_allocation_entries(
                         "not booleans.")
         try:
             candidate_id = int(raw_id)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return [], "Each allocation needs an integer 'candidate_id'."
         if coerce_types:
             try:
                 points = int(raw_points)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return [], "Each 'points' value must be a positive integer."
         else:
             if not isinstance(raw_points, int):
@@ -323,7 +323,7 @@ def record_allocations(state: dict, entity: Entity,
     for a in allocations:
         try:
             candidate_id = int(a.get("candidate_id"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             logger.warning(
                 "Allocation with non-numeric candidate_id %r from %s, "
                 "skipping", a.get("candidate_id"), entity.name)
@@ -335,7 +335,7 @@ def record_allocations(state: dict, entity: Entity,
             continue
         try:
             points = int(a.get("points"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             logger.warning(
                 "Allocation with non-numeric points %r from %s, skipping",
                 a.get("points"), entity.name)

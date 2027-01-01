@@ -38,7 +38,8 @@ Here is what happens when an AI participant takes a turn in web mode:
      has images)
    - Gets/creates an AIClient for this entity
    - Structured phase? -> structured_output.generate_structured_turn():
-     forced tool call, validated payload in resp.structured_output
+     forced tool call, validated payload in resp.structured_output (or
+     its good items, if every attempt was refused and the phase allows it)
    - Otherwise gets available tools via tool_registry.get_tools_for_entity()
      and enters the tool execution loop:
      a. Calls client.complete_with_tools(messages, model, tools, ...)
@@ -50,7 +51,8 @@ Here is what happens when an AI participant takes a turn in web mode:
         - Loops back (up to MAX_TOOL_ITERATIONS = 5)
      c. If no tool_calls or final iteration: exits loop
    - Returns AIResponse(content, model, tokens, latency, tool_calls,
-     structured_output, warning, finish_reason)
+     structured_output, warning, rejection_reason, partial_note,
+     finish_reason)
        |
        v
 6. Back in app_discussion_flow/turns.py:

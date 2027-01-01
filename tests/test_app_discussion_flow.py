@@ -24,6 +24,9 @@ from consensus.app_discussion_flow.method_switch import run_triage_recommender
 from consensus.methods.base import ProcessedResponse
 from consensus.models import Discussion, Entity, EntityType, Message, MessageRole
 from consensus.pricing import PricingCache
+from consensus.structured_output import MAX_STRUCTURED_OUTPUT_ATTEMPTS
+
+from .moderator_helpers import scripted_llm, tool_call  # noqa: F401
 
 
 def _insert_model(tmp_db, model_id: str, supported: str) -> None:
@@ -602,6 +605,93 @@ class TestEmptyTurnOutput:
 
         assert "produced no visible output" in result["content"]
         assert result["warning"]
+
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason, capped", [
+        ("stop", False), ("length", True)])
+    async def test_rejected_tool_calls_are_not_called_no_output(
+        self, tmp_db, discussion_with_entities, scripted_llm,
+        finish_reason, capped,
+    ):
+        """Three rejected submissions are output, and the transcript says
+        why they were refused (#206). Real moderator and method."""
+        from consensus.methods import get_method
+        from consensus.moderator import Moderator
+
+        disc = discussion_with_entities
+        disc.id = tmp_db.create_discussion(disc.topic, disc.moderator_id)
+        disc.discussion_method = "delphi"
+        disc.method_state = get_method("delphi").init_state(disc)
+        scripted_llm.finish_reason = finish_reason
+        scripted_llm.replies = [
+            {"content": "", "tool_calls": [tool_call("submit_estimate")]}
+            for _ in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS)]
+
+        result = await generate_ai_turn(
+            disc, Moderator(disc, tmp_db), tmp_db,
+            PricingCache(tmp_db.conn, tmp_db._lock))
+
+        assert "error" not in result
+        assert len(scripted_llm.payloads) == MAX_STRUCTURED_OUTPUT_ATTEMPTS
+        assert "no visible output" not in result["content"]
+        assert "rejected" in result["content"]
+        reason = scripted_llm.payloads[-1]["messages"][-1]["content"]
+        reason = reason.removeprefix("Rejected: ").split(" Call ")[0]
+        assert reason in result["content"]
+        assert reason in result["warning"]
+        assert ("max_tokens" in result["content"]) is capped
+        assert disc.messages[-1].content == result["content"]
+
+
+    @pytest.mark.asyncio
+    async def test_rejection_is_told_when_the_text_is_used_instead(
+        self, tmp_db, discussion_with_entities, scripted_llm,
+    ):
+        """The warning is a toast only; MCP and evaluation runs and a
+        reloaded discussion have just the transcript."""
+        from consensus.methods import get_method
+        from consensus.moderator import Moderator
+
+        disc = discussion_with_entities
+        disc.id = tmp_db.create_discussion(disc.topic, disc.moderator_id)
+        disc.discussion_method = "delphi"
+        disc.method_state = get_method("delphi").init_state(disc)
+        scripted_llm.replies = [
+            {"content": "My estimate follows.",
+             "tool_calls": [tool_call("submit_estimate")]}
+            for _ in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS)]
+
+        result = await generate_ai_turn(
+            disc, Moderator(disc, tmp_db), tmp_db,
+            PricingCache(tmp_db.conn, tmp_db._lock))
+
+        assert "My estimate follows." in result["content"]
+        assert "submitted output that was rejected" in result["content"]
+
+
+    @pytest.mark.asyncio
+    async def test_blank_turn_in_an_evidence_phase_is_noticed(
+        self, tmp_db, discussion_with_entities, scripted_llm,
+    ):
+        """The evidence note must not pass for output."""
+        from consensus.methods import get_method
+        from consensus.moderator import Moderator
+
+        disc = discussion_with_entities
+        disc.id = tmp_db.create_discussion(disc.topic, disc.moderator_id)
+        disc.discussion_method = "double_crux"
+        disc.method_state = get_method("double_crux").init_state(disc)
+        disc.method_state["current_phase"] = "test_crux"
+        scripted_llm.replies = [{"content": ""}]
+
+        result = await generate_ai_turn(
+            disc, Moderator(disc, tmp_db), tmp_db,
+            PricingCache(tmp_db.conn, tmp_db._lock))
+
+        assert "error" not in result
+        assert result["content"].startswith("*")
+        assert "produced no visible output" in result["content"]
 
 
 class TestCompleteTurnSummaryError:

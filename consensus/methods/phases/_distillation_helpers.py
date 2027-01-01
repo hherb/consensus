@@ -283,7 +283,8 @@ VALIDITY_TOOL_PARAMETERS: dict = {
 
 
 def validate_validity_scores_payload(payload: dict,
-                                     eval_item_ids: list[str]) -> str:
+                                     eval_item_ids: list[str],
+                                     partial: bool = False) -> str:
     """Return '' if a submit_validity_scores payload is usable, else an error.
 
     Every id in ``eval_item_ids`` (the skeleton's inference and
@@ -291,6 +292,7 @@ def validate_validity_scores_payload(payload: dict,
     1-5 integer score, ``overall`` must also be a 1-5 integer, and
     ``reasoning`` must be non-empty prose.  Unknown ids and missing
     ids are named explicitly so the model can correct its next attempt.
+    With *partial*, steps may be left unscored.
     """
     scores = payload.get("scores")
     if not isinstance(scores, list) or not scores:
@@ -317,7 +319,7 @@ def validate_validity_scores_payload(payload: dict,
         score = entry.get("score")
         try:
             score_val = int(score)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return (f"The score for '{item_id}' must be an integer "
                     f"between {VALIDITY_SCORE_MIN} and "
                     f"{VALIDITY_SCORE_MAX}.")
@@ -326,7 +328,7 @@ def validate_validity_scores_payload(payload: dict,
                     f"{VALIDITY_SCORE_MIN} and {VALIDITY_SCORE_MAX}.")
 
     missing = sorted(valid_ids - seen)
-    if missing:
+    if missing and not partial:
         return f"Provide a score for every step. Missing: {missing}."
 
     overall = payload.get("overall")
@@ -336,7 +338,7 @@ def validate_validity_scores_payload(payload: dict,
                 "the whole argument.")
     try:
         overall_val = int(overall)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return (f"'overall' must be an integer between "
                 f"{VALIDITY_SCORE_MIN} and {VALIDITY_SCORE_MAX}.")
     if not (VALIDITY_SCORE_MIN <= overall_val <= VALIDITY_SCORE_MAX):

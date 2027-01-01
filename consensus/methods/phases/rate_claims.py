@@ -41,6 +41,7 @@ class RateClaimsHandler(PhaseHandler):
     )
 
     requires_structured_output = True
+    partial_output_key = "ratings"
     # A free-text rating often gives its rationale around the JSON.
     reasoning_outside_block = True
 
@@ -117,6 +118,11 @@ class RateClaimsHandler(PhaseHandler):
     def validate_output(self, payload: dict, entity: Entity,
                         discussion: Discussion) -> str:
         return validate_ratings_payload(discussion.method_state, payload)
+
+    def validate_partial_output(self, payload: dict, entity: Entity,
+                                discussion: Discussion) -> str:
+        return validate_ratings_payload(discussion.method_state, payload,
+                                        partial=True)
 
     def process_structured_response(self, payload: dict, entity: Entity,
                                     discussion: Discussion) -> ProcessedResponse:

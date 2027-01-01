@@ -8,25 +8,30 @@ validation errors are fed back for a bounded number of retries
 (issue #23).
 
 Failure containment: if the provider rejects the request with an
-HTTP 400 that mentions tools/functions (a model without tool support)
-a ``StructuredOutputError`` is raised so the misconfiguration is loud,
-never a silent degrade (owner decision 2026-07-12).  Unrelated provider
-errors propagate unchanged to the normal per-turn error handling.  If a
-tool-capable model keeps producing invalid payloads, the turn falls
-back to the free-text path with a user-visible warning — the phase's
-own give-up caps (e.g. ``MAX_FRAMING_ATTEMPTS``) then bound the damage.
+client error that says tools are not supported, a ``StructuredOutputError``
+is raised so the misconfiguration is loud, never a silent degrade (owner
+decision 2026-07-12).  Any other provider error propagates unchanged to
+the normal per-turn error handling, which quotes the provider.  If a
+tool-capable model keeps producing invalid payloads, the good items of
+the submission with most of them are kept where the phase allows that
+(``PhaseHandler.partial_output_key``, issue #206); else the turn falls
+back to the free-text path with a user-visible warning that names the
+last validation error — the phase's own give-up caps (e.g.
+``MAX_FRAMING_ATTEMPTS``) then bound the damage.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Optional
 
 import httpx
 
 from .ai_client import AIClient, AIResponse
 from .methods import get_method
+from .methods.parsing import extract_json_block, item_count
 from .models import EntityType
 
 if TYPE_CHECKING:
@@ -36,17 +41,32 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Bounded retries for invalid structured outputs before falling back
-#: to the free-text parsing path.
+#: Bounded retries for invalid structured outputs before keeping the good
+#: items or falling back to the free-text parsing path.
 MAX_STRUCTURED_OUTPUT_ATTEMPTS = 3
 
 #: Maximum length of the provider error body echoed into a
 #: StructuredOutputError message.
 _PROVIDER_ERROR_SNIPPET_LENGTH = 200
 
-#: Substrings that identify a provider 400 as a tool-support rejection
-#: (as opposed to e.g. a context-length overflow).
-_TOOL_ERROR_MARKERS = ("tool", "function")
+#: Maximum length of the validation error shown to the user after the last
+#: attempt; it can quote the model's own text.
+MAX_REJECTION_REASON_LENGTH = 300
+
+#: A provider's client error means "no tool support" when it mentions a tool
+#: or function, says something is unsupported, and is not about one tool's
+#: definition in the request (issue #207).  OpenRouter answers 404: "No
+#: endpoints found that support tool use".
+_TOOL_SUPPORT_STATUSES = frozenset({
+    httpx.codes.BAD_REQUEST, httpx.codes.NOT_FOUND,
+    httpx.codes.UNPROCESSABLE_ENTITY})
+_TOOL_MENTION_RE = re.compile(r"tool|function")
+_UNSUPPORTED_RE = re.compile(
+    r"\bnot (?:\w+ ){0,2}(?:support|enabled)|n't support|unsupported"
+    r"|incompatible|--enable-auto-tool-choice"
+    r"|no endpoints found that support")
+_TOOL_DEFINITION_RE = re.compile(
+    r"tools?(?:\[|\.)\d|function_declarations\[|schema")
 
 
 class StructuredOutputError(RuntimeError):
@@ -193,15 +213,22 @@ def _validate_structured_output_support(
     return _format_tool_block_error(blocked, get_method(target))
 
 
-def _is_tool_support_error(body: str) -> bool:
-    """Heuristically classify a provider 400 body as a tool-support error.
+def is_tool_support_error(exc: Exception) -> bool:
+    """Report whether ``exc`` is a provider saying "no tool support".
 
-    Providers return 400 for many reasons (context overflow, malformed
-    requests, content filters); only bodies that mention tools or
-    functions should be reported as "model lacks tool support".
+    Providers return 400 for many reasons, and a faulty tool schema or an
+    overflow that counts the tokens "in the functions" mentions tools too.
+    An unrecognised message is not a tool-support error: reporting a failed
+    request is then right, while "assign another model" could be wrong.
     """
-    lowered = body.lower()
-    return any(marker in lowered for marker in _TOOL_ERROR_MARKERS)
+    if not (isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code in _TOOL_SUPPORT_STATUSES):
+        return False
+    body = (exc.response.text or "").lower()
+    return bool(
+        _TOOL_MENTION_RE.search(body)
+        and _UNSUPPORTED_RE.search(body)
+        and not _TOOL_DEFINITION_RE.search(body))
 
 
 def _payload_from_tool_calls(
@@ -224,6 +251,28 @@ def _payload_from_tool_calls(
             return None, f"The arguments to {tool_name} must be a JSON object."
         return args, ""
     return None, f"You must respond by calling the {tool_name} tool."
+
+
+def _one_line(error: str) -> str:
+    """Shorten a validation error for the user."""
+    return " ".join(error.split())[:MAX_REJECTION_REASON_LENGTH]
+
+
+def _partial_note(faults: list[str], gap: str) -> str:
+    """Tell the user what a partly recorded submission lacks.
+
+    Args:
+        faults: The fault of each item that was dropped.
+        gap: What the phase's validator says of the payload that is left;
+            not empty only where the phase demands a complete set.
+    """
+    parts = []
+    if faults:
+        parts.append(f"Not recorded: {len(faults)} invalid item(s) "
+                     f"(first error: {_one_line(faults[0])})")
+    if gap:
+        parts.append(f"Incomplete: {_one_line(gap)}")
+    return "; ".join(parts)
 
 
 async def generate_structured_turn(
@@ -249,20 +298,25 @@ async def generate_structured_turn(
 
     Returns:
         AIResponse with ``structured_output`` set to the validated
-        payload, or — after exhausting retries — ``structured_output=None``
-        plus a non-empty ``warning`` so the caller can fall back to
-        free-text processing.
+        payload.  After exhausting retries it has a ``warning`` and either
+        the good items of the attempt that held most of them, with a
+        ``partial_note`` on what is missing, or ``structured_output=None``
+        so the caller falls back to free-text processing, with a
+        ``rejection_reason`` if the model did call a tool.
 
     Raises:
         StructuredOutputError: the provider rejected the forced tool
-            call with a tool-related HTTP 400, i.e. the model/provider
-            lacks tool support.  Other HTTP errors propagate unchanged.
+            call with a client error that says tools are not supported.
+            Other HTTP errors propagate unchanged.
     """
     tools = [spec.to_openai_schema()]
     tool_choice = {"type": "function", "function": {"name": spec.name}}
     prompt_tokens = completion_tokens = latency_ms = 0
     model_used = cfg.model
-    last_content = ""
+    last_content = rejection_reason = ""
+    partial: Optional[AIResponse] = None
+    partial_size = 0
+    call_had_good_items = False
 
     for attempt in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS):
         try:
@@ -276,8 +330,7 @@ async def generate_structured_turn(
             )
         except httpx.HTTPStatusError as exc:
             body = exc.response.text or ""
-            if (exc.response.status_code == 400
-                    and _is_tool_support_error(body)):
+            if is_tool_support_error(exc):
                 snippet = body[:_PROVIDER_ERROR_SNIPPET_LENGTH].strip()
                 raise StructuredOutputError(
                     f"{cfg.model} rejected the forced tool call required "
@@ -326,6 +379,26 @@ async def generate_structured_turn(
             attempt + 1, MAX_STRUCTURED_OUTPUT_ATTEMPTS, entity.name,
             spec.name, error,
         )
+        last_error = _one_line(error)
+        if tool_calls:
+            rejection_reason = last_error
+        # A weak tool caller may put the corrected arguments in its text.
+        candidate = (payload if payload is not None
+                     else extract_json_block(msg.get("content") or ""))
+        if isinstance(candidate, dict):
+            kept, faults = method.keep_valid_items(
+                candidate, entity, discussion)
+            if kept is not None:
+                call_had_good_items |= payload is not None
+                size = item_count(kept)
+                if size >= partial_size:
+                    partial_size = size
+                    partial = AIResponse(
+                        content=msg.get("content") or "",
+                        structured_output=kept,
+                        partial_note=_partial_note(
+                            faults, method.validate_output(
+                                kept, entity, discussion)))
         feedback = (
             f"Rejected: {error} Call {spec.name} again with corrected "
             "arguments."
@@ -349,19 +422,26 @@ async def generate_structured_turn(
                     "content": feedback,
                 })
 
-    warning = (
-        f"{entity.name}'s model could not produce a valid {spec.name} "
-        f"output after {MAX_STRUCTURED_OUTPUT_ATTEMPTS} attempts — "
-        "falling back to free-text parsing for this turn"
-    )
-    logger.warning("%s", warning)
-    return AIResponse(
-        content=last_content,
-        model=model_used,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=prompt_tokens + completion_tokens,
-        latency_ms=latency_ms,
-        structured_output=None,
-        warning=warning,
-    )
+    # With good items in its text alone, the free-text path reads them.
+    if partial is not None and call_had_good_items:
+        resp = partial
+        resp.warning = f"{entity.name}'s {spec.name} output was " + (
+            f"recorded in part. {partial.partial_note}"
+            if partial.partial_note else
+            "taken from a text reply, as no tool call was valid.")
+    else:
+        resp = AIResponse(
+            content=last_content, rejection_reason=rejection_reason,
+            finish_reason=result.get("finish_reason") or "")
+        resp.warning = (
+            f"{entity.name}'s model could not produce a valid {spec.name} "
+            f"output after {MAX_STRUCTURED_OUTPUT_ATTEMPTS} attempts — "
+            "falling back to free-text parsing for this turn. "
+            f"Last error: {rejection_reason or last_error}")
+    logger.warning("%s", resp.warning)
+    resp.model = model_used
+    resp.prompt_tokens = prompt_tokens
+    resp.completion_tokens = completion_tokens
+    resp.total_tokens = prompt_tokens + completion_tokens
+    resp.latency_ms = latency_ms
+    return resp

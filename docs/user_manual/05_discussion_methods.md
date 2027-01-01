@@ -27,7 +27,7 @@ You can also use the **Suggest Method** button in the setup interface for LLM-po
 
 ### Structured Phases and Tool-Capable Models
 
-Fourteen of the methods have **structured phases** — phases whose answers must be machine-readable (probabilities, scores, votes, ratings). In those phases an AI participant answers by calling a fixed output tool through its model's native tool calling, and Consensus validates the answer (asking again, up to 3 attempts, when it is malformed). A human speaking in such a phase gets a form instead of a text box — see [Chapter 7](07_human_participation.md#speaking-in-a-structured-phase).
+Fourteen of the methods have **structured phases** — phases whose answers must be machine-readable (probabilities, scores, votes, ratings). In those phases an AI participant answers by calling a fixed output tool through its model's native tool calling, and Consensus validates the answer (asking again, up to 3 attempts, when it is malformed). If the last attempt fails too, the turn says why; where the entries stand alone (claims, votes, scores), the valid ones are kept and a note such as *Not recorded: 1 invalid item(s)* or *Incomplete* says what is missing. A human speaking in such a phase gets a form instead of a text box — see [Chapter 7](07_human_participation.md#speaking-in-a-structured-phase).
 
 The five methods without structured phases are **Open Discussion**, **Premortem Analysis**, **Red Team / Blue Team**, **Court of Law** and **Guided Triage**. All others require tool-capable models: a discussion using one of them will not start if any AI member's model is known to lack tool support (see [Chapter 4](04_setting_up_a_discussion.md#discussion-method)).
 

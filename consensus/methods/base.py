@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from ..models import Discussion, Entity
     from .phase_handler import PhaseHandler as _PhaseHandler
 
+from .parsing import keep_valid_items
 from .phase_types import LINEAR_NEXT, OutputToolSpec, Phase, ProcessedResponse
 
 logger = logging.getLogger(__name__)
@@ -387,6 +388,21 @@ class DiscussionMethod(ABC):
         if handler is not None:
             return handler.validate_output(payload, entity, discussion)
         return ""
+
+    def keep_valid_items(self, payload: dict, entity: Entity,
+                         discussion: Discussion,
+                         ) -> tuple[Optional[dict], list[str]]:
+        """Reduce a refused payload to its good items, if the phase allows.
+
+        Returns the payload to record and the fault of each item dropped,
+        or ``(None, [])`` when the submission stays refused (issue #206).
+        """
+        handler = self._active_handler(discussion)
+        if handler is None or not handler.partial_output_key:
+            return None, []
+        return keep_valid_items(
+            payload, handler.partial_output_key,
+            lambda p: handler.validate_partial_output(p, entity, discussion))
 
     def process_structured_response(self, payload: dict, entity: Entity,
                                     discussion: Discussion) -> ProcessedResponse:
