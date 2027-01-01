@@ -168,8 +168,10 @@ turns are then generated as a forced tool call (`structured_output.py`,
 retried up to `MAX_STRUCTURED_OUTPUT_ATTEMPTS`), and humans get a form built
 from the same schema (`structured_input.py`). Keep `process_response` too:
 humans may type free text, and the structured path falls back to it after
-exhausted retries. `next_phase` lets a handler loop back (Double Crux, Tree
-of Thoughts) instead of advancing linearly.
+exhausted retries. The last `validate_output` error is then shown to the user
+(the warning toast, and the transcript if the turn has no text), so word it for
+people too. `next_phase` lets a handler loop back (Double Crux, Tree of
+Thoughts) instead of advancing linearly.
 
 ### `Phase` (dataclass)
 

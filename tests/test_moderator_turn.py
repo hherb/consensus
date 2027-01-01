@@ -248,7 +248,9 @@ class TestToolLoop:
                                                           caplog):
         moderator, disc, ai, human = mod
         install_registry(moderator, "web_search")
-        scripted_llm.replies = [400, {"content": "plain"}]
+        scripted_llm.replies = [
+            (400, "model 'gemma3' does not support tools"),
+            {"content": "plain"}]
         with caplog.at_level(logging.WARNING):
             resp = await moderator.generate_turn(ai)
 
@@ -256,6 +258,24 @@ class TestToolLoop:
         assert "does not support tool use" in resp.warning
         assert "tools" not in scripted_llm.payloads[1]
         assert "Falling back to plain completion" in caplog.text
+
+    @pytest.mark.parametrize("reply", [
+        (400, "Invalid schema for function 'web_search'"),
+        500,
+    ])
+    async def test_other_first_call_failure_does_not_blame_the_model(
+            self, mod, scripted_llm, reply):
+        """Only a provider that says so makes the model tool-less (#207)."""
+        moderator, disc, ai, human = mod
+        install_registry(moderator, "web_search")
+        scripted_llm.replies = [reply, {"content": "plain"}]
+        resp = await moderator.generate_turn(ai)
+
+        status = reply if isinstance(reply, int) else reply[0]
+        assert resp.content == "plain"
+        assert "does not support" not in resp.warning
+        assert f"HTTP {status}" in resp.warning
+        assert "tools are disabled for this response" in resp.warning
 
     async def test_later_failure_raises(self, mod, scripted_llm):
         import httpx

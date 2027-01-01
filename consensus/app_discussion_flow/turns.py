@@ -109,7 +109,9 @@ async def generate_ai_turn(
                     resp.content, current, discussion)
             content = processed.display_content
             phase = method.current_phase(discussion)
-            if phase is not None and phase.track_evidence:
+            # A blank turn stays blank, so the notice below replaces it.
+            if (phase is not None and phase.track_evidence
+                    and content.strip()):
                 content = record_and_annotate_evidence(
                     discussion, current, discussion.turn_number, content,
                     resp.tool_calls)
@@ -156,11 +158,18 @@ async def generate_ai_turn(
             # (golden rule 6).
             capped = resp.finish_reason == "length"
             detail = (
-                " — it hit its max_tokens limit before emitting any text; "
-                "reasoning models may need a larger completion budget"
+                " — it hit its max_tokens limit; reasoning models may "
+                "need a larger completion budget"
                 if capped else ""
             )
-            content = f"*{current.name} produced no visible output{detail}.*"
+            # Rejected submissions are output; say why they were refused
+            # instead of calling the turn empty (issue #206).
+            outcome = (
+                "submitted output that was rejected (last error: "
+                f"{resp.rejection_reason})"
+                if resp.rejection_reason else "produced no visible output"
+            )
+            content = f"*{current.name} {outcome}{detail}.*"
             if not resp.warning:
                 resp.warning = (
                     f"{current.name} produced no visible output"

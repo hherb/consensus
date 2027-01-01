@@ -8,19 +8,21 @@ validation errors are fed back for a bounded number of retries
 (issue #23).
 
 Failure containment: if the provider rejects the request with an
-HTTP 400 that mentions tools/functions (a model without tool support)
-a ``StructuredOutputError`` is raised so the misconfiguration is loud,
-never a silent degrade (owner decision 2026-07-12).  Unrelated provider
-errors propagate unchanged to the normal per-turn error handling.  If a
+HTTP 400 that says tools are not supported, a ``StructuredOutputError``
+is raised so the misconfiguration is loud, never a silent degrade (owner
+decision 2026-07-12).  Any other provider error propagates unchanged to
+the normal per-turn error handling, which quotes the provider.  If a
 tool-capable model keeps producing invalid payloads, the turn falls
-back to the free-text path with a user-visible warning — the phase's
-own give-up caps (e.g. ``MAX_FRAMING_ATTEMPTS``) then bound the damage.
+back to the free-text path with a user-visible warning that names the
+last validation error — the phase's own give-up caps (e.g.
+``MAX_FRAMING_ATTEMPTS``) then bound the damage.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING, Optional
 
 import httpx
@@ -44,9 +46,19 @@ MAX_STRUCTURED_OUTPUT_ATTEMPTS = 3
 #: StructuredOutputError message.
 _PROVIDER_ERROR_SNIPPET_LENGTH = 200
 
-#: Substrings that identify a provider 400 as a tool-support rejection
-#: (as opposed to e.g. a context-length overflow).
-_TOOL_ERROR_MARKERS = ("tool", "function")
+#: Maximum length of the validation error shown to the user after the last
+#: attempt; it can quote the model's own text.
+MAX_REJECTION_REASON_LENGTH = 300
+
+#: A provider 400 means "no tool support" when it mentions a tool or
+#: function, says something is unsupported, and is not about one tool's
+#: definition in the request (issue #207).
+_TOOL_MENTION_RE = re.compile(r"tool|function")
+_UNSUPPORTED_RE = re.compile(
+    r"\bnot (?:\w+ ){0,2}(?:support|enabled)|n't support|unsupported"
+    r"|incompatible|--enable-auto-tool-choice")
+_TOOL_DEFINITION_RE = re.compile(
+    r"tools?(?:\[|\.)\d|function_declarations\[|schema")
 
 
 class StructuredOutputError(RuntimeError):
@@ -193,15 +205,22 @@ def _validate_structured_output_support(
     return _format_tool_block_error(blocked, get_method(target))
 
 
-def _is_tool_support_error(body: str) -> bool:
-    """Heuristically classify a provider 400 body as a tool-support error.
+def is_tool_support_error(exc: Exception) -> bool:
+    """Report whether ``exc`` is a provider saying "no tool support".
 
-    Providers return 400 for many reasons (context overflow, malformed
-    requests, content filters); only bodies that mention tools or
-    functions should be reported as "model lacks tool support".
+    Providers return 400 for many reasons, and a faulty tool schema or an
+    overflow that counts the tokens "in the functions" mentions tools too.
+    An unrecognised message is not a tool-support error: quoting the
+    provider is then right, while "assign another model" could be wrong.
     """
-    lowered = body.lower()
-    return any(marker in lowered for marker in _TOOL_ERROR_MARKERS)
+    if not (isinstance(exc, httpx.HTTPStatusError)
+            and exc.response.status_code == httpx.codes.BAD_REQUEST):
+        return False
+    body = (exc.response.text or "").lower()
+    return bool(
+        _TOOL_MENTION_RE.search(body)
+        and _UNSUPPORTED_RE.search(body)
+        and not _TOOL_DEFINITION_RE.search(body))
 
 
 def _payload_from_tool_calls(
@@ -251,18 +270,19 @@ async def generate_structured_turn(
         AIResponse with ``structured_output`` set to the validated
         payload, or — after exhausting retries — ``structured_output=None``
         plus a non-empty ``warning`` so the caller can fall back to
-        free-text processing.
+        free-text processing, and a ``rejection_reason`` if the model did
+        call a tool.
 
     Raises:
         StructuredOutputError: the provider rejected the forced tool
-            call with a tool-related HTTP 400, i.e. the model/provider
-            lacks tool support.  Other HTTP errors propagate unchanged.
+            call with an HTTP 400 that says tools are not supported.
+            Other HTTP errors propagate unchanged.
     """
     tools = [spec.to_openai_schema()]
     tool_choice = {"type": "function", "function": {"name": spec.name}}
     prompt_tokens = completion_tokens = latency_ms = 0
     model_used = cfg.model
-    last_content = ""
+    last_content = rejection_reason = ""
 
     for attempt in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS):
         try:
@@ -276,8 +296,7 @@ async def generate_structured_turn(
             )
         except httpx.HTTPStatusError as exc:
             body = exc.response.text or ""
-            if (exc.response.status_code == 400
-                    and _is_tool_support_error(body)):
+            if is_tool_support_error(exc):
                 snippet = body[:_PROVIDER_ERROR_SNIPPET_LENGTH].strip()
                 raise StructuredOutputError(
                     f"{cfg.model} rejected the forced tool call required "
@@ -326,6 +345,9 @@ async def generate_structured_turn(
             attempt + 1, MAX_STRUCTURED_OUTPUT_ATTEMPTS, entity.name,
             spec.name, error,
         )
+        last_error = " ".join(error.split())[:MAX_REJECTION_REASON_LENGTH]
+        if tool_calls:
+            rejection_reason = last_error
         feedback = (
             f"Rejected: {error} Call {spec.name} again with corrected "
             "arguments."
@@ -352,7 +374,8 @@ async def generate_structured_turn(
     warning = (
         f"{entity.name}'s model could not produce a valid {spec.name} "
         f"output after {MAX_STRUCTURED_OUTPUT_ATTEMPTS} attempts — "
-        "falling back to free-text parsing for this turn"
+        "falling back to free-text parsing for this turn. "
+        f"Last error: {rejection_reason or last_error}"
     )
     logger.warning("%s", warning)
     return AIResponse(
@@ -364,4 +387,6 @@ async def generate_structured_turn(
         latency_ms=latency_ms,
         structured_output=None,
         warning=warning,
+        finish_reason=result.get("finish_reason") or "",
+        rejection_reason=rejection_reason,
     )
