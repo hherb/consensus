@@ -645,6 +645,32 @@ class TestEmptyTurnOutput:
 
 
     @pytest.mark.asyncio
+    async def test_rejection_is_told_when_the_text_is_used_instead(
+        self, tmp_db, discussion_with_entities, scripted_llm,
+    ):
+        """The warning is a toast only; MCP and evaluation runs and a
+        reloaded discussion have just the transcript."""
+        from consensus.methods import get_method
+        from consensus.moderator import Moderator
+
+        disc = discussion_with_entities
+        disc.id = tmp_db.create_discussion(disc.topic, disc.moderator_id)
+        disc.discussion_method = "delphi"
+        disc.method_state = get_method("delphi").init_state(disc)
+        scripted_llm.replies = [
+            {"content": "My estimate follows.",
+             "tool_calls": [tool_call("submit_estimate")]}
+            for _ in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS)]
+
+        result = await generate_ai_turn(
+            disc, Moderator(disc, tmp_db), tmp_db,
+            PricingCache(tmp_db.conn, tmp_db._lock))
+
+        assert "My estimate follows." in result["content"]
+        assert "submitted output that was rejected" in result["content"]
+
+
+    @pytest.mark.asyncio
     async def test_blank_turn_in_an_evidence_phase_is_noticed(
         self, tmp_db, discussion_with_entities, scripted_llm,
     ):

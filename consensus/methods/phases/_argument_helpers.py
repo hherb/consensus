@@ -237,10 +237,13 @@ def validate_ratings_payload(state: dict, payload: dict,
     """
     ratings = payload.get("ratings")
     labels = [n["label"] for n in claims(state)]
+    missing = ([] if partial or not isinstance(ratings, dict)
+               else [label for label in labels if label not in ratings])
     if (not isinstance(ratings, dict) or set(ratings) - set(labels)
-            or not partial and len(ratings) < len(labels)):
+            or missing):
         return ("'ratings' must rate every claim and nothing else: "
-                f"{', '.join(labels)}.")
+                f"{', '.join(labels)}."
+                + (f" Missing: {', '.join(missing)}." if missing else ""))
     for label, value in ratings.items():
         if not _is_rating(value):
             return (f"The rating for {label} must be a whole number from "

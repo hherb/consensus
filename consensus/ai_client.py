@@ -79,12 +79,12 @@ class AIResponse:
     tool_calls: list = field(default_factory=list)  # list[ToolCallRecord]
     warning: str = ""
     structured_output: Optional[dict] = None  # forced-tool-call payload (issue #23)
-    #: Why the last forced tool call was refused, when every attempt failed;
-    #: empty when the model made no call at all (issue #206).
+    #: Why the last forced tool call was refused, when every attempt failed
+    #: and nothing was kept; empty when the model made no call (issue #206).
     rejection_reason: str = ""
-    #: Invalid items left out of ``structured_output``; the first one's
-    #: fault is the ``rejection_reason``.
-    dropped_items: int = 0
+    #: What ``structured_output`` lacks when only part of a refused
+    #: submission was kept, as a sentence for the user.
+    partial_note: str = ""
     #: Provider finish reason ("stop", "length", ...) — "length" means the
     #: completion budget ran out, which for reasoning models can leave the
     #: visible content empty.

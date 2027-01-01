@@ -8,12 +8,12 @@ validation errors are fed back for a bounded number of retries
 (issue #23).
 
 Failure containment: if the provider rejects the request with an
-HTTP 400 that says tools are not supported, a ``StructuredOutputError``
+client error that says tools are not supported, a ``StructuredOutputError``
 is raised so the misconfiguration is loud, never a silent degrade (owner
 decision 2026-07-12).  Any other provider error propagates unchanged to
 the normal per-turn error handling, which quotes the provider.  If a
 tool-capable model keeps producing invalid payloads, the good items of
-its last submission are kept where the phase allows that
+the submission with most of them are kept where the phase allows that
 (``PhaseHandler.partial_output_key``, issue #206); else the turn falls
 back to the free-text path with a user-visible warning that names the
 last validation error — the phase's own give-up caps (e.g.
@@ -31,6 +31,7 @@ import httpx
 
 from .ai_client import AIClient, AIResponse
 from .methods import get_method
+from .methods.parsing import extract_json_block, item_count
 from .models import EntityType
 
 if TYPE_CHECKING:
@@ -40,8 +41,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Bounded retries for invalid structured outputs before falling back
-#: to the free-text parsing path.
+#: Bounded retries for invalid structured outputs before keeping the good
+#: items or falling back to the free-text parsing path.
 MAX_STRUCTURED_OUTPUT_ATTEMPTS = 3
 
 #: Maximum length of the provider error body echoed into a
@@ -52,13 +53,18 @@ _PROVIDER_ERROR_SNIPPET_LENGTH = 200
 #: attempt; it can quote the model's own text.
 MAX_REJECTION_REASON_LENGTH = 300
 
-#: A provider 400 means "no tool support" when it mentions a tool or
-#: function, says something is unsupported, and is not about one tool's
-#: definition in the request (issue #207).
+#: A provider's client error means "no tool support" when it mentions a tool
+#: or function, says something is unsupported, and is not about one tool's
+#: definition in the request (issue #207).  OpenRouter answers 404: "No
+#: endpoints found that support tool use".
+_TOOL_SUPPORT_STATUSES = frozenset({
+    httpx.codes.BAD_REQUEST, httpx.codes.NOT_FOUND,
+    httpx.codes.UNPROCESSABLE_ENTITY})
 _TOOL_MENTION_RE = re.compile(r"tool|function")
 _UNSUPPORTED_RE = re.compile(
     r"\bnot (?:\w+ ){0,2}(?:support|enabled)|n't support|unsupported"
-    r"|incompatible|--enable-auto-tool-choice")
+    r"|incompatible|--enable-auto-tool-choice"
+    r"|no endpoints found that support")
 _TOOL_DEFINITION_RE = re.compile(
     r"tools?(?:\[|\.)\d|function_declarations\[|schema")
 
@@ -212,11 +218,11 @@ def is_tool_support_error(exc: Exception) -> bool:
 
     Providers return 400 for many reasons, and a faulty tool schema or an
     overflow that counts the tokens "in the functions" mentions tools too.
-    An unrecognised message is not a tool-support error: quoting the
-    provider is then right, while "assign another model" could be wrong.
+    An unrecognised message is not a tool-support error: reporting a failed
+    request is then right, while "assign another model" could be wrong.
     """
     if not (isinstance(exc, httpx.HTTPStatusError)
-            and exc.response.status_code == httpx.codes.BAD_REQUEST):
+            and exc.response.status_code in _TOOL_SUPPORT_STATUSES):
         return False
     body = (exc.response.text or "").lower()
     return bool(
@@ -247,6 +253,28 @@ def _payload_from_tool_calls(
     return None, f"You must respond by calling the {tool_name} tool."
 
 
+def _one_line(error: str) -> str:
+    """Shorten a validation error for the user."""
+    return " ".join(error.split())[:MAX_REJECTION_REASON_LENGTH]
+
+
+def _partial_note(faults: list[str], gap: str) -> str:
+    """Tell the user what a partly recorded submission lacks.
+
+    Args:
+        faults: The fault of each item that was dropped.
+        gap: What the phase's validator says of the payload that is left;
+            not empty only where the phase demands a complete set.
+    """
+    parts = []
+    if faults:
+        parts.append(f"Not recorded: {len(faults)} invalid item(s) "
+                     f"(first error: {_one_line(faults[0])})")
+    if gap:
+        parts.append(f"Incomplete: {_one_line(gap)}")
+    return "; ".join(parts)
+
+
 async def generate_structured_turn(
     client: AIClient,
     cfg: "AIConfig",
@@ -271,15 +299,14 @@ async def generate_structured_turn(
     Returns:
         AIResponse with ``structured_output`` set to the validated
         payload.  After exhausting retries it has a ``warning`` and either
-        the good items of the last submission that held any, with
-        ``dropped_items`` counting the others, or
-        ``structured_output=None`` so the caller falls back to free-text
-        processing.  ``rejection_reason`` is set if the model did call a
-        tool.
+        the good items of the attempt that held most of them, with a
+        ``partial_note`` on what is missing, or ``structured_output=None``
+        so the caller falls back to free-text processing, with a
+        ``rejection_reason`` if the model did call a tool.
 
     Raises:
         StructuredOutputError: the provider rejected the forced tool
-            call with an HTTP 400 that says tools are not supported.
+            call with a client error that says tools are not supported.
             Other HTTP errors propagate unchanged.
     """
     tools = [spec.to_openai_schema()]
@@ -288,6 +315,8 @@ async def generate_structured_turn(
     model_used = cfg.model
     last_content = rejection_reason = ""
     partial: Optional[AIResponse] = None
+    partial_size = 0
+    call_had_good_items = False
 
     for attempt in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS):
         try:
@@ -350,17 +379,26 @@ async def generate_structured_turn(
             attempt + 1, MAX_STRUCTURED_OUTPUT_ATTEMPTS, entity.name,
             spec.name, error,
         )
-        last_error = " ".join(error.split())[:MAX_REJECTION_REASON_LENGTH]
+        last_error = _one_line(error)
         if tool_calls:
             rejection_reason = last_error
-        if payload is not None:
-            kept, dropped = method.keep_valid_items(
-                payload, entity, discussion)
+        # A weak tool caller may put the corrected arguments in its text.
+        candidate = (payload if payload is not None
+                     else extract_json_block(msg.get("content") or ""))
+        if isinstance(candidate, dict):
+            kept, faults = method.keep_valid_items(
+                candidate, entity, discussion)
             if kept is not None:
-                partial = AIResponse(
-                    content=msg.get("content") or "",
-                    structured_output=kept, dropped_items=dropped,
-                    rejection_reason=last_error)
+                call_had_good_items |= payload is not None
+                size = item_count(kept)
+                if size >= partial_size:
+                    partial_size = size
+                    partial = AIResponse(
+                        content=msg.get("content") or "",
+                        structured_output=kept,
+                        partial_note=_partial_note(
+                            faults, method.validate_output(
+                                kept, entity, discussion)))
         feedback = (
             f"Rejected: {error} Call {spec.name} again with corrected "
             "arguments."
@@ -384,12 +422,13 @@ async def generate_structured_turn(
                     "content": feedback,
                 })
 
-    if partial is not None:
+    # With good items in its text alone, the free-text path reads them.
+    if partial is not None and call_had_good_items:
         resp = partial
-        resp.warning = (
-            f"{entity.name}'s {spec.name} output was recorded without "
-            f"{partial.dropped_items} invalid item(s). "
-            f"First error: {partial.rejection_reason}")
+        resp.warning = f"{entity.name}'s {spec.name} output was " + (
+            f"recorded in part. {partial.partial_note}"
+            if partial.partial_note else
+            "taken from a text reply, as no tool call was valid.")
     else:
         resp = AIResponse(
             content=last_content, rejection_reason=rejection_reason,

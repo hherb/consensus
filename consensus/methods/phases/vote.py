@@ -157,7 +157,7 @@ class VoteHandler(PhaseHandler):
                 return "Each entry in 'votes' must be an object."
             try:
                 motion_id = int(v.get("motion_id"))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return "Each vote needs an integer 'motion_id'."
             if motion_id not in valid_ids:
                 return (f"Motion {motion_id} does not exist. Valid motion "

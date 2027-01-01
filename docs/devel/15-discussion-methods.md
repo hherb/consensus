@@ -117,6 +117,7 @@ class DiscussionMethod(ABC):
 | `get_turn_prompt(entity, discussion)` | `moderator/turn.py` | Turn instruction for the current phase |
 | `get_output_tool(entity, discussion)` | `moderator/turn.py`, `app_discussion_flow/submissions.py`, `structured_input.py` | Forced output tool for a structured phase (issue #23) |
 | `validate_output(payload, entity, discussion)` | `structured_output.py`, `app_discussion_flow/submissions.py` | Check a structured payload; an error string triggers a bounded retry |
+| `keep_valid_items(payload, entity, discussion)` | `structured_output.py` | Reduce a refused payload to its good items, if the phase sets `partial_output_key` |
 | `process_structured_response(payload, entity, discussion)` | `app_discussion_flow/turns.py` + `submissions.py` | Record a validated structured payload in `method_state` |
 | `get_summary_prompt(discussion, speaker, next_speaker)` | `moderator/synthesis.py` | Summary prompt override |
 | `get_conclusion_prompt(discussion)` | `moderator/synthesis.py` | Final conclusion prompt |
@@ -141,6 +142,7 @@ unit with:
 ```python
 class PhaseHandler(ABC):
     phase: ClassVar[Phase]           # metadata (name, display_name, rounds, ...)
+    partial_output_key: ClassVar[str] = ""   # payload field whose items stand alone
 
     # Required
     def get_system_prompt(entity, discussion) -> str
@@ -152,6 +154,7 @@ class PhaseHandler(ABC):
     def process_response(content, entity, discussion) -> ProcessedResponse
     def get_output_tool(entity, discussion) -> OutputToolSpec | None
     def validate_output(payload, entity, discussion) -> str   # "" = valid
+    def validate_partial_output(payload, entity, discussion) -> str
     def process_structured_response(payload, entity, discussion) -> ProcessedResponse
     def resolve_input_schema(spec, entity, discussion) -> dict
     def init_state(discussion) -> dict
@@ -168,16 +171,19 @@ turns are then generated as a forced tool call (`structured_output.py`,
 retried up to `MAX_STRUCTURED_OUTPUT_ATTEMPTS`), and humans get a form built
 from the same schema (`structured_input.py`). Keep `process_response` too:
 humans may type free text, and the structured path falls back to it after
-exhausted retries. The last `validate_output` error is then shown to the user
-(the warning toast, and the transcript if the turn has no text), so word it for
-people too. `next_phase` lets a handler loop back (Double Crux, Tree of
-Thoughts) instead of advancing linearly.
+exhausted retries, unless it could keep some items (below). The last
+`validate_output` error is then shown to the user, in the transcript and as a
+toast, so word it for people too. `next_phase` lets a handler loop back (Double
+Crux, Tree of Thoughts) instead of advancing linearly.
 
 If the items of a payload stand alone (ideas, votes, scores), name their field in
-`partial_output_key`. When every attempt was refused, the items that pass
-`validate_output` on their own are then recorded and the turn says how many were
-not. Override `validate_partial_output` if `validate_output` demands a complete
-set (`rate_claims.py`, `blind_evaluate.py`). Leave the key empty for values that
+`partial_output_key`. When every attempt was refused, the attempt with the most
+good items is then recorded without its bad ones, and the turn says what is
+missing. An item is good if it passes `validate_partial_output` on its own, and
+what is left must pass it too: too many items, duplicates or a missing
+`reasoning` still cost the whole submission. That hook is `validate_output`
+unless you override it, as you must if `validate_output` demands a complete set
+(`rate_claims.py`, `blind_evaluate.py`). Leave the key empty for values that
 must add up (points, beliefs) and for a structure the whole group works from
 (idea clusters, hypotheses to frame, a skeleton).
 

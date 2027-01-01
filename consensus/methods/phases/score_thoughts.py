@@ -157,7 +157,7 @@ class ScoreThoughtsHandler(PhaseHandler):
         kept = (record_thought_scores(state, entity, scores)
                 if isinstance(scores, dict) else 0)
         if kept:
-            table = self._format_entity_scores(state, entity)
+            table = self._format_entity_scores(state, entity, scores)
             display = f"{content}\n\n---\n{table}"
         else:
             logger.warning(
@@ -167,13 +167,14 @@ class ScoreThoughtsHandler(PhaseHandler):
         return ProcessedResponse(display_content=display)
 
     @staticmethod
-    def _format_entity_scores(state: dict, entity: Entity) -> str:
+    def _format_entity_scores(state: dict, entity: Entity,
+                              submitted: dict) -> str:
         """One participant's current scores as a compact table.
 
-        Restricted to the eligible thoughts and sorted numerically —
-        the persistent per-entity map may still hold entries for
-        pruned thoughts from earlier passes, which must not render as
-        part of the current submission.
+        Restricted to the eligible thoughts in *submitted* and sorted
+        numerically — the persistent per-entity map may still hold
+        entries from earlier passes, which must not render as part of
+        the current submission.
         """
         recorded = state.get("thought_scores", {}).get(str(entity.id), {})
         eligible_labels = [thought_label(t["id"])
@@ -181,7 +182,8 @@ class ScoreThoughtsHandler(PhaseHandler):
         return "\n".join(
             f"  {label}: " + ", ".join(f"{dim} {recorded[label][dim]}"
                                        for dim in DIMENSIONS)
-            for label in eligible_labels if label in recorded)
+            for label in eligible_labels
+            if label in recorded and label in submitted)
 
     # ------------------------------------------------------------------
     # Structured output (issue #23)
@@ -233,7 +235,7 @@ class ScoreThoughtsHandler(PhaseHandler):
         """
         state = discussion.method_state
         record_thought_scores(state, entity, payload["scores"])
-        table = self._format_entity_scores(state, entity)
+        table = self._format_entity_scores(state, entity, payload["scores"])
         reasoning = str(payload.get("reasoning") or "").strip()
         display = f"{reasoning}\n\n---\n{table}" if reasoning else table
         return ProcessedResponse(display_content=display)

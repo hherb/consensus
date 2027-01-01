@@ -59,7 +59,7 @@ def validate_estimate_payload(payload: dict) -> str:
     """Return '' if a submit_estimate payload is usable, else an error."""
     try:
         value = float(payload.get("estimate"))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return ("'estimate' must be a number (use a probability 0.0-1.0 "
                 "for non-numeric questions).")
     if not math.isfinite(value):
@@ -131,7 +131,7 @@ def extract_estimate(content: str) -> dict:
                 value,
             )
             return {"estimate": value, "confidence": "", "unit": ""}
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             pass
 
     return {}

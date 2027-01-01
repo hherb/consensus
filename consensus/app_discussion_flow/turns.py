@@ -98,16 +98,19 @@ async def generate_ai_turn(
 
         # Method-specific response post-processing
         method = get_active_method(discussion)
+        rejected = (
+            f"{current.name} submitted output that was rejected (last "
+            f"error: {resp.rejection_reason})"
+            if resp.rejection_reason else "")
         if method and not passed:
             if resp.structured_output is not None:
                 # Forced-tool path (issue #23): the payload was already
                 # validated by the method's validate_output hook.
                 processed = method.process_structured_response(
                     resp.structured_output, current, discussion)
-                if resp.dropped_items:
+                if resp.partial_note:
                     processed.display_content += (
-                        f"\n\n*Not recorded: {resp.dropped_items} invalid "
-                        f"item(s) (first error: {resp.rejection_reason})*")
+                        f"\n\n*{resp.partial_note}*")
             else:
                 processed = method.process_response(
                     resp.content, current, discussion)
@@ -119,6 +122,10 @@ async def generate_ai_turn(
                 content = record_and_annotate_evidence(
                     discussion, current, discussion.turn_number, content,
                     resp.tool_calls)
+            if rejected and content.strip():
+                # Added last, so that a source quoted in the error does not
+                # count as the turn's evidence.
+                content += f"\n\n*{rejected}.*"
             # Triage recommend phase: run async MethodRecommender
             in_recommend_phase = (
                 discussion.discussion_method == "triage"
@@ -168,12 +175,9 @@ async def generate_ai_turn(
             )
             # Rejected submissions are output; say why they were refused
             # instead of calling the turn empty (issue #206).
-            outcome = (
-                "submitted output that was rejected (last error: "
-                f"{resp.rejection_reason})"
-                if resp.rejection_reason else "produced no visible output"
-            )
-            content = f"*{current.name} {outcome}{detail}.*"
+            outcome = (rejected
+                       or f"{current.name} produced no visible output")
+            content = f"*{outcome}{detail}.*"
             if not resp.warning:
                 resp.warning = (
                     f"{current.name} produced no visible output"

@@ -390,15 +390,16 @@ class DiscussionMethod(ABC):
         return ""
 
     def keep_valid_items(self, payload: dict, entity: Entity,
-                         discussion: Discussion) -> tuple[Optional[dict], int]:
+                         discussion: Discussion,
+                         ) -> tuple[Optional[dict], list[str]]:
         """Reduce a refused payload to its good items, if the phase allows.
 
-        Returns the payload to record and how many items were dropped, or
-        ``(None, 0)`` when the submission stays refused (issue #206).
+        Returns the payload to record and the fault of each item dropped,
+        or ``(None, [])`` when the submission stays refused (issue #206).
         """
         handler = self._active_handler(discussion)
         if handler is None or not handler.partial_output_key:
-            return None, 0
+            return None, []
         return keep_valid_items(
             payload, handler.partial_output_key,
             lambda p: handler.validate_partial_output(p, entity, discussion))

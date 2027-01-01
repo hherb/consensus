@@ -13,12 +13,16 @@ from consensus.moderator import Moderator
 from consensus.pricing import PricingCache
 from consensus.structured_output import MAX_STRUCTURED_OUTPUT_ATTEMPTS
 
-from .moderator_helpers import scripted_llm, tool_call  # noqa: F401
+from .moderator_helpers import (  # noqa: F401
+    COMPLETION_TOKENS, PROMPT_TOKENS, scripted_llm, tool_call,
+)
 
 LONG = "a statement that is long enough to count as substantive"
 ENTITY = Entity(id=1, name="Ana", entity_type=EntityType.AI)
 #: Values no validator may choke on, whatever it expects.
 JUNK = [None, 7, True, "", [], {}, [["x"]], {"x": ["y"]}]
+#: json.loads reads 1e999 as infinity, and accepts an int no float can hold.
+HUGE = [float("inf"), 10 ** 400]
 
 
 def _claim_nodes() -> dict:
@@ -124,10 +128,10 @@ def test_good_items_survive(method, phase, state, field, submitted, expected,
     payload = _payload(field, submitted)
     assert m.validate_output(payload, ENTITY, disc), "not a refused payload"
 
-    kept, count = m.keep_valid_items(payload, ENTITY, disc)
+    kept, faults = m.keep_valid_items(payload, ENTITY, disc)
 
     assert kept == {**payload, field: expected}
-    assert count == dropped
+    assert len(faults) == dropped and all(faults)
     # The phase can record and show what is left
     shown = m.process_structured_response(kept, ENTITY, disc)
     assert shown.display_content.strip()
@@ -145,7 +149,29 @@ def test_all_bad_or_junk_items_keep_nothing(key):
                     "inference_id": [], "claim": [], "name": []}]):
         payload = _payload(handler.partial_output_key, items)
         assert get_method(key[0]).keep_valid_items(
-            payload, ENTITY, disc) == (None, 0)
+            payload, ENTITY, disc) == (None, [])
+
+
+@pytest.mark.parametrize("number", HUGE, ids=["inf", "int"])
+@pytest.mark.parametrize("case", CASES, ids=[f"{c[0]}-{c[1]}" for c in CASES])
+def test_a_number_out_of_range_is_a_bad_item_not_a_crash(case, number):
+    method, phase, state, field, submitted, _, _ = case
+    disc = _discussion(method, phase, state)
+
+    def poisoned(value, key):
+        """*value* with every number replaced, or only the one at *key*."""
+        if isinstance(value, dict):
+            return {k: number if k == key else poisoned(v, key)
+                    for k, v in value.items()}
+        if isinstance(value, list):
+            return [poisoned(v, key) for v in value]
+        return number if key is None and type(value) in (int, float) else value
+
+    for key in (None, "score", "belief", "weight", "motion_id", "thought_id"):
+        payload = _payload(field, poisoned(submitted, key))
+        get_method(method).keep_valid_items(payload, ENTITY, disc)
+    payload = {**_payload(field, submitted), "overall": number}
+    get_method(method).keep_valid_items(payload, ENTITY, disc)
 
 
 def test_string_list_phases_keep_the_good_strings():
@@ -155,21 +181,25 @@ def test_string_list_phases_keep_the_good_strings():
         if module not in STRING_LISTS:
             continue
         found.add(module)
-        kept, dropped = get_method(method).keep_valid_items(
+        kept, faults = get_method(method).keep_valid_items(
             _payload(handler.partial_output_key, [LONG, "x", LONG + " too"]),
             ENTITY, _discussion(method, phase, {}))
         assert kept[handler.partial_output_key] == [LONG, LONG + " too"]
-        assert dropped == 1
+        assert len(faults) == 1
     assert found == set(STRING_LISTS)
 
 
 def test_phases_that_must_be_whole_declare_no_items():
     """Sums and the moderator's shared structures are refused whole."""
-    modules = {type(h).__module__.rsplit(".", 1)[1] for h in PARTIAL.values()}
-    assert not modules & {
-        "allocate_points", "prior_beliefs", "diffuse_beliefs",
-        "cluster_ideas", "frame_hypotheses", "distill_skeleton",
-        "identify_crux"}
+    whole = {"allocate_points", "prior_beliefs", "diffuse_beliefs",
+             "cluster_ideas", "frame_hypotheses", "distill_skeleton",
+             "identify_crux"}
+
+    def modules(handlers):
+        return {type(h).__module__.rsplit(".", 1)[1]
+                for h in handlers.values()}
+    assert whole <= modules(HANDLERS)
+    assert not whole & modules(PARTIAL)
 
 
 def _even(payload: dict) -> str:
@@ -190,20 +220,31 @@ def _even(payload: dict) -> str:
     {"why": "w"}, {"xs": "24", "why": "w"},  # no items at all
 ])
 def test_a_fault_of_the_whole_keeps_nothing(payload):
-    assert keep_valid_items(payload, "xs", _even) == (None, 0)
+    assert keep_valid_items(payload, "xs", _even) == (None, [])
+
+
+def _script_calls(scripted_llm, tool, replies):
+    scripted_llm.replies = [
+        {"content": "", "tool_calls": [tool_call(tool, json.dumps(p))]}
+        for p in replies]
 
 
 def _script_claims(scripted_llm, replies):
-    scripted_llm.replies = [
-        {"content": "", "tool_calls": [
-            tool_call("submit_claims", json.dumps(p))]} for p in replies]
+    _script_calls(scripted_llm, "submit_claims", replies)
 
 
 async def _claims_turn(tmp_db, disc):
     """Run the real turn in Argument Mapping's claims phase."""
+    return await _turn(tmp_db, disc, "argument_mapping", "state_claims", {})
+
+
+async def _turn(tmp_db, disc, method, phase, state):
+    """Run the real turn of *method* in *phase* with *state* recorded."""
     disc.id = tmp_db.create_discussion(disc.topic, disc.moderator_id)
-    disc.discussion_method = "argument_mapping"
-    disc.method_state = get_method("argument_mapping").init_state(disc)
+    disc.discussion_method = method
+    disc.method_state = get_method(method).init_state(disc)
+    disc.method_state.update(json.loads(json.dumps(state)))
+    disc.method_state["current_phase"] = phase
     return await generate_ai_turn(
         disc, Moderator(disc, tmp_db), tmp_db,
         PricingCache(tmp_db.conn, tmp_db._lock))
@@ -212,6 +253,8 @@ async def _claims_turn(tmp_db, disc):
 GOOD = {"claim": "Trams move more people per lane than cars",
         "reason": "Each vehicle carries far more passengers"}
 BAD = {"claim": "no", "reason": "too short a claim to be used"}
+OTHER = {"claim": "Cars reach places that no tram line serves",
+         "reason": "Rails are not laid to every village"}
 
 
 async def test_turn_records_the_good_items_and_says_what_was_dropped(
@@ -230,16 +273,20 @@ async def test_turn_records_the_good_items_and_says_what_was_dropped(
     assert "at least" in result["content"]  # the validator's reason
     assert "1 invalid item" in result["warning"]
     assert "free-text" not in result["warning"]
+    # Every attempt is paid for
+    assert result["prompt_tokens"] == (
+        PROMPT_TOKENS * MAX_STRUCTURED_OUTPUT_ATTEMPTS)
+    assert result["completion_tokens"] == (
+        COMPLETION_TOKENS * MAX_STRUCTURED_OUTPUT_ATTEMPTS)
+    assert result["model_used"]
 
 
 async def test_a_repaired_submission_is_recorded_whole(
         tmp_db, discussion_with_entities, scripted_llm):
-    other = {"claim": "Cars reach places that no tram line serves",
-             "reason": "Rails are not laid to every village"}
     _script_claims(scripted_llm, [{"claims": [GOOD, BAD], "reasoning": "r"},
-                                {"claims": [GOOD, other], "reasoning": "r"}])
+                                {"claims": [GOOD, OTHER], "reasoning": "r"}])
     result = await _claims_turn(tmp_db, discussion_with_entities)
-    assert other["claim"] in result["content"]
+    assert OTHER["claim"] in result["content"]
     assert "Not recorded" not in result["content"]
     assert "warning" not in result
 
@@ -252,3 +299,82 @@ async def test_good_items_of_an_earlier_attempt_are_not_lost(
     result = await _claims_turn(tmp_db, discussion_with_entities)
     assert GOOD["claim"] in result["content"]
     assert "Not recorded: 1 invalid item" in result["content"]
+    # The reason is that of the item dropped, not of the last reply
+    assert "at least" in result["content"]
+    assert "You must respond by calling" not in result["content"]
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (1, 0, 2), (0, 2, 1)])
+async def test_the_attempt_with_most_good_items_is_kept(
+        tmp_db, discussion_with_entities, scripted_llm, order):
+    attempts = [[GOOD, BAD], [GOOD, OTHER, BAD], [BAD]]
+    _script_claims(scripted_llm, [
+        {"claims": attempts[i], "reasoning": "r"} for i in order])
+    result = await _claims_turn(tmp_db, discussion_with_entities)
+    assert GOOD["claim"] in result["content"]
+    assert OTHER["claim"] in result["content"]
+
+
+@pytest.mark.parametrize("calls_first", [True, False])
+async def test_a_fuller_answer_given_as_text_is_not_lost(
+        tmp_db, discussion_with_entities, scripted_llm, calls_first):
+    """Weak tool callers put the corrected arguments in the message."""
+    _script_claims(scripted_llm, [{"claims": [GOOD, BAD], "reasoning": "r"}])
+    text = {"content": "Corrected:\n```json\n" + json.dumps(
+        {"claims": [GOOD, OTHER], "reasoning": "r"}) + "\n```"}
+    scripted_llm.replies.insert(1 if calls_first else 0, text)
+    scripted_llm.replies.append({"content": ""})
+    disc = discussion_with_entities
+    result = await _claims_turn(tmp_db, disc)
+    texts = [n["text"] for n in disc.method_state["argument_nodes"]]
+    assert GOOD["claim"] in texts and OTHER["claim"] in texts
+    assert "Not recorded" not in result["content"]
+    assert "text reply" in result["warning"]
+
+
+@pytest.mark.parametrize("method, phase, state, tool, payload, missing", [
+    ("argument_mapping", "rate_claims", _claim_nodes(),
+     "submit_claim_ratings", {"ratings": {"C1": 4}}, "C2"),
+    ("self_distillation", "blind_evaluate", _SKELETON,
+     "submit_validity_scores",
+     {"scores": [{"inference_id": "I1", "score": 4}], "overall": 4}, "C1"),
+])
+async def test_a_set_that_only_lacks_items_is_called_incomplete(
+        tmp_db, discussion_with_entities, scripted_llm, method, phase, state,
+        tool, payload, missing):
+    _script_calls(scripted_llm, tool, [{**payload, "reasoning": "r"}]
+                  * MAX_STRUCTURED_OUTPUT_ATTEMPTS)
+    result = await _turn(tmp_db, discussion_with_entities, method, phase,
+                         state)
+    for text in (result["content"], result["warning"]):
+        assert "Incomplete: " in text
+        assert missing in text.split("Missing: ")[1]
+        assert "invalid item" not in text
+
+
+async def test_a_bad_and_a_missing_item_are_both_reported(
+        tmp_db, discussion_with_entities, scripted_llm):
+    """The fault named is the dropped item's own."""
+    _script_calls(scripted_llm, "submit_claim_ratings",
+                  [{"ratings": {"C1": "high", "C2": 4}, "reasoning": "r"}]
+                  * MAX_STRUCTURED_OUTPUT_ATTEMPTS)
+    state = _claim_nodes()
+    state["argument_nodes"].append(
+        {**state["argument_nodes"][0], "label": "C3", "text": LONG + " 3"})
+    result = await _turn(tmp_db, discussion_with_entities,
+                         "argument_mapping", "rate_claims", state)
+    assert "Not recorded: 1 invalid item(s)" in result["content"]
+    assert "'high'" in result["content"]
+    assert "Missing: C1, C3." in result["content"]
+
+
+def test_rescore_table_shows_only_this_submission():
+    """A dropped score must not show the one from the pass before."""
+    old = {"1": {"T1": dict.fromkeys(DIMENSIONS, 2),
+                 "T2": dict.fromkeys(DIMENSIONS, 2)}}
+    disc = _discussion("tree_of_thoughts", "score",
+                       {**_THOUGHTS, "thought_scores": old})
+    shown = get_method("tree_of_thoughts").process_structured_response(
+        _payload("scores", {"T1": _DIMS}), ENTITY, disc).display_content
+    assert "T1:" in shown
+    assert "T2:" not in shown

@@ -41,7 +41,7 @@ class _Method:
         return ""
 
     def keep_valid_items(self, payload, entity, discussion):
-        return None, 0
+        return None, []
 
 
 def _tool_call(args: dict, name: str = "submit_estimate") -> dict:
@@ -166,6 +166,21 @@ async def test_no_tool_call_at_all_is_not_a_rejection():
 
 
 @pytest.mark.asyncio
+async def test_going_silent_does_not_hide_an_earlier_rejection():
+    """Refused once, then empty: still a rejected turn (#206)."""
+    client = _StubClient([
+        _result({"content": "", "tool_calls": [_tool_call({})]})]
+        + [_result({"content": ""})
+           for _ in range(MAX_STRUCTURED_OUTPUT_ATTEMPTS - 1)])
+    entity = _entity()
+    resp = await generate_structured_turn(
+        client, entity.ai_config, entity, Discussion(topic="t"),
+        [{"role": "user", "content": "go"}], SPEC, _Method())
+    assert resp.rejection_reason == "'estimate' is required."
+    assert "'estimate' is required." in resp.warning
+
+
+@pytest.mark.asyncio
 async def test_long_rejection_reason_is_one_short_line():
     """A reason can quote the model's own text, whatever its length."""
     class _Quoting(_Method):
@@ -237,6 +252,23 @@ def test_missing_tool_support_is_recognised(body):
     assert is_tool_support_error(_http_400(body))
 
 
+@pytest.mark.parametrize("status, body, expected", [
+    # OpenRouter, reported online (goose #3054, mastra #2839)
+    (404, "No endpoints found that support tool use. To learn more about "
+          "provider routing, visit: https://openrouter.ai/docs", True),
+    (422, "Tool use is not supported by this model", True),
+    (404, "No endpoints found that support image input", False),
+    (404, "The model 'x' does not exist", False),
+    (500, "Tool use is not supported by this model", False),
+])
+def test_tool_support_statuses(status, body, expected):
+    request = httpx.Request("POST", "http://test/v1/chat/completions")
+    exc = httpx.HTTPStatusError(
+        str(status), request=request,
+        response=httpx.Response(status, text=body, request=request))
+    assert is_tool_support_error(exc) is expected
+
+
 @pytest.mark.parametrize("body", [
     '{"error": {"message": "Invalid \'tools[0].function.description\': '
     'string too long.", "code": "string_above_max_length"}}',
@@ -250,6 +282,8 @@ def test_missing_tool_support_is_recognised(body):
     "functions). Please reduce the length of the messages or functions.",
     "Failed to call a function. Please adjust your prompt.",
     "Unsupported parameter: 'max_tokens'",
+    "Unsupported value: 'tools[0].function.strict' is not supported",
+    "function_declarations[0].parameters: type is not supported",
 ])
 def test_request_faults_are_not_missing_tool_support(body):
     """The advice "assign a tool-capable model" would be wrong (#207)."""

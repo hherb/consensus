@@ -175,7 +175,7 @@ def _belief_error(value: object) -> str:
     """Return '' when a belief value is a number in [0, 1], else an error."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "'belief' values must be numbers between 0 and 1."
-    if not 0 <= float(value) <= 1:
+    if not 0 <= value <= 1:
         return "'belief' values must be between 0 and 1."
     return ""
 
@@ -238,7 +238,7 @@ def record_cruxes(state: dict, entity: Entity,
         else:
             try:
                 belief = min(1.0, max(0.0, float(raw_belief)))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 belief = None
         crux = {
             "id": len(cruxes) + 1,

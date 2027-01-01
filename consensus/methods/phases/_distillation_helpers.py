@@ -319,7 +319,7 @@ def validate_validity_scores_payload(payload: dict,
         score = entry.get("score")
         try:
             score_val = int(score)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return (f"The score for '{item_id}' must be an integer "
                     f"between {VALIDITY_SCORE_MIN} and "
                     f"{VALIDITY_SCORE_MAX}.")
@@ -338,7 +338,7 @@ def validate_validity_scores_payload(payload: dict,
                 "the whole argument.")
     try:
         overall_val = int(overall)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return (f"'overall' must be an integer between "
                 f"{VALIDITY_SCORE_MIN} and {VALIDITY_SCORE_MAX}.")
     if not (VALIDITY_SCORE_MIN <= overall_val <= VALIDITY_SCORE_MAX):

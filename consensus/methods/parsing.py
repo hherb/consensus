@@ -259,7 +259,7 @@ def validate_string_list_payload(payload: dict, key: str, min_length: int,
 
 def keep_valid_items(
         payload: dict, key: str, validate: Callable[[dict], str],
-) -> tuple[Optional[dict], int]:
+) -> tuple[Optional[dict], list[str]]:
     """Reduce a refused payload to the items of ``key`` that are good.
 
     An item is good when the payload holding it alone passes *validate*, so
@@ -269,36 +269,55 @@ def keep_valid_items(
     single item's, so such a payload stays refused (issue #206).
 
     Returns:
-        The reduced payload and how many items were dropped, or
-        ``(None, 0)`` when it cannot be made acceptable this way.
+        The reduced payload and the fault of each item dropped (a row lost
+        whole is one item), or ``(None, [])`` when it cannot be made
+        acceptable this way.  No faults means that *validate* takes the
+        payload as it is.
     """
-    def alone(items: Union[list, dict]) -> bool:
-        return not validate({**payload, key: items})
+    def fault(items: Union[list, dict]) -> str:
+        return validate({**payload, key: items})
 
     items = payload.get(key)
     kept: Union[list, dict]
-    dropped = 0
+    faults: list[str] = []
     if isinstance(items, list):
-        kept = [item for item in items if alone([item])]
-        dropped = len(items) - len(kept)
+        kept = []
+        for item in items:
+            error = fault([item])
+            if error:
+                faults.append(error)
+            else:
+                kept.append(item)
     elif isinstance(items, dict):
         kept = {}
         for label, value in items.items():
-            if alone({label: value}):
+            error = fault({label: value})
+            if not error:
                 kept[label] = value
                 continue
-            cells = {k: v for k, v in value.items()
-                     if alone({label: {k: v}})
-                     } if isinstance(value, dict) else {}
-            dropped += len(value) - len(cells) if cells else 1
+            errors = {k: fault({label: {k: v}}) for k, v in value.items()
+                      } if isinstance(value, dict) else {}
+            cells = {k: value[k] for k, e in errors.items() if not e}
             if cells:
                 kept[label] = cells
+                faults += filter(None, errors.values())
+            else:
+                faults.append(error)
     else:
-        return None, 0
+        return None, []
     reduced = {**payload, key: kept}
     if not kept or validate(reduced):
-        return None, 0
-    return reduced, dropped
+        return None, []
+    return reduced, faults
+
+
+def item_count(payload: dict) -> int:
+    """Count the items in a payload's lists and maps, cell by cell in a
+    map of maps, to compare two submissions to the same tool."""
+    return sum(
+        len(cell) if isinstance(cell, dict) and isinstance(field, dict) else 1
+        for field in payload.values() if isinstance(field, (list, dict))
+        for cell in (field.values() if isinstance(field, dict) else field))
 
 
 def _balanced_object_end(content: str, start: int) -> Optional[int]:
