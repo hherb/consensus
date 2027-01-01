@@ -131,7 +131,7 @@ Go to **New Discussion** tab:
 
 ### 3b. Choose a discussion method (optional)
 
-The default is **Open Discussion** (freeform turn-taking). Eighteen structured methods are available in the setup panel — a representative selection:
+The default is **Open Discussion** (freeform turn-taking). Nineteen structured methods are available in the setup panel — a representative selection:
 
 | Method | Purpose |
 |--------|---------|

@@ -74,16 +74,20 @@ export function renderHistory() {
  * Render the outcome control of a concluded forecasting discussion.
  *
  * Offers Yes/No until the question is resolved, then shows what was
- * recorded; resolving again with the other value corrects a mistake. The
- * outcome weights the participants' later forecasts.
+ * recorded and offers the other value, to correct a mistake. The outcome
+ * weights the participants' later forecasts.
  * @param {object} d - A discussion row from state.discussions_history
  * @returns {string} HTML, empty for any other discussion
  */
 function outcomeHtml(d) {
     if (d.discussion_method !== FORECAST_METHOD || d.status !== 'concluded') return '';
     const outcome = d.outcome || 'unresolved';
-    if (outcome !== 'unresolved')
-        return `<span class="history-meta">outcome: ${escHtml(outcome)}</span>`;
+    if (outcome !== 'unresolved') {
+        const other = outcome === 'yes' ? 'no' : 'yes';
+        return `<span class="history-meta">outcome: ${escHtml(outcome)}
+        <button class="btn btn-outline btn-sm" data-action="resolve-${other}" data-id="${d.id}"
+            title="Correct the recorded outcome to ${other}">Change to ${other}</button></span>`;
+    }
     return `<span class="history-meta">Did it happen?
         <button class="btn btn-outline btn-sm" data-action="resolve-yes" data-id="${d.id}"
             title="Record that the answer turned out to be yes">Yes</button>

@@ -64,7 +64,7 @@ When you select a method, a description appears below the dropdown explaining ho
 
 **Most structured methods need tool-capable models.** Every method except Open Discussion, Premortem Analysis, Red Team / Blue Team, Guided Triage and Court of Law has phases whose answers must be machine-readable, and Consensus collects those through the model's native tool calling. When you click Start Discussion, Consensus checks every AI member (the moderator included) against the model capability data it downloads from OpenRouter. If a model is known *not* to support tool calls, the discussion does not start and an error names each offending participant and model — assign a tool-capable model or pick another method. Models with no capability data (local models, for example) are allowed through. If that data is still downloading when you click Start (typically just after launch), the check waits up to about 15 seconds for it before deciding.
 
-**Same-model warning.** Delphi Method and Belief State Diffusion assume independent estimators. If all or most of your AI participants use the same model, a ⚠ warning appears under the method description (and again when the discussion starts), because a shared model's apparent convergence is largely the model agreeing with itself. Consider mixing models or providers.
+**Same-model warning.** Delphi Method, Belief State Diffusion and Superforecasting assume independent estimators. If all or most of your AI participants use the same model, a ⚠ warning appears under the method description (and again when the discussion starts), because a shared model's apparent convergence is largely the model agreeing with itself. Consider mixing models or providers.
 
 ### Method Recommendation
 

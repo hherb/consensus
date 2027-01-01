@@ -135,4 +135,5 @@ __all__ = [
     "DoubleCrux",
     "TreeOfThoughts",
     "ArgumentMapping",
+    "Superforecasting",
 ]

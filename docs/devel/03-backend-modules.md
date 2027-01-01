@@ -138,7 +138,7 @@ return `get_state()`, never `discussion.to_dict()`, which lacks these keys.
 | **Events** | `on`, `off`, `emit` — lightweight pub/sub for real-time updates |
 | **Lifecycle of the app** | `set_update_callback`, `shutdown` |
 | **BYOK** | `set_request_api_keys`, `clear_request_api_keys`, `resolve_provider_api_key` |
-| **History / export** | `load_discussion`, `get_export_data`, `delete_discussions`, `restore_discussion`, `reset` |
+| **History / export** | `load_discussion`, `get_export_data`, `delete_discussions`, `restore_discussion`, `resolve_outcome`, `reset` |
 
 ### Entity soft-delete
 

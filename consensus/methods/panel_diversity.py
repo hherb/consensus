@@ -1,10 +1,10 @@
 """Same-model panel detection for independence-assuming methods (#29).
 
-Delphi and Belief State Diffusion assume *independent* estimators whose
-errors partially cancel.  When every AI participant is a persona of the
-same base model, their estimates are strongly correlated and apparent
-convergence largely measures the model agreeing with itself.  This module
-detects that situation from the discussion roster.
+Delphi, Belief State Diffusion and Superforecasting assume *independent*
+estimators whose errors partially cancel.  When every AI participant is a
+persona of the same base model, their estimates are strongly correlated and
+apparent convergence largely measures the model agreeing with itself.  This
+module detects that situation from the discussion roster.
 
 Pure functions only — no I/O, no engine-state coupling beyond reading
 ``discussion.entities``.

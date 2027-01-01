@@ -60,17 +60,16 @@ class DiscussionsMixin:
     def get_resolved_forecast_rows(self, method_name: str) -> list[dict]:
         """Return resolved discussions of one method, for track-record scoring.
 
-        Only the two columns the scoring reads (``method_state`` and
+        Only the columns the scoring reads (``id``, ``method_state`` and
         ``outcome``), and only rows the user has resolved, so a panel's
         weights cannot be swayed by a question nobody settled.
         """
-        # Imported here, not at module scope: the scoring owns the allowed
-        # outcomes, and the database layer must not import the method
-        # registry while that registry is still being built.
+        # Imported here so that the database layer does not load the whole
+        # method registry at import time.
         from ..methods.phases._forecast_helpers import FORECAST_OUTCOMES
         placeholders = ",".join("?" * len(FORECAST_OUTCOMES))
         return [dict(r) for r in self.conn.execute(
-            "SELECT method_state, outcome FROM discussions "
+            "SELECT id, method_state, outcome FROM discussions "
             f"WHERE discussion_method=? AND outcome IN ({placeholders}) "
             "AND deleted_at IS NULL",
             (method_name, *FORECAST_OUTCOMES),

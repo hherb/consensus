@@ -62,7 +62,7 @@ class KeyAssumptionsCheck(DiscussionMethod):
     )
 ```
 
-This design means phases can be reused across methods (e.g. Double Crux reuses Adversarial Collaboration's `StatePositionsHandler` as its opening phase), and new methods can be created by composing existing handlers without writing boilerplate. The library includes 71 handlers and 17 shared helper modules in `consensus/methods/phases/`.
+This design means phases can be reused across methods (e.g. Double Crux reuses Adversarial Collaboration's `StatePositionsHandler` as its opening phase), and new methods can be created by composing existing handlers without writing boilerplate. The library includes 73 handlers and 18 shared helper modules in `consensus/methods/phases/`.
 
 #### Structured Phase Outputs
 

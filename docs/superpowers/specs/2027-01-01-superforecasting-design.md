@@ -12,8 +12,8 @@ Tetlock's tournaments. ROADMAP: "Tournament / Superforecasting".
 
 ## What distinguishes it from Delphi
 
-Delphi hides who said what and iterates until the spread closes; it pools
-nothing — the moderator reads the distribution out. Superforecasting keeps
+Delphi hides who said what and iterates until the spread closes; it weights
+nobody — code reports the mean, median and spread. Superforecasting keeps
 names visible, runs exactly one update round, and **pools the forecasts in
 code**, weighting each participant by the accuracy of their past forecasts.
 
@@ -40,7 +40,8 @@ code**, weighting each participant by the accuracy of their past forecasts.
   one hook that sees the database — called by `start_discussion` and by
   `switch_discussion_method`, so a Triage handoff does not silently flatten
   them) and stored in `method_state`, so a reload and the conclusion show the
-  weights the pooling actually used.
+  weights the pooling actually used. Everyone with a record is stored, not only
+  the opening panel: a participant added later keeps theirs.
 - Builder's calls: `WEIGHT_FLOOR` is 0.1, never 0 — a zero weight would drop a
   participant from the pool without saying so; and the record counts the
   *final* forecast of a discussion, not the first, because the update round is
@@ -49,24 +50,30 @@ code**, weighting each participant by the accuracy of their past forecasts.
 ## Independence
 
 The first round is **blind**: `ForecastHandler.filter_context_message` hides
-the other participants' turns, keeping only the moderator's and the system's.
-Delphi-style anonymisation would not do here — the number is the anchor, not
-the name — and the Brier scores that weight later panels are only worth having
-if the forecasts behind them were independent. A moderator that quotes a
-forecast in its summary can still leak one, as in Delphi; its summary prompt
-tells it not to. The update round hides nothing: that is the point of it.
+the other participants' turns, keeping only the moderator's messages — and not
+the forecasts of a moderator who also takes turns. Delphi-style anonymisation
+would not do here — the number is the anchor, not the name — and the Brier
+scores that weight later panels are only worth having if the forecasts behind
+them were independent. A moderator that quotes a forecast in its summary can
+still leak one, as in Delphi; its summary prompt tells it not to. Only an AI's
+context is filtered: a human reads the transcript. The update round hides
+nothing: that is the point of it.
 
-A forecast in prose is read only when the text names **one** probability.
-"Base rates suggest 20%, I put it at 65%" records nothing and says so in the
-turn, because recording the base rate as the forecast would pool and score a
-number the participant never gave.
+The moderator is as blind as the panel until the update round, so a discussion
+concluded before it gets its own conclusion prompt, which quotes the
+participants' turns and says that nobody has revised.
+
+A forecast in prose is read only when the text names **one** probability,
+decimals and percentages counted together. "Base rates suggest 20%, I put it at
+65%" records nothing and says so in the turn, because recording the base rate
+as the forecast would pool and score a number the participant never gave.
 
 ## Resolving a question
 
 `discussions.outcome` (migration 021) is `unresolved` / `yes` / `no`. The
-History tab offers Yes and No on a concluded Superforecasting discussion and
-shows the recorded outcome afterwards; resolving again with the other value
-corrects a mistake. `app.resolve_outcome` refuses anything else, a discussion
+History tab offers Yes and No on a concluded Superforecasting discussion, and
+afterwards shows the recorded outcome with a button that corrects it to the
+other value. `app.resolve_outcome` refuses anything else, a discussion
 that has not concluded, and any other method. Reopening or continuing a
 resolved question retires its outcome: a forecast made once the answer is
 known would otherwise replace the scored one and score perfectly.

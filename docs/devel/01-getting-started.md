@@ -192,7 +192,7 @@ consensus/
     memory.py                 Memory config, memories, message embeddings, KG
     documents.py              Document/chunk CRUD
     images.py                 Image storage/association CRUD
-  migrations/              Numbered SQL migrations 001-020 (auto-discovered)
+  migrations/              Numbered SQL migrations 001-021 (auto-discovered)
   static/                  Frontend — vanilla JS ES modules (see Frontend)
     index.html               Single-page HTML (auth, setup and discussion views)
     style.css                All styling (dark/light themes via CSS custom properties)

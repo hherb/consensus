@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, ClassVar
 from ..base import OutputToolSpec, Phase, ProcessedResponse
 from ..phase_handler import PhaseHandler
 from ._forecast_helpers import (
+    FORECAST_LABEL,
     FORECAST_TOOL_PARAMETERS,
     extract_forecast,
     format_forecast_bar,
@@ -29,10 +30,6 @@ if TYPE_CHECKING:
     from ...models import Discussion, Entity
 
 logger = logging.getLogger(__name__)
-
-#: Speaker name the flow gives its own pause/resume/reopen markers; its
-#: other notices speak as the moderator.
-SYSTEM_SPEAKER = "System"
 
 #: Appended to a free-text turn that named no single probability.
 NO_FORECAST_NOTE = (
@@ -83,8 +80,10 @@ class _ForecastPhase(PhaseHandler):
             # pool, and the participant has to know to restate it.
             logger.warning("Could not extract a forecast from %s's response",
                            entity.name)
+            # A blank turn stays blank: the flow then says why it is.
             return ProcessedResponse(
-                display_content=content + NO_FORECAST_NOTE)
+                display_content=(content + NO_FORECAST_NOTE
+                                 if content.strip() else content))
         probability = forecast["probability"]
         record_forecast(discussion.method_state, entity,
                         self.forecast_round, probability)
@@ -165,16 +164,19 @@ class ForecastHandler(_ForecastPhase):
         Anonymising them, as Delphi does, would not do: here the number
         *is* the anchor, and the Brier scores that weight later panels are
         only worth having if the forecasts behind them were independent.
-        The moderator's and the system's messages stay — they carry the
-        question, the phase notices and the handoffs — so a moderator that
-        quotes a forecast in its summary can still leak one, as in Delphi;
-        its summary prompt tells it not to.  The speaker's own earlier
+        The moderator's messages stay — they carry the question, the phase
+        notices and the handoffs — so a moderator that quotes a forecast in
+        its summary can still leak one, as in Delphi; its summary prompt
+        tells it not to.  A moderator who also takes turns forecasts like
+        anyone else, and those turns are hidden.  The speaker's own earlier
         turns (``role == "assistant"``) stay too.
         """
+        if role == "assistant":
+            return content
         moderator = discussion.moderator
-        if (role == "assistant"
-                or entity_name == SYSTEM_SPEAKER
-                or (moderator is not None and entity_name == moderator.name)):
+        is_forecast = FORECAST_LABEL in content or NO_FORECAST_NOTE in content
+        if (moderator is not None and entity_name == moderator.name
+                and not is_forecast):
             return content
         return ""
 

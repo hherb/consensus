@@ -228,7 +228,8 @@ While paused:
 round and cost budgets), so the user can manage participants before
 resuming; turns, summaries and a new conclusion follow as usual.
 `continue_discussion(content)` instead reopens it straight to **active** with
-the user's new message as a participant contribution.
+the user's new message as a participant contribution. Both reset a recorded
+`outcome` to `unresolved`.
 
 ### Loading Past Discussions
 

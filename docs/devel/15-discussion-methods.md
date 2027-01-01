@@ -6,10 +6,10 @@
 
 ## Overview
 
-Consensus supports nineteen discussion methods (eighteen analytical
-frameworks plus the Guided Triage meta-method), each imposing a
-different reasoning structure on the conversation. The method framework lives
-in `consensus/methods/` and integrates with the moderator and discussion flow
+Consensus supports twenty discussion methods (nineteen analytical frameworks
+plus the Guided Triage meta-method), each imposing a different reasoning
+structure on the conversation. The method framework lives in
+`consensus/methods/` and integrates with the moderator and discussion flow
 without changing core engine call sites.
 
 All structured methods are built from **composable `PhaseHandler` instances**
@@ -28,7 +28,8 @@ consensus/methods/
     phase_types.py       — Phase, ProcessedResponse, OutputToolSpec, LINEAR_NEXT
     phase_handler.py     — PhaseHandler ABC
     parsing.py           — shared parsing and payload-validation utilities
-    panel_diversity.py   — same-model panel detection for Delphi / Belief Diffusion (#29)
+    panel_diversity.py   — same-model panel detection for Delphi / Belief Diffusion /
+                           Superforecasting (#29)
     open_discussion.py   — OpenDiscussion (no handlers, wraps default behaviour)
     key_assumptions.py   — KeyAssumptionsCheck
     premortem.py         — PremortemAnalysis
@@ -89,6 +90,7 @@ consensus/methods/
         _argument_helpers.py, _argument_analysis.py
         propose_thoughts.py, score_thoughts.py, prune_thoughts.py
         expand_thoughts.py, synthesise_thoughts.py
+        _forecast_helpers.py, forecast.py
 ```
 
 ---
@@ -110,7 +112,8 @@ class DiscussionMethod(ABC):
     phase_handlers: tuple[PhaseHandler, ...] = ()
 ```
 
-**Hook methods** (all delegate to the active handler if present):
+**Hook methods** (all but `init_db_state` delegate to the active handler if
+present):
 
 | Hook | Called by | Purpose |
 |------|-----------|---------|
@@ -129,6 +132,7 @@ class DiscussionMethod(ABC):
 | `on_round_complete(discussion)` | `app_discussion_flow/turns.py` | Update counters after all participants respond |
 | `get_turn_order(entity_ids, discussion)` | `app_discussion_flow/helpers.py` | Custom turn ordering per phase |
 | `init_state(discussion)` | `app_discussion_setup.py`, `app_discussion_flow/method_switch.py` | Initial `method_state` dict |
+| `init_db_state(db, discussion)` | `app_discussion_setup.py`, `app_discussion_flow/method_switch.py` | Initial state read from stored rows, merged into the above (Superforecasting's track records) |
 
 **`__init_subclass__` magic:** When a subclass sets `phase_handlers` without
 explicitly defining `default_phases`, the base class auto-derives
@@ -264,8 +268,9 @@ preserved set in `switch_discussion_method`. Contract detail:
 
 ## How Methods Integrate with the Engine
 
-1. **Setup:** `app_discussion_setup.py` calls `method.init_state(discussion)`
-   and stores the result in `discussion.method_state`.
+1. **Setup:** `app_discussion_setup.py` calls `method.init_state(discussion)`,
+   merges `method.init_db_state(db, discussion)` into the result and stores it
+   in `discussion.method_state`.
 
 2. **Turn generation:** `moderator/turn.py` calls
    `method.get_system_prompt()` and `method.get_turn_prompt()` to build

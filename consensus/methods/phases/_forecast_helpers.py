@@ -16,7 +16,7 @@ import math
 import re
 from typing import TYPE_CHECKING, Iterable, Optional
 
-from ..parsing import coerce_str, extract_json_block
+from ..parsing import coerce_str
 
 if TYPE_CHECKING:
     from ...models import Entity
@@ -72,13 +72,23 @@ FORECAST_TOOL_PARAMETERS: dict = {
     "required": ["probability", "reasoning"],
 }
 
-#: Free-text fallback: a probability named as a decimal, then any
-#: percentage.  Used only when no JSON payload could be read.
-#: Lazy on the words between, so "the probability is .1" reads 0.1: a
-#: greedy run swallows the decimal point and leaves 1.
+#: Opens the footer of a turn whose forecast was recorded.
+FORECAST_LABEL = "**Forecast:**"
+
+#: Free-text fallback: the ``probability`` field of a JSON payload, fenced or
+#: not, and failing that a decimal or a percentage.  A decimal needs its point
+#: and no percent sign after it: "1%" is not certainty, and the 1 of "1 in 20"
+#: is not a probability.
+_FIELD_RE = re.compile(r'"probability"\s*:\s*"?([^\s",}]+)')
+_NUMBER = r"(?:\d+(?:\.\d+)?|\.\d+)"
+_PERCENT_SIGN = r"\s*(?:%|per\s?cent\b)"
 _DECIMAL_RE = re.compile(
-    r"probability[^\d\n]{0,20}?(\d*\.?\d+)", re.IGNORECASE)
-_PERCENT_RE = re.compile(r"(\d*\.?\d+)\s*%")
+    rf"(?<![\d.,])[01]?\.\d+(?!\d|{_PERCENT_SIGN})", re.IGNORECASE)
+_PERCENT_RE = re.compile(
+    rf"(?<![\d.,])({_NUMBER}){_PERCENT_SIGN}", re.IGNORECASE)
+#: "60-70%", "between 60 and 70%": only the upper end carries the sign.
+_PERCENT_RANGE_RE = re.compile(
+    rf"\d\s*(?:[-–]|to|and|or)\s*{_NUMBER}{_PERCENT_SIGN}", re.IGNORECASE)
 
 
 def validate_forecast_payload(payload: dict) -> str:
@@ -108,10 +118,29 @@ def record_forecast(state: dict, entity: "Entity", round_num: int,
     })
 
 
+def _is_forecast(entry: object) -> bool:
+    """Whether a stored entry can be pooled and scored."""
+    if not isinstance(entry, dict):
+        return False
+    probability = entry.get("probability")
+    return (isinstance(entry.get("entity_id"), int)
+            and isinstance(entry.get("round"), int)
+            and isinstance(probability, (int, float))
+            and PROBABILITY_MIN <= probability <= PROBABILITY_MAX)
+
+
 def final_forecasts(state: dict) -> list[dict]:
-    """Each participant's latest forecast, in the order they first spoke."""
+    """Each participant's latest forecast, in the order they first spoke.
+
+    A stored entry that is not a usable forecast is logged and left out.
+    """
+    stored = state.get("forecasts", [])
+    usable = ([e for e in stored if _is_forecast(e)]
+              if isinstance(stored, list) else [])
+    if usable != stored:
+        logger.warning("Leaving out stored forecasts that cannot be read")
     latest: dict[int, dict] = {}
-    for entry in state.get("forecasts", []):
+    for entry in usable:
         held = latest.get(entry["entity_id"])
         if held is None or entry["round"] >= held["round"]:
             latest[entry["entity_id"]] = entry
@@ -121,42 +150,37 @@ def final_forecasts(state: dict) -> list[dict]:
 def extract_forecast(content: str) -> dict:
     """Parse a forecast out of free text; ``{}`` when there is none.
 
-    A number is read out of prose **only when the text names one**.  Taking
-    the first of several would usually record the base rate the participant
-    reasoned from ("Base rates suggest 20%, I put it at 65%") or the
-    forecast they are arguing against, and that number would then be pooled
-    and scored as theirs.  Recording nothing is visible — the turn carries
-    no forecast bar and says so — where a plausible wrong number is not.
+    A number is read out of prose **only when the text names one**, decimals
+    and percentages counted together.  Taking the first of several would
+    usually record the base rate the participant reasoned from ("Base rates
+    suggest 20%, I put it at 65%") or the forecast they are arguing against,
+    and that number would then be pooled and scored as theirs.  Recording
+    nothing is visible — the turn carries no forecast bar and says so —
+    where a plausible wrong number is not.
     """
-    data = extract_json_block(content)
-    if isinstance(data, dict) and "probability" in data:
+    fields = _FIELD_RE.findall(content)
+    if fields:
+        # Decides alone, even when unusable: the other numbers of a payload
+        # are the base rates quoted in its reasoning.
         try:
-            probability = float(data["probability"])
-        except (TypeError, ValueError, OverflowError):
-            probability = math.nan
-        if (math.isfinite(probability)
-                and PROBABILITY_MIN <= probability <= PROBABILITY_MAX):
-            return {**data, "probability": probability}
-    # Divided, never multiplied by 0.01: 70 * 0.01 is 0.7000000000000001,
-    # and that reaches the transcript and the pooling as the forecast.
-    for pattern, divisor in ((_DECIMAL_RE, 1.0), (_PERCENT_RE, 100.0)):
-        found: set[float] = set()
-        for match in pattern.finditer(content):
-            try:
-                probability = float(match.group(1)) / divisor
-            except (ValueError, OverflowError):
-                continue
-            if PROBABILITY_MIN <= probability <= PROBABILITY_MAX:
-                found.add(probability)
-        if len(found) == 1:
-            probability = found.pop()
-            logger.info("Extracted forecast %.2f from free text", probability)
-            return {"probability": probability}
-        if found:
-            logger.info("Not recording a forecast: the text names %d "
-                        "different probabilities", len(found))
+            named = [float(value) for value in fields]
+        except ValueError:
             return {}
-    return {}
+    elif _PERCENT_RANGE_RE.search(content):
+        return {}
+    else:
+        # Divided, never multiplied by 0.01: 70 * 0.01 is 0.7000000000000001,
+        # and that reaches the transcript and the pooling as the forecast.
+        named = ([float(n) for n in _DECIMAL_RE.findall(content)]
+                 + [float(n) / 100 for n in _PERCENT_RE.findall(content)])
+    found = {p for p in named if PROBABILITY_MIN <= p <= PROBABILITY_MAX}
+    if len(found) != 1:
+        logger.info("Not recording a forecast: the text names %d "
+                    "different probabilities", len(found))
+        return {}
+    probability = found.pop()
+    logger.info("Extracted forecast %.2f from free text", probability)
+    return {"probability": probability}
 
 
 def brier_score(probability: float, outcome: str) -> float:
@@ -173,11 +197,13 @@ def build_track_record(rows: Iterable[dict],
         rows: Discussion rows carrying ``method_state`` (JSON) and
             ``outcome``; anything unresolved or unreadable is skipped, so
             one damaged row cannot stop a discussion from starting.
-        entity_ids: The participants to score.
+        entity_ids: The participants to list even without a record.
 
     Returns:
         ``{str(entity_id): {"weight", "brier", "resolved"}}`` — the
-        ``method_state["track_record"]`` entry.  Keys are strings because
+        ``method_state["track_record"]`` entry.  It also covers everyone
+        else with a record: the lookup runs once, and a participant added
+        later would otherwise be shown as unproven.  Keys are strings because
         ``method_state`` round-trips through JSON, which has no integer
         keys.  ``brier`` is ``None`` for a participant with no resolved
         question, who is weighted as a chance-level forecaster.
@@ -189,23 +215,18 @@ def build_track_record(rows: Iterable[dict],
         try:
             state = json.loads(row.get("method_state") or "{}")
         except (json.JSONDecodeError, TypeError):
-            logger.warning("Skipping a forecast record whose method_state "
-                           "could not be read")
-            continue
+            state = None
         if not isinstance(state, dict):
+            logger.warning("Skipping the forecasts of discussion %s: its "
+                           "method_state could not be read", row.get("id"))
             continue
         for entry in final_forecasts(state):
-            try:
-                score = brier_score(float(entry["probability"]),
-                                    row["outcome"])
-            except (KeyError, TypeError, ValueError):
-                continue
             tally = totals.setdefault(entry["entity_id"], [0.0, 0.0])
-            tally[0] += score
+            tally[0] += brier_score(entry["probability"], row["outcome"])
             tally[1] += 1
 
     record: dict[str, dict] = {}
-    for entity_id in entity_ids:
+    for entity_id in dict.fromkeys([*entity_ids, *totals]):
         tally = totals.get(entity_id)
         if not tally or not tally[1]:
             record[str(entity_id)] = {
@@ -286,4 +307,4 @@ def format_forecast_summary(state: dict) -> str:
 
 def format_forecast_bar(probability: float) -> str:
     """Return the display footer appended to a forecast message."""
-    return f"\n\n---\n**Forecast:** {format_percent(probability)}"
+    return f"\n\n---\n{FORECAST_LABEL} {format_percent(probability)}"

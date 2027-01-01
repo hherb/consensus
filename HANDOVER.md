@@ -2,7 +2,7 @@
 
 _Last updated: 2027-01-01. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #208 and the
-Superforecasting PR. The suite is at **5307 passed, 9
+Superforecasting PR. The suite is at **5354 passed, 9
 skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
 with a working bubblewrap (each skips the other's sandbox tests)._
 
@@ -14,7 +14,7 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping and Superforecasting when the next version ships** (`index.html`: 18 → 20 twice, +13 → +15; `methods.html`: the count and two cards) |
-| Tests | 5307 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5354 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -253,35 +253,42 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   (`methods/base.py`), called by `start_discussion` **and by
   `switch_discussion_method`** — a Triage handoff that skipped it would flatten
   every weight to chance level and say "no resolved questions yet" to everyone,
-  with nothing failing. Weights are looked up
-  there once and stored in `method_state["track_record"]`, keyed by
-  **`str(entity_id)`** — `method_state` round-trips through JSON, which has no
-  integer keys — so a reload and the conclusion show the weights the pooling
-  actually used. `build_track_record` skips a row whose `method_state` will
-  not parse: one damaged row must not stop a discussion from starting.
+  with nothing failing. Weights are looked up there once and stored in
+  `method_state["track_record"]`, keyed by **`str(entity_id)`** —
+  `method_state` round-trips through JSON, which has no integer keys — so a
+  reload and the conclusion show the weights the pooling actually used. It
+  holds everyone with a record, not only the opening panel, so a participant
+  added later keeps theirs. Damaged rows and entries are skipped
+  (`_is_forecast`): one must not stop a discussion from starting. A switch
+  builds the new state **before** assigning it, so a failed lookup leaves
+  Triage in place, to be retried.
 - **Only a resolved question counts.** `discussions.outcome` (migration 021) is
   `unresolved`/`yes`/`no`; `db.get_resolved_forecast_rows` filters on it, and
   `app.resolve_outcome` refuses any other value, a discussion that has not
   concluded, and any method but Superforecasting. Resolving again with the
   other value is how a mistake is corrected (repo owner's call, 2027-01-01).
-  The History tab asks "Did it happen?" on a concluded row
-  (`static/history.js` `outcomeHtml`) — verified by hand only, like the rest
-  of the UI-only behaviour.
+  The History tab asks "Did it happen?" on a concluded row and then offers
+  the other value (`static/history.js` `outcomeHtml`, run in Node by
+  `tests/test_history_outcome.py`; the click itself checked by hand).
 - **The first round is blind** (`ForecastHandler.filter_context_message`
   returns `""` for the other participants' turns, which the context builder
-  then skips; the moderator's and the system's messages stay). Anonymising as
+  then skips). The moderator's messages stay, except the forecast turns of a
+  moderator who also takes part: they are known by `FORECAST_LABEL` or
+  `NO_FORECAST_NOTE`, so keep one of the two in every turn. Anonymising as
   Delphi does would not do: the number is the anchor, not the name, and an
   anchored forecast corrupts the Brier record it later earns. The update round
-  deliberately hides nothing.
+  deliberately hides nothing. The moderator is blind too, so
+  `get_conclusion_prompt` quotes the turns itself when the discussion is
+  concluded in that round.
 - A forecast arrives through the forced `submit_forecast` tool; the free-text
-  fallback (`extract_forecast`) reads a decimal named as a probability, then
-  any percentage, **only when the text names one** — the first of several is
-  usually the base rate it reasoned from or the forecast it argues against, and
-  that number would be pooled and scored as the participant's own; the turn
-  gets `NO_FORECAST_NOTE` instead. It **divides** by 100 — `70 * 0.01` is
-  0.7000000000000001, and that reaches the transcript as the forecast — and the
-  words between "probability" and the number are matched lazily, or "the
-  probability is .1" reads as 1.0.
+  fallback (`extract_forecast`) takes a JSON `probability` field, and failing
+  that a decimal or a percentage, **only when the text names one**, both
+  notations counted together — the first of several is usually the base rate it
+  reasoned from or the forecast it argues against, and that number would be
+  pooled and scored as the participant's own; the turn gets `NO_FORECAST_NOTE`
+  instead. A bare integer is never read ("1%" and "1 in 20" are not certainty).
+  It **divides** by 100: `70 * 0.01` is 0.7000000000000001, and that reaches
+  the transcript as the forecast.
 - **Reopening or continuing a resolved question retires its outcome**
   (`app_discussion_state`, both paths out of `concluded`): the discussion stays
   in the `update` phase, so the next turn would replace the scored forecast
@@ -291,9 +298,10 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   resolution dates, any calibration display beyond the weight line, and
   extremizing the pool.
 
-Tests: `tests/test_superforecasting.py` (the wiring mutation-checked: drop the
-`init_db_state` call, ignore the weights in the pool, or drop the
-concluded-status check, and a test fails).
+Tests: `tests/test_superforecasting.py` (maths and phases) and
+`tests/test_superforecasting_flow.py` (real pipeline; the wiring
+mutation-checked: drop the `init_db_state` call, ignore the weights in the
+pool, or drop the concluded-status check, and a test fails).
 
 ## Open work
 
@@ -313,9 +321,9 @@ refused; `max_rounds` / `cost_limit` 0 = unlimited (repo owner's calls, #146).
 A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
-**Watch:** `pricing.py` (498), `app_discussion_state.py` (495 — the outcome
-reset took the last of its room) and
-`tools_document/handlers_rag.py` (484): split before the next addition.
+**Watch:** `methods/base.py` (499), `pricing.py` (498),
+`app_discussion_state.py` (495) and `tools_document/handlers_rag.py` (484):
+split before the next addition.
 `auth/database.py` (471), `static/auth.js` (470) and `server/routes_auth.py`
 (465) are getting close.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
@@ -373,9 +381,12 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- #209 is not about this project (a question about vaccine patents, with a PDF
-  attached, from an outside account): left open on the repo owner's call
-  (2027-01-01), nothing to do.
+- #211: after a Triage handoff, the blind round also hides what the
+  participants said at intake. Needs the repo owner's choice between the
+  options listed there.
+- #212: a reopened discussion never announces its new result
+  (`_complete_message_posted` survives the reopen). Clearing the flag alone
+  would announce it after one turn, before the others have revised.
 - Suggested next: a ⬜ item in `ROADMAP.md` (lazy message loading, Adversarial
   Decomposition, the counterfactual dependency graph), or the live-view
   devil's-advocate gap above.

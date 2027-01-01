@@ -1,4 +1,6 @@
-"""Superforecasting: pooling, track record, its phases, and a full run.
+"""Superforecasting: pooling, track record, submissions and its phases.
+
+Runs through the real pipeline are in ``test_superforecasting_flow.py``.
 
 Design: docs/superpowers/specs/2027-01-01-superforecasting-design.md
 """
@@ -7,13 +9,6 @@ import json
 
 import pytest
 
-from consensus.app_discussion_flow import (
-    complete_turn,
-    submit_human_message,
-    submit_human_structured_message,
-    switch_discussion_method,
-)
-from consensus.app_discussion_setup import start_discussion
 from consensus.methods import get_method
 from consensus.methods.phases._forecast_helpers import (
     BASELINE_BRIER,
@@ -30,12 +25,6 @@ from consensus.methods.phases._forecast_helpers import (
     validate_forecast_payload,
 )
 from consensus.models import Discussion, Entity, EntityType
-from consensus.moderator import Moderator
-from tests.flow_e2e_helpers import (
-    db_method_state,
-    run_method,
-    start_method_discussion,
-)
 
 ANA = Entity(id=1, name="Ana", entity_type=EntityType.AI)
 BEN = Entity(id=2, name="Ben", entity_type=EntityType.AI)
@@ -158,6 +147,44 @@ class TestTrackRecord:
         assert record["1"]["resolved"] == 1
         assert record["1"]["brier"] == pytest.approx(0.0625)
 
+    @pytest.mark.parametrize("forecasts", [
+        None, 7, {"1": 0.5}, ["x"],
+        [{"probability": 0.5}],
+        [{"entity_id": 1, "probability": 0.5}] * 2,
+        [{"entity_id": [1], "round": 0, "probability": 0.5}],
+        [{"entity_id": 1, "round": "0", "probability": 0.5}],
+        [{"entity_id": 1, "round": 0}],
+        [{"entity_id": 1, "round": 0, "probability": "high"}],
+        [{"entity_id": 1, "round": 0, "probability": float("nan")}],
+        [{"entity_id": 1, "round": 0, "probability": 5}],
+        [{"entity_id": 1, "round": 0, "probability": 10 ** 400}],
+    ])
+    def test_a_damaged_row_neither_raises_nor_scores(self, forecasts):
+        """One such row must not stop every later discussion from starting."""
+        rows = [{"id": 1, "outcome": OUTCOME_YES,
+                 "method_state": json.dumps({"forecasts": forecasts})},
+                _resolved_row(OUTCOME_YES, (ANA, 0.75))]
+        record = build_track_record(rows, [ANA.id])
+        assert record["1"] == {"weight": pytest.approx(0.9375),
+                               "brier": pytest.approx(0.0625), "resolved": 1}
+
+    def test_the_final_forecast_is_the_one_scored(self):
+        """A revision replaces the forecast; a skipped update keeps it."""
+        state = json.loads(_resolved_row(
+            OUTCOME_YES, (ANA, 0.2), (BEN, 0.3))["method_state"])
+        record_forecast(state, ANA, 1, 0.9)
+        record = build_track_record(
+            [{"method_state": json.dumps(state), "outcome": OUTCOME_YES}],
+            [ANA.id, BEN.id])
+        assert record["1"]["brier"] == pytest.approx(0.01)
+        assert record["2"]["brier"] == pytest.approx(0.49)
+        assert record["1"]["resolved"] == record["2"]["resolved"] == 1
+
+    def test_someone_outside_the_opening_panel_is_scored_too(self):
+        """They may join later, and the lookup runs only once."""
+        rows = [_resolved_row(OUTCOME_YES, (BEN, 0.9))]
+        assert build_track_record(rows, [ANA.id])["2"]["resolved"] == 1
+
 
 # ---------------------------------------------------------------------------
 # Submissions
@@ -192,6 +219,28 @@ class TestSubmissions:
         ("Ben's 90% is too high; holding at 55%.", None),
         ("The probability was 0.2, my probability now is 0.65", None),
         ("I said 40% before and I still say 40%.", 0.4),
+        # A percentage is never read as a decimal: 1% is not certainty.
+        ("I put the probability at 1%.", 0.01),
+        ("Probability: 0.5%", 0.005),
+        ("My probability is 12.5 percent", 0.125),
+        ("My probability for a Phase 1 trial success is 35%", 0.35),
+        ("My forecast is 0.35", 0.35),
+        ("Will it open by 2030 — 35%", 0.35),
+        ("The probability is 0.65 (65%)", 0.65),
+        # Both notations count together, and a range names no one number.
+        ("The base-rate probability is 0.2. I put it at 65%.", None),
+        ("Probability between 0.2 and 0.4, leaning 0.35", None),
+        ("I'd say 60-70%", None),
+        ("Somewhere between 60 and 70%", None),
+        # Notations that are not understood record nothing, never 0 or 1.
+        ("The probability is 1 in 20", None),
+        ("The probability is about 1/3", None),
+        ("The probability is 0,35", None),
+        ("The probability is 0,35%", None),
+        # A JSON field decides alone, fenced or not, usable or not.
+        ('{"probability": 0.65, "reasoning": "The base rate is 20%."}', 0.65),
+        ('{"probability": 70, "reasoning": "The base rate is 20%."}', None),
+        ('```json\n{"probability": null}\n```\nBase rate 20%', None),
     ])
     def test_free_text_fallback(self, content, expected):
         assert extract_forecast(content).get("probability") == expected
@@ -268,6 +317,22 @@ class TestPhases:
         assert shown.display_content.startswith("Hard to say.")
         assert "No forecast recorded" in shown.display_content
 
+    @pytest.mark.parametrize("blank", ["", "  \n"])
+    def test_a_blank_turn_stays_blank(self, blank):
+        """The flow then says why there was no output (e.g. max_tokens)."""
+        disc = _discussion()
+        shown = self.method.process_response(blank, ANA, disc)
+        assert not shown.display_content.strip()
+        assert disc.method_state["forecasts"] == []
+
+    def test_the_first_round_prompts_name_no_number(self):
+        disc = _with_forecasts((ANA, 0.9), phase="forecast")
+        shown = (self.method.get_system_prompt(BEN, disc)
+                 + self.method.get_turn_prompt(BEN, disc))
+        assert "90%" not in shown and "Pooled" not in shown
+        assert "Do not comment on the number" in \
+            self.method.get_summary_prompt(disc, "Ana", "Ben")
+
     def test_the_first_round_is_blind(self):
         """A forecaster must not see the numbers already submitted."""
         disc = _discussion()
@@ -281,11 +346,16 @@ class TestPhases:
             "Ben", "My earlier note", "assistant", disc,
             current_entity_id=BEN.id)
         assert own == "My earlier note"
-        for speaker in ("Mod", "System"):
-            kept = self.method.filter_context_message(
-                speaker, f"[{speaker}]: Your turn, Ben", "user", disc,
-                current_entity_id=BEN.id)
-            assert kept, f"{speaker} messages carry the question and handoffs"
+        assert self.method.filter_context_message(
+            "Mod", "[Mod]: Your turn, Ben", "user", disc,
+            current_entity_id=BEN.id), "it carries the handoffs"
+        # A moderator who takes turns forecasts like anyone else.
+        for turn in ("I make it 30%", "Between 30% and 40%"):
+            shown = self.method.process_response(
+                turn, MOD, _discussion()).display_content
+            assert self.method.filter_context_message(
+                "Mod", f"[Mod]: {shown}", "user", disc,
+                current_entity_id=BEN.id) == ""
 
     def test_the_update_round_is_not_blind(self):
         disc = _with_forecasts((ANA, 0.9), phase="update")
@@ -307,205 +377,15 @@ class TestPhases:
         assert "**Pooled probability: 75%**" in prompt
         assert "computed" in prompt
 
+    def test_the_update_opens_with_the_pool(self):
+        disc = _with_forecasts((ANA, 0.9), (BEN, 0.5))
+        assert "**Pooled probability: 75%**" in \
+            self.method.get_phase_transition_message(
+                self.method.current_phase(disc), disc)
+
     def test_a_conclusion_without_forecasts_invents_nothing(self):
         prompt = self.method.get_conclusion_prompt(_discussion())
         assert "Do NOT invent" in prompt
 
     def test_the_panel_warning_applies(self):
         assert self.method.assumes_independent_panel is True
-
-
-# ---------------------------------------------------------------------------
-# Full run through the real pipeline
-# ---------------------------------------------------------------------------
-
-SCRIPT = {
-    "forecast": {"P1": "I make it 30% — the tunnelling is behind schedule.",
-                 "P2": "The probability is 0.6 on the funding being in place."},
-    "update": {"P1": "Moving up: the probability is 0.45.",
-               "P2": "Holding at 55%."},
-}
-
-
-def _content(disc: Discussion, speaker: Entity) -> str:
-    return SCRIPT[disc.method_state["current_phase"]][speaker.name]
-
-
-async def test_full_run_through_the_real_pipeline(tmp_db):
-    disc, moderator, pricing, _, _ = start_method_discussion(
-        tmp_db, "superforecasting", n_participants=2, topic=TOPIC)
-    trace, result = await run_method(
-        disc, moderator, tmp_db, pricing, _content)
-
-    assert result["method_complete"] is True
-    assert [phase for phase, _ in trace] == ["forecast"] * 2 + ["update"] * 2
-    saved = db_method_state(tmp_db, disc.id)
-    assert [f["probability"] for f in final_forecasts(saved)] == [0.45, 0.55]
-    assert "**Pooled probability: 50%**" in disc.messages[-1].content
-    assert set(saved["track_record"]) == {
-        str(e.id) for e in disc.entities if e.id != disc.moderator_id}
-
-
-# ---------------------------------------------------------------------------
-# Resolving a question, and the weights it produces next time
-# ---------------------------------------------------------------------------
-
-class TestResolution:
-    """``resolve_outcome`` and what a resolved question does to later panels."""
-
-    @staticmethod
-    def _concluded(app, method: str = "superforecasting") -> int:
-        """A concluded discussion of *method*, with one forecast each."""
-        discussion_id = app.db.create_discussion("Will it open?", 0)
-        state: dict = {}
-        record_forecast(state, ANA, 0, 0.8)
-        record_forecast(state, BEN, 0, 0.3)
-        app.db.update_discussion(
-            discussion_id, status="concluded", discussion_method=method,
-            method_state=json.dumps(state))
-        return discussion_id
-
-    def test_resolving_records_the_outcome(self, app):
-        discussion_id = self._concluded(app)
-        result = app.resolve_outcome(discussion_id, OUTCOME_YES)
-        assert result["resolved"] == OUTCOME_YES
-        assert app.db.get_discussion(discussion_id)["outcome"] == OUTCOME_YES
-        assert "state" in result, "the History tab re-renders from the state"
-
-    def test_a_mistake_can_be_corrected(self, app):
-        discussion_id = self._concluded(app)
-        app.resolve_outcome(discussion_id, OUTCOME_YES)
-        app.resolve_outcome(discussion_id, OUTCOME_NO)
-        assert app.db.get_discussion(discussion_id)["outcome"] == OUTCOME_NO
-
-    def test_an_unknown_outcome_is_refused(self, app):
-        discussion_id = self._concluded(app)
-        assert "error" in app.resolve_outcome(discussion_id, "maybe")
-        assert app.db.get_discussion(discussion_id)["outcome"] == "unresolved"
-
-    def test_another_method_records_no_outcome(self, app):
-        discussion_id = self._concluded(app, method="open_discussion")
-        assert "Superforecasting" in app.resolve_outcome(
-            discussion_id, OUTCOME_YES)["error"]
-
-    def test_a_live_discussion_is_refused(self, app):
-        discussion_id = self._concluded(app)
-        app.db.update_discussion(discussion_id, status="active")
-        assert "concluded" in app.resolve_outcome(
-            discussion_id, OUTCOME_YES)["error"]
-
-    def test_a_missing_discussion_is_refused(self, app):
-        assert "error" in app.resolve_outcome(999, OUTCOME_YES)
-
-    def test_only_resolved_rows_reach_the_scoring(self, app):
-        unresolved = self._concluded(app)
-        resolved = self._concluded(app)
-        app.resolve_outcome(resolved, OUTCOME_YES)
-        rows = app.db.get_resolved_forecast_rows("superforecasting")
-        assert len(rows) == 1 and rows[0]["outcome"] == OUTCOME_YES
-        assert app.db.get_discussion(unresolved)["outcome"] == "unresolved"
-
-
-async def test_a_resolved_question_weights_the_next_panel(tmp_db):
-    """start_discussion looks the track record up through ``init_db_state``."""
-    disc, _, _, mod, parts = start_method_discussion(
-        tmp_db, "superforecasting", n_participants=2, topic=TOPIC)
-    assert all(entry["weight"] == NEUTRAL_WEIGHT
-               for entry in disc.method_state["track_record"].values())
-
-    # P1 was right about the first question, P2 was wrong.
-    state: dict = {}
-    record_forecast(state, parts[0], 0, 0.9)
-    record_forecast(state, parts[1], 0, 0.1)
-    tmp_db.update_discussion(disc.id, status="concluded",
-                             method_state=json.dumps(state),
-                             outcome=OUTCOME_YES)
-
-    # The same people, a new question: a fresh roster would be unproven.
-    later = Discussion(topic="Will it snow?", entities=[mod, *parts],
-                       moderator_id=mod.id,
-                       discussion_method="superforecasting")
-    assert start_discussion(later, tmp_db, Moderator(later, tmp_db)).get(
-        "started") is True
-    record = later.method_state["track_record"]
-    assert record[str(parts[0].id)]["resolved"] == 1
-    assert record[str(parts[0].id)]["weight"] > NEUTRAL_WEIGHT
-    assert record[str(parts[1].id)]["weight"] < NEUTRAL_WEIGHT
-
-
-async def test_the_real_context_hides_the_first_forecast(tmp_db):
-    """End to end: the second forecaster's context carries no earlier number."""
-    disc, moderator, pricing, mod, parts = start_method_discussion(
-        tmp_db, "superforecasting", n_participants=2, topic=TOPIC)
-    submit_human_message(disc, tmp_db, parts[0].id,
-                         "I make it 30% — the tunnelling is behind schedule.")
-    await complete_turn(disc, moderator, tmp_db, pricing,
-                        get_state_fn=lambda: {},
-                        moderator_summary="Noted; next please.")
-
-    context = await moderator._build_context(
-        "sys", "task", current_entity_id=parts[1].id)
-    blob = " ".join(str(m["content"]) for m in context)
-    assert "30%" not in blob and "tunnelling" not in blob
-    assert TOPIC in blob, "the question itself must survive the filter"
-
-
-async def test_a_triage_handoff_also_looks_up_the_track_record(tmp_db):
-    """Switching into the method must not leave every weight at chance."""
-    disc, _, _, mod, parts = start_method_discussion(
-        tmp_db, "triage", n_participants=2, topic=TOPIC)
-    state: dict = {}
-    record_forecast(state, parts[0], 0, 0.9)
-    resolved = tmp_db.create_discussion("Did it open?", mod.id)
-    tmp_db.update_discussion(
-        resolved, status="concluded", discussion_method="superforecasting",
-        method_state=json.dumps(state), outcome=OUTCOME_YES)
-
-    result = switch_discussion_method(disc, tmp_db, "superforecasting")
-    assert "error" not in result
-    record = disc.method_state["track_record"]
-    assert record[str(parts[0].id)]["resolved"] == 1
-    assert record[str(parts[0].id)]["weight"] > NEUTRAL_WEIGHT
-
-
-class TestReopenedQuestions:
-    """A reopened question scores for nobody until it is resolved again."""
-
-    @staticmethod
-    def _resolved(app) -> int:
-        """A loaded, concluded, resolved question with one forecast."""
-        mod_id = app.db.add_entity("Mod", "human", "#123456")
-        part_id = app.db.add_entity("Ana", "human", "#123456")
-        discussion_id = app.db.create_discussion("Will it open?", mod_id)
-        app.db.add_discussion_member(discussion_id, mod_id, is_moderator=True)
-        app.db.add_discussion_member(discussion_id, part_id, turn_position=0)
-        state: dict = {}
-        record_forecast(state, Entity(id=part_id, name="Ana",
-                                      entity_type=EntityType.HUMAN), 0, 0.8)
-        app.db.update_discussion(
-            discussion_id, status="concluded",
-            discussion_method="superforecasting",
-            method_state=json.dumps(state))
-        assert app.resolve_outcome(discussion_id, OUTCOME_YES)["resolved"]
-        app.load_discussion(discussion_id)
-        return discussion_id
-
-    def test_reopening_retires_the_outcome(self, app):
-        discussion_id = self._resolved(app)
-        assert "error" not in app.reopen_discussion()
-        assert app.db.get_discussion(discussion_id)["outcome"] == "unresolved"
-        assert app.db.get_resolved_forecast_rows("superforecasting") == []
-
-    def test_continuing_retires_the_outcome(self, app):
-        discussion_id = self._resolved(app)
-        app.continue_discussion("One more thing happened.")
-        assert app.db.get_discussion(discussion_id)["outcome"] == "unresolved"
-
-
-async def test_human_form_turn(tmp_db):
-    disc, _, _, _, parts = start_method_discussion(
-        tmp_db, "superforecasting", n_participants=2, topic=TOPIC)
-    result = submit_human_structured_message(disc, tmp_db, parts[0].id, {
-        "probability": 0.25, "reasoning": "Two years of works remain"})
-    assert "error" not in result
-    assert final_forecasts(disc.method_state)[0]["probability"] == 0.25

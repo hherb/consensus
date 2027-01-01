@@ -28,7 +28,7 @@ You can also type a message in the chat area of a concluded discussion to contin
 
 A concluded **Superforecasting** discussion (see [Chapter 5](05_discussion_methods.md#superforecasting)) asks *Did it happen?* in its history row. Click **Yes** or **No** once reality has settled the question.
 
-The outcome is scored against every participant's final forecast, and that score weights their forecasts in later Superforecasting discussions: a participant who has been accurate counts for more in the pooled probability. Until you resolve a question it changes nobody's weight, and clicking the other value corrects a mistake. **Resuming a resolved question clears its outcome** — a forecast made once the answer is known would score perfectly — so resolve it again when it concludes. No other method records an outcome.
+The outcome is scored against every participant's final forecast, and that score weights their forecasts in later Superforecasting discussions: a participant who has been accurate counts for more in the pooled probability. Until you resolve a question it changes nobody's weight. The row then shows what you recorded; if you clicked the wrong one, **Change to yes** or **Change to no** corrects it. **Resuming a resolved question clears its outcome** — a forecast made once the answer is known would score perfectly — so resolve it again when it concludes. No other method records an outcome.
 
 ## Exporting Discussions
 

@@ -357,15 +357,15 @@ def reopen_discussion(discussion: Discussion, db: Database) -> dict:
 
     # Increase budgets so exhausted rounds/cost don't immediately re-trigger
     _increase_budgets(discussion, db)
-    # A forecast made once the answer is known would otherwise replace the
-    # one that was scored, and score perfectly: a reopened question counts
-    # for nobody's track record until it is resolved again (2027-01-01).
-    db.update_discussion(discussion.id, outcome=OUTCOME_UNRESOLVED)
 
     discussion.status = "paused"
     discussion.is_active = False
+    # A forecast made once the answer is known would otherwise replace the
+    # one that was scored, and score perfectly: a reopened question counts
+    # for nobody's track record until it is resolved again (2027-01-01).
     db.update_discussion(
         discussion.id, status="paused", ended_at=None,
+        outcome=OUTCOME_UNRESOLVED,
     )
 
     # Restore turn state so the discussion can continue
@@ -426,13 +426,13 @@ def continue_discussion(discussion: Discussion, db: Database, content: str) -> d
 
     # Increase round and cost budgets so the discussion can continue
     _increase_budgets(discussion, db)
-    # Reopening retires a recorded outcome; see reopen_discussion.
-    db.update_discussion(discussion.id, outcome=OUTCOME_UNRESOLVED)
 
     # Reopen: set active and restore turn state
     discussion.status = "active"
     discussion.is_active = True
-    db.update_discussion(discussion.id, status="active", ended_at=None)
+    # Reopening retires a recorded outcome; see reopen_discussion.
+    db.update_discussion(discussion.id, status="active", ended_at=None,
+                         outcome=OUTCOME_UNRESOLVED)
 
     # Restore turn state so the discussion can continue
     if discussion.turn_order:

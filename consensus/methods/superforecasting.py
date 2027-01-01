@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ..models import MessageRole
 from .base import DiscussionMethod
 from .phases._forecast_helpers import (
     FORECAST_METHOD,
@@ -73,8 +74,28 @@ class Superforecasting(DiscussionMethod):
                 "stop there.  Do NOT invent forecasts or a probability."
             )
         disclosure = self.panel_composition_disclosure(discussion)
+        if state.get("current_phase") == ForecastHandler.phase.name:
+            # Still the blind round: the moderator's own context hides these
+            # turns, and it would otherwise have to invent their reasoning.
+            turns = "\n\n".join(
+                f"[{m.entity_name}]: {m.content}" for m in discussion.messages
+                if m.role == MessageRole.PARTICIPANT)
+            opening = (
+                "The session was concluded before the update round: these "
+                "forecasts are independent, nobody has revised theirs, and "
+                "not everyone may have given one.\n\n"
+                f"What the participants wrote:\n\n{turns}")
+            reasoning = (
+                "3. **Reasoning behind the forecasts** — The arguments the "
+                "participants gave.  Nobody has answered them yet, so do NOT "
+                "describe anyone as persuaded\n")
+        else:
+            opening = "The forecasting rounds are complete."
+            reasoning = (
+                "3. **Reasoning that moved the panel** — Which arguments "
+                "changed forecasts in the update round, and which did not\n")
         body = (
-            "The forecasting rounds are complete.\n\n"
+            f"{opening}\n\n"
             f"{format_forecast_summary(state)}\n\n"
             "The pooled probability and the weights were computed by the "
             "platform — a weighted mean of the log-odds, with each weight "
@@ -86,8 +107,7 @@ class Superforecasting(DiscussionMethod):
             "with what it does and does not claim\n"
             "2. **Where the panel agrees and disagrees** — The spread of the "
             "final forecasts and what drives it\n"
-            "3. **Reasoning that moved the panel** — Which arguments changed "
-            "forecasts in the update round, and which did not\n"
+            f"{reasoning}"
             "4. **What would settle it** — The evidence that would move the "
             "probability most, and in which direction\n"
             "5. **Calibration note** — How much weight the reader should "
