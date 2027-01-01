@@ -47,7 +47,8 @@ BRIDGE_API = {
     "mediate", "open_evaluation", "pause_discussion", "reactivate_entity",
     "reassign_turn", "recommend_method", "remove_document",
     "remove_from_discussion", "remove_image", "remove_tool",
-    "reopen_discussion", "reset", "restore_discussion", "resume_discussion",
+    "reopen_discussion", "reset", "resolve_outcome", "restore_discussion",
+    "resume_discussion",
     "retry_method_switch", "save_entity", "save_expert_definition",
     "save_file", "save_memory_config", "save_prompt", "set_cost_limit",
     "set_default_context_strategy", "set_discussion_method",
@@ -227,6 +228,8 @@ FORWARDS = [
     ("delete_discussions", (["1", 2],), {}, "delete_discussions", ([1, 2],),
      {}, False),
     ("restore_discussion", ("3",), {}, "restore_discussion", (3,), {}, False),
+    ("resolve_outcome", ("3", "yes"), {}, "resolve_outcome", (3, "yes"), {},
+     False),
     ("reset", (), {}, "reset", (), {}, False),
 ]
 

@@ -82,7 +82,12 @@ discussions (
     method_state                TEXT DEFAULT '{}',  -- 006; JSON, see below
     cost_limit                  REAL NOT NULL DEFAULT 0.0,       -- 010; 0 = none
     default_context_strategy    TEXT NOT NULL DEFAULT 'sliding_window',  -- 011
-    default_context_window_size INTEGER NOT NULL DEFAULT 20      -- 011
+    default_context_window_size INTEGER NOT NULL DEFAULT 20,     -- 011
+    outcome                     TEXT NOT NULL DEFAULT 'unresolved'  -- 021;
+                                -- or 'yes'/'no': what happened to a
+                                -- Superforecasting question, once the user
+                                -- resolves it.  Values live in Python
+                                -- (methods/phases/_forecast_helpers.py)
 )
 
 -- Which entities take part in which discussion (rebuilt by 013)

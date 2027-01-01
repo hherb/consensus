@@ -132,6 +132,10 @@ class DiscussionBridgeMixin:
         """Soft-delete discussions by IDs."""
         return self._app.delete_discussions([int(i) for i in discussion_ids])
 
+    def resolve_outcome(self, discussion_id: int, outcome: str) -> dict:
+        """Record the outcome of a concluded forecasting question."""
+        return self._app.resolve_outcome(int(discussion_id), outcome)
+
     def restore_discussion(self, discussion_id: int) -> dict:
         """Restore a soft-deleted discussion."""
         return self._app.restore_discussion(int(discussion_id))

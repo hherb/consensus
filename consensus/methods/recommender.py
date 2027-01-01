@@ -90,6 +90,7 @@ class MethodRecommendation:
 _TAXONOMY = """\
 Problem-type taxonomy — method strengths:
 - Probabilistic / forecasting questions → Delphi Method, Belief State Diffusion
+- A yes/no question reality will settle, wanting a calibrated probability weighted by past accuracy → Superforecasting
 - Risk assessment / failure mode identification → Premortem Analysis
 - Hypothesis testing / intelligence analysis → Analysis of Competing Hypotheses (ACH)
 - Testing claim robustness / structural importance → Counterfactual Stress Testing

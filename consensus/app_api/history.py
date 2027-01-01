@@ -5,6 +5,10 @@ is ``ConsensusApp``, which owns all state.
 """
 
 from .. import app_discussion_flow, app_discussion_state
+from ..methods.phases._forecast_helpers import (
+    FORECAST_METHOD,
+    FORECAST_OUTCOMES,
+)
 
 
 class HistoryMixin:
@@ -47,6 +51,33 @@ class HistoryMixin:
         result = app_discussion_state.restore_discussion(self.db, discussion_id)
         result["state"] = self.get_state()
         return result
+
+    def resolve_outcome(self, discussion_id: int, outcome: str) -> dict:
+        """Record what actually happened for a concluded forecasting question.
+
+        The outcome feeds the track-record weights of later Superforecasting
+        discussions (see ``methods/phases/_forecast_helpers.py``).  Resolving
+        again with the other value corrects a mistake.
+
+        Args:
+            discussion_id: The concluded Superforecasting discussion.
+            outcome: ``"yes"`` or ``"no"``.
+
+        Returns:
+            ``{"resolved": outcome, "state": ...}``, or ``{"error": ...}``.
+        """
+        if outcome not in FORECAST_OUTCOMES:
+            return {"error": "An outcome must be 'yes' or 'no'"}
+        row = self.db.get_discussion(discussion_id)
+        if not row:
+            return {"error": "Discussion not found"}
+        if row.get("discussion_method") != FORECAST_METHOD:
+            return {"error": "Only a Superforecasting discussion records "
+                             "an outcome"}
+        if row.get("status") != "concluded":
+            return {"error": "Resolve a discussion once it has concluded"}
+        self.db.update_discussion(discussion_id, outcome=outcome)
+        return {"resolved": outcome, "state": self.get_state()}
 
     def pause_discussion(self) -> dict:
         """Pause the current active discussion."""

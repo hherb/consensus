@@ -4,6 +4,7 @@ import json
 from typing import Callable, Optional
 
 from .database import Database
+from .methods.phases._forecast_helpers import OUTCOME_UNRESOLVED
 from .models import Discussion, Entity, Message, MessageRole, StoryboardEntry
 from .moderator import Moderator
 
@@ -356,6 +357,10 @@ def reopen_discussion(discussion: Discussion, db: Database) -> dict:
 
     # Increase budgets so exhausted rounds/cost don't immediately re-trigger
     _increase_budgets(discussion, db)
+    # A forecast made once the answer is known would otherwise replace the
+    # one that was scored, and score perfectly: a reopened question counts
+    # for nobody's track record until it is resolved again (2027-01-01).
+    db.update_discussion(discussion.id, outcome=OUTCOME_UNRESOLVED)
 
     discussion.status = "paused"
     discussion.is_active = False
@@ -421,6 +426,8 @@ def continue_discussion(discussion: Discussion, db: Database, content: str) -> d
 
     # Increase round and cost budgets so the discussion can continue
     _increase_budgets(discussion, db)
+    # Reopening retires a recorded outcome; see reopen_discussion.
+    db.update_discussion(discussion.id, outcome=OUTCOME_UNRESOLVED)
 
     # Reopen: set active and restore turn state
     discussion.status = "active"

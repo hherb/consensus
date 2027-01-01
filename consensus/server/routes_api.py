@@ -133,6 +133,8 @@ async def handle_api(request: web.Request) -> web.StreamResponse:
             data["discussion_ids"]),
         "restore_discussion": lambda: partial(app.restore_discussion,
             data["discussion_id"]),
+        "resolve_outcome": lambda: partial(app.resolve_outcome,
+            data["discussion_id"], data.get("outcome", "")),
         "reset": lambda: partial(app.reset),
         # Tools
         "list_tools": lambda: partial(app.list_available_tools),

@@ -148,10 +148,11 @@ The default is **Open Discussion** (freeform turn-taking). Eighteen structured m
 | **Weighted Decision Matrix** | Score options against weighted criteria to reach a decision |
 | **Tree of Thoughts** | Propose, score, and prune solution approaches iteratively |
 | **Argument Mapping** | Map claims, reasons, and objections, and see what went unanswered |
+| **Superforecasting** | A calibrated probability for a yes/no question, weighted by past accuracy |
 | **Voting** | Formal vote to reach a decision |
 | **Guided Triage** | Not sure which to use? This interviews you and picks one |
 
-See [Chapter 5 of the user manual](docs/user_manual/05_discussion_methods.md) for all 18 in detail.
+See [Chapter 5 of the user manual](docs/user_manual/05_discussion_methods.md) for all 20 in detail.
 
 ### 3c. Attach images or documents (optional)
 

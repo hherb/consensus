@@ -1,4 +1,4 @@
-# Contracts to keep: authentication, web server, visitor URLs, model list, URL fetches, tool loading, pricing, rotation
+# Contracts to keep: authentication, web server, visitor URLs, model list, URL fetches, tool loading, pricing, rotation, the sandbox worker
 
 Moved verbatim from `HANDOVER.md` (2026-11-25; tool loading and pricing on
 2026-12-25; the speaking rotation on 2026-12-27; the model list on 2026-12-28;
@@ -486,3 +486,109 @@ Tests: `tests/test_http_fetch.py`, `_pinning.py`, `_guard.py`,
 once stored, a document is not cancelled, #162),
 `tests/test_app_characterization.py` (`failed_provider_record`); each new
 branch was mutation-checked.
+
+## Sandbox worker (#97, #163, #166, #169, #179, #189, #191, #196 — keep this contract)
+
+**On Linux the worker runs under bubblewrap when that works** (#191, repo
+owner's call): `tools_python/bubblewrap.py` shows it only `BWRAP_SYSTEM_PATHS`,
+the interpreter's directories (`read_paths.readable_paths()`, shared with
+Seatbelt) and the run dir, the last two under resolved paths. The symlinks
+leading there are made again (`links_to()`): uv's venv `python` names its base
+through a link that no `sys` path mentions, and **mounting a link's parent
+would show user data** (`~/.local`). An empty run of the same command must
+succeed first, as `bwrap` is often installed where user namespaces are
+forbidden; only a success is remembered, until a real run ends in bwrap's own
+error (`forget_trial()`), and then the next run tries again. **Never let the
+failure of a real run** start the code again without the sandbox: that code
+could write bwrap's error text itself. Without bwrap, and on Windows, the code
+runs as before and every result ends with `NO_BWRAP_NOTE` /
+`NO_OS_SANDBOX_NOTE`. The directories in `LD_LIBRARY_PATH` are shown too, as
+the worker inherits it (never `$HOME` or a private root). A venv whose files
+link into uv's cache (`UV_LINK_MODE=symlink`) does not work under it: the cache
+is not shown. GPU devices are not bound, so CUDA is unavailable under it.
+Checked in a Debian 13 arm64 VM (bwrap 0.12, uv, system and `~/.local/bin`
+interpreters, numpy, namespaces forbidden); not with torch or a GPU, nor on
+x86-64, NixOS or Windows. Tests: `tests/test_tools_python_bubblewrap.py`;
+`conftest.no_bubblewrap` hides `bwrap` from every other test, as the trial
+would take a fake worker's turn.
+
+**The worker's environment is an allow-list** (#189):
+`tools_python/environment.worker_environment()` passes on only
+`WORKER_ENV_NAMES` and `WORKER_ENV_PREFIXES` (`constants.py`; compared
+upper-cased), so the API keys from `.env` do not reach the code. A provider's
+key variable is free text, so a name under a prefix is still dropped when it
+holds a word in `WORKER_ENV_SECRET_WORDS` (`PYTHON_GATEWAY_API_KEY`); a key
+stored under a prefix name with none of those words would pass. The names left
+out are logged at debug level. A library that needs another variable gets it
+added there; never add a prefix that could cover a credential (`HF_` has
+`HF_TOKEN`). Checked with numpy, matplotlib and torch on macOS, unfrozen,
+and with numpy on Linux; not in a frozen build, nor on Windows.
+
+**`uv pip install` gets an allow-list too** (#196), since an sdist build runs
+the package's code: `install_environment()` passes the worker's list plus
+`INSTALL_ENV_NAMES` (temp dirs, proxy, certificates, `NETRC`, compiler
+settings, the `ProgramFiles` variables setuptools finds Visual C++ by) and the
+`UV_` prefix, under the same secret-word rule. Not `PIP_`: uv does not read
+pip's variables, so `PIP_INDEX_URL` would only show its credential to the
+build code. A uv setting whose name holds a secret word is listed by name
+(`UV_KEYRING_PROVIDER`, `UV_CREDENTIALS_DIR`); the one pattern is
+`INSTALL_INDEX_CREDENTIAL_RE`, uv's own `UV_INDEX_<NAME>_USERNAME` /
+`_PASSWORD`. A proxy or index URL may hold a credential; uv needs it. A `UV_`
+name that is held back is logged at info level, the rest at debug level. An
+install that misses a variable (`JAVA_HOME`, `SSH_AUTH_SOCK` are not passed)
+gets it added there. Checked with a real `uv pip install --dry-run` on macOS;
+not with a private index, a keyring, a proxy, an sdist that compiles, or on
+Windows.
+
+The handler's per-run dir is the worker's `TMPDIR`, `MPLCONFIGDIR` and `cwd`
+(its `os.getcwd()` fails in an unreadable dir). The Seatbelt profile names
+paths by `realpath` (it matches `/private/var/...`, never `/var/...`):
+writes only to the run dir; `(deny file-read-data …)` over
+`SEATBELT_PRIVATE_ROOTS`, then `(allow file-read-data …)` for
+`worker_read_paths()` (prefixes, `sys.path[1:]`, editable `MAPPING`s and
+`NAMESPACES`, the path lines of every `.pth` in `site.getsitepackages()`,
+parsed as `site` does (dot-named and `UF_HIDDEN` files skipped, `utf-8-sig`)
+— so a package `install_python_package` added since startup imports —, a
+frozen bundle's `Contents`, else the worker script's own dir) and the run dir.
+`SEATBELT_PRIVATE_ROOTS` includes Homebrew's `/opt/homebrew/var` and
+`/usr/local/var` (repo owner's call, #166); `/Library` and `/Applications`
+stay readable. The unfrozen worker runs as `python -P <path>/sandbox_worker.py`
+(`frozen.worker_command`): it imports nothing from `consensus`, so it starts
+from an uninstalled checkout too, and `-P` keeps the package dir off its
+`sys.path`. Keep the worker stdlib-only. The re-allow **must name
+`file-read-data`**; a later `file-read*` does not override it. The parent's
+`sys.path[0]` and cwd stay out (either may be `$HOME` or the repo with its
+`.env`), and so does any entry that is or contains `$HOME` or a root (logged).
+A run dir the profile cannot quote refuses the run; a worker the profile
+blocks returns a worded error and logs the traceback (it holds host paths).
+A blocked import inside user code ends in `ModuleNotFoundError` (the import
+system reads an unlistable directory as empty), so under the profile
+`result.blocked_import` looks, from the host, for the top-level module in
+`hidden_path_entries()`: the `sys.path[1:]` entries under a root that
+nothing re-allows (the cwd on `PYTHONPATH`, an entry that covers `$HOME`);
+under bubblewrap in `bubblewrap.hidden_entries()`, those that are not mounted.
+A hit adds a "not a missing package" note to the result and an ERROR with
+the module's location to the log (a host path, so log only, #169). **Search
+only those entries**: "the host finds it" alone also fires for a module on
+the host's `sys.path[0]`, one a frozen worker's bundle lacks, and a
+hand-raised error. A dotted name is not checked. Not covered: an editable
+install made by hand while the app runs — its finder is in neither the
+profile nor the host until a restart.
+**No host path reaches the model by our doing** (#179): `_format_error` drops
+the worker's own frames from the whole exception chain, and
+`sandbox_worker.shorten_paths` cuts every `sys.path` entry and interpreter
+prefix from tracebacks, captured stderr and a crashed worker's output (repo
+owner's call: library frames stay, shortened). New worker text for the model
+goes through it; only a crashed worker's output is logged, with full paths.
+It is hygiene, not a barrier: user code can still print `numpy.__file__`.
+Not checked in a frozen build. Tests: `tests/test_tools_python_host_paths.py`.
+The rest was checked on macOS 27 with the scientific stack, torch and a
+locally built frozen worker; `site.getsitepackages()` exists in a PyInstaller
+6.22 frozen app (probe build); joblib still runs serially (no POSIX
+semaphores). The frozen worker has its own archive: `consensus.spec` names
+every whitelisted stdlib module for it (v2.0.0 shipped without `uuid`; fixed
+from the next DMG, checked with a worker-only probe build). Tests:
+`tests/test_tools_python_seatbelt.py` (real `sandbox-exec`, skipped off
+macOS), `tests/test_tools_python_blocked_import.py` (fake worker, plus one
+real-Seatbelt run) and `tests/test_tools_python_environment.py`; each wiring
+mutation-checked, #166 and #169 too.

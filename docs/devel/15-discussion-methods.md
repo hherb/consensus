@@ -48,8 +48,9 @@ consensus/methods/
     double_crux.py       — DoubleCrux (disagreement resolution by crux-finding)
     tree_of_thoughts.py  — TreeOfThoughts (iterative parallel exploration)
     argument_mapping.py  — ArgumentMapping (tree of claims, reasons, objections)
+    superforecasting.py  — Superforecasting (probabilities pooled by track record)
     recommender.py       — MethodRecommender (LLM-based method classification)
-    phases/              — 71 PhaseHandler implementations + 17 helper modules
+    phases/              — 73 PhaseHandler implementations + 18 helper modules
         __init__.py
         _belief_helpers.py
         _delphi_helpers.py
@@ -363,6 +364,7 @@ phase in a custom analytical method.
 | Double Crux | 6 | Positions → Hunt Cruxes → Identify Crux → Belief Poll → Test Crux → Resolve (identify loops back to hunting when no shared crux is found yet; on the factual path every party's pre-test belief is polled; a values verdict skips polling and testing) |
 | Tree of Thoughts | 5 | Propose → Score → Prune → Expand → Synthesise (prune loops the score→prune→expand cycle until the ordered beam stabilises, the depth budget is spent, or the tree is degenerate) |
 | Argument Mapping | 3 | Claims → Argue → Rate (arguing ends after a round that adds nothing, or after `MAX_ARGUE_ROUNDS`) |
+| Superforecasting | 2 | Forecast → Update (one independent probability each, then one revision with the pooled number in view; pooling and the track-record weights are computed in code) |
 
 ---
 

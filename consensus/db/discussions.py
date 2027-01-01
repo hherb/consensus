@@ -53,9 +53,28 @@ class DiscussionsMixin:
             allowed={"topic", "moderator_id", "status", "ended_at", "started_at",
                      "max_rounds", "discussion_method", "method_state",
                      "cost_limit", "default_context_strategy",
-                     "default_context_window_size"},
+                     "default_context_window_size", "outcome"},
             **kwargs,
         )
+
+    def get_resolved_forecast_rows(self, method_name: str) -> list[dict]:
+        """Return resolved discussions of one method, for track-record scoring.
+
+        Only the two columns the scoring reads (``method_state`` and
+        ``outcome``), and only rows the user has resolved, so a panel's
+        weights cannot be swayed by a question nobody settled.
+        """
+        # Imported here, not at module scope: the scoring owns the allowed
+        # outcomes, and the database layer must not import the method
+        # registry while that registry is still being built.
+        from ..methods.phases._forecast_helpers import FORECAST_OUTCOMES
+        placeholders = ",".join("?" * len(FORECAST_OUTCOMES))
+        return [dict(r) for r in self.conn.execute(
+            "SELECT method_state, outcome FROM discussions "
+            f"WHERE discussion_method=? AND outcome IN ({placeholders}) "
+            "AND deleted_at IS NULL",
+            (method_name, *FORECAST_OUTCOMES),
+        ).fetchall()]
 
     def soft_delete_discussions(self, discussion_ids: list[int]) -> int:
         """Soft-delete discussions by setting deleted_at. Returns count deleted."""

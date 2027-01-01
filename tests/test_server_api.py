@@ -107,6 +107,8 @@ DISPATCH = [
     ("load_discussion", {"discussion_id": 8}, "load_discussion", (8,), {}),
     ("delete_discussions", {"discussion_ids": [8, 9]},
      "delete_discussions", ([8, 9],), {}),
+    ("resolve_outcome", {"discussion_id": 8, "outcome": "yes"},
+     "resolve_outcome", (8, "yes"), {}),
     ("restore_discussion", {"discussion_id": 8},
      "restore_discussion", (8,), {}),
     ("reset", {}, "reset", (), {}),

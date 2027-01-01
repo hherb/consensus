@@ -196,6 +196,10 @@ def switch_discussion_method(
     }
     discussion.discussion_method = method_name
     discussion.method_state = method.init_state(discussion)
+    # Same two steps as start_discussion: state the method can only build
+    # from stored rows (e.g. forecasting track records) would otherwise be
+    # missing from every method Triage hands over to.
+    discussion.method_state.update(method.init_db_state(db, discussion))
     discussion.method_state.update(preserved)
 
     if discussion.id:

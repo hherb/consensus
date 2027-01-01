@@ -119,6 +119,7 @@ and leaves the discussion as it was.
 | `load_discussion` | `discussion_id` | Full state |
 | `delete_discussions` | `discussion_ids` | `{"deleted": N, "state": ...}` (soft delete) |
 | `restore_discussion` | `discussion_id` | `{"restored": bool, "state": ...}` |
+| `resolve_outcome` | `discussion_id`, `outcome` (`"yes"`/`"no"`) | `{"resolved": outcome, "state": ...}`; errors on any other value, a discussion that has not concluded, and any method but Superforecasting |
 | `reset` | *(none)* | `true` |
 
 ### Memory Configuration

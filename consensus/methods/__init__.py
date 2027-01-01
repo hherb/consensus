@@ -29,6 +29,7 @@ from .decision_matrix import WeightedDecisionMatrix
 from .double_crux import DoubleCrux
 from .tree_of_thoughts import TreeOfThoughts
 from .argument_mapping import ArgumentMapping
+from .superforecasting import Superforecasting
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,7 @@ _METHODS: dict[str, type[DiscussionMethod]] = {
     "double_crux": DoubleCrux,
     "tree_of_thoughts": TreeOfThoughts,
     "argument_mapping": ArgumentMapping,
+    "superforecasting": Superforecasting,
 }
 _INSTANCES: dict[str, DiscussionMethod] = {}
 _METHODS_METADATA: list[dict] | None = None

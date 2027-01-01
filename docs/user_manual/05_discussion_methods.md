@@ -14,6 +14,7 @@ Consider what you want from the discussion:
 | Make a decision between options | Weighted Decision Matrix (MCDA), Adversarial Collaboration, Voting |
 | Resolve a genuine disagreement | Double Crux, Adversarial Collaboration |
 | Forecast or estimate | Delphi Method, Belief State Diffusion |
+| Answer a yes/no question reality will settle | Superforecasting |
 | Identify risks and blind spots | Premortem Analysis, Red Team / Blue Team |
 | Argue a specific charge or claim adversarially | Court of Law |
 | Test whether reasoning is sound | Counterfactual Stress Testing, Recursive Self-Distillation |
@@ -27,7 +28,7 @@ You can also use the **Suggest Method** button in the setup interface for LLM-po
 
 ### Structured Phases and Tool-Capable Models
 
-Fourteen of the methods have **structured phases** — phases whose answers must be machine-readable (probabilities, scores, votes, ratings). In those phases an AI participant answers by calling a fixed output tool through its model's native tool calling, and Consensus validates the answer (asking again, up to 3 attempts, when it is malformed). If the last attempt fails too, the turn says why; where the entries stand alone (claims, votes, scores), the valid ones are kept and a note such as *Not recorded: 1 invalid item(s)* or *Incomplete* says what is missing. A human speaking in such a phase gets a form instead of a text box — see [Chapter 7](07_human_participation.md#speaking-in-a-structured-phase).
+Fifteen of the methods have **structured phases** — phases whose answers must be machine-readable (probabilities, scores, votes, ratings). In those phases an AI participant answers by calling a fixed output tool through its model's native tool calling, and Consensus validates the answer (asking again, up to 3 attempts, when it is malformed). If the last attempt fails too, the turn says why; where the entries stand alone (claims, votes, scores), the valid ones are kept and a note such as *Not recorded: 1 invalid item(s)* or *Incomplete* says what is missing. A human speaking in such a phase gets a form instead of a text box — see [Chapter 7](07_human_participation.md#speaking-in-a-structured-phase).
 
 The five methods without structured phases are **Open Discussion**, **Premortem Analysis**, **Red Team / Blue Team**, **Court of Law** and **Guided Triage**. All others require tool-capable models: a discussion using one of them will not start if any AI member's model is known to lack tool support (see [Chapter 4](04_setting_up_a_discussion.md#discussion-method)).
 
@@ -321,6 +322,25 @@ The platform draws the map as an outline when arguing starts, when rating starts
 3. **Rating** — Every participant rates every claim
 
 **Best for:** Contested questions with many arguments, where you want to see how the case hangs together and what is still open, more than a quick verdict.
+
+---
+
+### Superforecasting
+
+Answers an empirical yes/no question with a calibrated probability instead of an agreed narrative, in the style of Tetlock's forecasting tournaments. Each participant gives their own probability that the answer is yes, reasoning from a base rate rather than a first impression. Consensus then **pools** the probabilities and shows the panel what it thinks:
+
+**Pooled probability: 77%** (weighted by track record)
+
+- **Ana**: 90% — weight 0.90 (Brier 0.10 over 3 resolved)
+- **Ben**: 50% — weight 0.75 (no resolved questions yet)
+
+The pool is a weighted average of the *log-odds*, not of the probabilities: a participant who is confident for a good reason stays visible instead of being averaged away. Each weight comes from that participant's accuracy (their Brier score) on Superforecasting questions you have resolved in the [History tab](13_history_and_export.md#recording-what-actually-happened). Someone with no resolved question yet is weighted as a chance-level forecaster, so an unproven participant is neither favoured nor silenced; before you resolve anything, everyone weighs the same. Both numbers are computed by Consensus, never by a model.
+
+**Phases:**
+1. **Independent Forecasts** — Each participant gives a probability and its reasoning. The round is blind: Consensus keeps the other participants' turns out of each forecaster's context, so nobody anchors on a number already given
+2. **Update Round** — With the pooled probability and everyone's reasoning in view, each participant revises once. Moving toward the pool is not the goal; accuracy is
+
+**Best for:** Questions that reality will settle — will this ship by June, will the trial succeed, will the rate rise. Not for questions of value or preference, which no outcome can score.
 
 ---
 
