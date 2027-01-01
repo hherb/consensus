@@ -334,6 +334,10 @@ def start_discussion(
     try:
         if method is not None:
             discussion.method_state = method.init_state(discussion)
+            # State the method can only build from stored rows (e.g. each
+            # participant's forecasting track record).
+            discussion.method_state.update(
+                method.init_db_state(db, discussion))
             # Apply the first phase's turn order so phase-1 ordering (e.g.
             # red team exclusion, humans-only intake) takes effect from
             # turn 1 rather than only after the first round completes

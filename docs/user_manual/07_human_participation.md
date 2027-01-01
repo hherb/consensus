@@ -23,7 +23,7 @@ Your message appears in the chat thread with your avatar and name. The discussio
 
 ## Speaking in a Structured Phase
 
-Fourteen of the 19 methods (see [Chapter 5](05_discussion_methods.md#structured-phases-and-tool-capable-models)) have phases whose result must be machine-readable — a probability distribution, a set of scores, a vote, a hypothesis-versus-evidence rating. In those phases AI participants are required to answer through a fixed schema rather than prose, and so are you.
+Fifteen of the 20 methods (see [Chapter 5](05_discussion_methods.md#structured-phases-and-tool-capable-models)) have phases whose result must be machine-readable — a probability distribution, a set of scores, a vote, a hypothesis-versus-evidence rating. In those phases AI participants are required to answer through a fixed schema rather than prose, and so are you.
 
 When your turn falls in such a phase, the free-text box is replaced by a **form generated from that phase's schema**. You get one labelled widget per field — number inputs for probabilities and scores, checkboxes for booleans, text fields for claims, and repeatable groups for lists — with required fields enforced before you can submit. You never have to hand-write JSON. Click **Submit** to record your answer, or **Skip turn** to pass.
 

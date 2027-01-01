@@ -194,9 +194,14 @@ def switch_discussion_method(
                     "_original_cost_limit")
         if key in discussion.method_state
     }
+    # Same two steps as start_discussion: state the method can only build
+    # from stored rows (e.g. forecasting track records) would otherwise be
+    # missing from every method Triage hands over to.  Built before anything
+    # is assigned: a failed read must leave Triage in place, to be retried.
+    new_state = {**method.init_state(discussion),
+                 **method.init_db_state(db, discussion), **preserved}
     discussion.discussion_method = method_name
-    discussion.method_state = method.init_state(discussion)
-    discussion.method_state.update(preserved)
+    discussion.method_state = new_state
 
     if discussion.id:
         save_method_state(

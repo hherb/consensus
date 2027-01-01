@@ -9,6 +9,9 @@ import { api } from './api.js';
 import { renderDiscussion } from './discussion.js';
 import { processCurrentTurn } from './discussion-actions.js';
 
+/** Registered name of the method whose questions have an outcome. */
+const FORECAST_METHOD = 'superforecasting';
+
 const UNDO_TOAST_DURATION_MS = 6000;
 const TOAST_FADE_DELAY_MS = 300;
 
@@ -40,6 +43,7 @@ export function renderHistory() {
                 <div class="history-meta">${d.started_at ? formatDate(d.started_at) : 'Not started'}</div>
             </div>
             <span class="history-status ${d.status}">${d.status}</span>
+            ${outcomeHtml(d)}
             <button class="${btnClass}" data-action="load-discussion" data-id="${d.id}">${btnLabel}</button>
             ${showReopen ? `<button class="btn btn-primary btn-sm" data-action="reopen-discussion" data-id="${d.id}">Resume</button>` : ''}
             <div class="export-dropdown">
@@ -64,6 +68,43 @@ export function renderHistory() {
     list.addEventListener('change', (e) => {
         if (e.target.classList.contains('history-checkbox')) updateDeleteSelectedBtn();
     });
+}
+
+/**
+ * Render the outcome control of a concluded forecasting discussion.
+ *
+ * Offers Yes/No until the question is resolved, then shows what was
+ * recorded and offers the other value, to correct a mistake. The outcome
+ * weights the participants' later forecasts.
+ * @param {object} d - A discussion row from state.discussions_history
+ * @returns {string} HTML, empty for any other discussion
+ */
+function outcomeHtml(d) {
+    if (d.discussion_method !== FORECAST_METHOD || d.status !== 'concluded') return '';
+    const outcome = d.outcome || 'unresolved';
+    if (outcome !== 'unresolved') {
+        const other = outcome === 'yes' ? 'no' : 'yes';
+        return `<span class="history-meta">outcome: ${escHtml(outcome)}
+        <button class="btn btn-outline btn-sm" data-action="resolve-${other}" data-id="${d.id}"
+            title="Correct the recorded outcome to ${other}">Change to ${other}</button></span>`;
+    }
+    return `<span class="history-meta">Did it happen?
+        <button class="btn btn-outline btn-sm" data-action="resolve-yes" data-id="${d.id}"
+            title="Record that the answer turned out to be yes">Yes</button>
+        <button class="btn btn-outline btn-sm" data-action="resolve-no" data-id="${d.id}"
+            title="Record that the answer turned out to be no">No</button></span>`;
+}
+
+/**
+ * Record the outcome of a forecasting question and re-render the list.
+ * @param {number} id - Discussion ID
+ * @param {string} outcome - 'yes' or 'no'
+ */
+export async function resolveOutcome(id, outcome) {
+    const result = await api.resolveOutcome(id, outcome);
+    if (result?.error) return showToast(result.error);
+    if (result?.state) onStateUpdate(result.state);
+    renderHistory();
 }
 
 /**

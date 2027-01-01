@@ -47,7 +47,7 @@ ConsensusApp (app.py + app_api/ mixins + app_*.py domain modules)
     |
     +-- DiscussionMethod (methods/)
     |     Pluggable analytical frameworks via composable PhaseHandler instances
-    |     19 methods assembled from 71 reusable handlers in methods/phases/
+    |     20 methods assembled from 73 reusable handlers in methods/phases/
     |     Structured phases use forced tool calls (structured_output.py)
     |
     +-- ContextStrategies (context_strategies.py)

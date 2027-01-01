@@ -42,11 +42,12 @@ Different problems demand different reasoning structures. Consensus provides a `
 - **Double Crux** — rather than sharpening opposing positions, this searches for the underlying factual belief that actually drives a disagreement, then focuses evidence on that alone. Belief shift on the crux is the success metric; where no factual crux exists, a clean map ("this is a values difference") is itself the successful outcome. Phases: Positions → Hunt → Identify → Test → Resolve
 - **Tree of Thoughts** — LLM-native iterative parallel exploration. Participants independently propose distinct approaches (anonymised to avoid anchoring), everyone scores them on feasibility/impact/risk, and a deterministic beam prune keeps the strongest few. Survivors get a deep-dive round and are re-scored; the loop repeats until the ranking stabilises or a depth budget is spent. Phases: Propose → Score → Prune → Expand → Synthesise
 - **Argument Mapping** — makes the structure of a contested question explicit (Kialo / Argdown style). Participants state claims with reasons, attach reasons, objections, and rebuttals to labelled items on a shared map, then rate how well each claim holds up. The outline, the unanswered objections, and the mean ratings are computed in code. Phases: Claims → Argue → Rate
+- **Superforecasting** — independent probabilistic forecasting for an empirical yes/no question (Tetlock's tournaments). Each participant gives their own probability, then revises once after seeing the pooled forecast and everyone's reasoning. The platform pools the probabilities as a weighted mean of their log-odds and weights each participant by their Brier score on questions the user has since resolved in the History tab, so the answer is a calibrated probability rather than an agreed narrative. Phases: Forecast → Update
 - **Guided Triage** — a meta-method for collaborative method selection. The moderator interviews human participants about the problem type, decision context, and uncertainty structure, then an LLM-based recommender suggests the most appropriate method. The group confirms or adjusts before the discussion switches to the chosen method automatically. Phases: Intake → Recommend → Confirm
 
 Methods are selected per-discussion at setup time, or recommended by the built-in **Method Recommender** — an LLM-based classifier that suggests the best method given a topic and answer type. The architecture is extensible — new methods implement the `DiscussionMethod` ABC and register in the method registry.
 
-**Panel-independence warning:** Delphi and Belief State Diffusion assume *independent* estimators. When a single model covers more than half the AI estimator panel, Consensus shows a non-blocking warning at setup and discloses the panel's model composition in the conclusion prompt, so convergence claims can be caveated rather than silently overstated.
+**Panel-independence warning:** Delphi, Belief State Diffusion and Superforecasting assume *independent* estimators. When a single model covers more than half the AI estimator panel, Consensus shows a non-blocking warning at setup and discloses the panel's model composition in the conclusion prompt, so convergence claims can be caveated rather than silently overstated.
 
 #### Composable Phase Library
 
@@ -61,7 +62,7 @@ class KeyAssumptionsCheck(DiscussionMethod):
     )
 ```
 
-This design means phases can be reused across methods (e.g. Double Crux reuses Adversarial Collaboration's `StatePositionsHandler` as its opening phase), and new methods can be created by composing existing handlers without writing boilerplate. The library includes 71 handlers and 17 shared helper modules in `consensus/methods/phases/`.
+This design means phases can be reused across methods (e.g. Double Crux reuses Adversarial Collaboration's `StatePositionsHandler` as its opening phase), and new methods can be created by composing existing handlers without writing boilerplate. The library includes 73 handlers and 18 shared helper modules in `consensus/methods/phases/`.
 
 #### Structured Phase Outputs
 
@@ -369,7 +370,7 @@ ConsensusApp — orchestrator, state management, event emitter
     ├── Moderator — turn flow, AI generation, summaries
     ├── DiscussionMethod (methods/) — pluggable analytical frameworks
     │     ├── PhaseHandler (methods/phase_handler.py) — composable phase ABC
-    │     ├── 19 method classes assembled from 71 phase handlers
+    │     ├── 20 method classes assembled from 73 phase handlers
     │     ├── MethodRecommender (methods/recommender.py) — LLM-based method classification
     │     ├── panel_diversity.py — same-model estimator-panel warning
     │     └── methods/phases/ — reusable handler implementations + helpers

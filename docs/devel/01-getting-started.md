@@ -175,8 +175,8 @@ consensus/
   mcp_server/              consensus-mcp: Consensus as an MCP server for external agents
   pricing.py               PricingCache — model cost/capability lookup via OpenRouter
   methods/                 Discussion methods: base.py, phase_types.py,
-                           phase_handler.py, recommender.py, 19 method modules,
-                           phases/ (71 composable handlers + helper modules)
+                           phase_handler.py, recommender.py, 20 method modules,
+                           phases/ (73 composable handlers + helper modules)
   evaluation/              Evaluation framework and /eval/ UI (single-user only)
   migrator.py              Auto-discovers and applies numbered SQL migrations
   database.py              Backwards-compatible import of db.Database
@@ -192,7 +192,7 @@ consensus/
     memory.py                 Memory config, memories, message embeddings, KG
     documents.py              Document/chunk CRUD
     images.py                 Image storage/association CRUD
-  migrations/              Numbered SQL migrations 001-020 (auto-discovered)
+  migrations/              Numbered SQL migrations 001-021 (auto-discovered)
   static/                  Frontend — vanilla JS ES modules (see Frontend)
     index.html               Single-page HTML (auth, setup and discussion views)
     style.css                All styling (dark/light themes via CSS custom properties)

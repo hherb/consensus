@@ -14,6 +14,7 @@ from consensus.methods.panel_diversity import (
     format_conclusion_disclosure,
     format_setup_warning,
 )
+from consensus.methods.superforecasting import Superforecasting
 from consensus.models import (
     AIConfig, Discussion, Entity, EntityType,
 )
@@ -303,6 +304,15 @@ class TestMethodOptIn:
         assert "Panel composition" in prompt
         assert "caveat" in prompt.lower()
         assert "Belief State Diffusion process is complete" in prompt
+
+    def test_superforecasting_conclusion_discloses_same_model(self):
+        disc = _delphi_disc(["claude", "claude"])
+        disc.method_state = {"current_phase": "update", "forecasts": [
+            {"round": 0, "entity_id": 1, "entity_name": "A",
+             "probability": 0.5}]}
+        prompt = Superforecasting().get_conclusion_prompt(disc)
+        assert "Panel composition" in prompt
+        assert "The forecasting rounds are complete" in prompt
 
     def test_delphi_conclusion_participating_moderator_discloses(self):
         disc = _delphi_disc(["gpt-4o", "claude"])

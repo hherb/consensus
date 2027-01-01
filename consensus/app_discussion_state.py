@@ -4,6 +4,7 @@ import json
 from typing import Callable, Optional
 
 from .database import Database
+from .methods.phases._forecast_helpers import OUTCOME_UNRESOLVED
 from .models import Discussion, Entity, Message, MessageRole, StoryboardEntry
 from .moderator import Moderator
 
@@ -359,8 +360,12 @@ def reopen_discussion(discussion: Discussion, db: Database) -> dict:
 
     discussion.status = "paused"
     discussion.is_active = False
+    # A forecast made once the answer is known would otherwise replace the
+    # one that was scored, and score perfectly: a reopened question counts
+    # for nobody's track record until it is resolved again (2027-01-01).
     db.update_discussion(
         discussion.id, status="paused", ended_at=None,
+        outcome=OUTCOME_UNRESOLVED,
     )
 
     # Restore turn state so the discussion can continue
@@ -425,7 +430,9 @@ def continue_discussion(discussion: Discussion, db: Database, content: str) -> d
     # Reopen: set active and restore turn state
     discussion.status = "active"
     discussion.is_active = True
-    db.update_discussion(discussion.id, status="active", ended_at=None)
+    # Reopening retires a recorded outcome; see reopen_discussion.
+    db.update_discussion(discussion.id, status="active", ended_at=None,
+                         outcome=OUTCOME_UNRESOLVED)
 
     # Restore turn state so the discussion can continue
     if discussion.turn_order:

@@ -1,8 +1,8 @@
 # HANDOVER
 
 _Last updated: 2027-01-01. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #205 and the
-PR that closes #206 and #207. The suite is at **5248 passed, 9
+everything merged since (git history; contracts below), up to PR #208 and the
+Superforecasting PR. The suite is at **5354 passed, 9
 skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
 with a working bubblewrap (each skips the other's sandbox tests)._
 
@@ -10,11 +10,11 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 
 | Area | State |
 |------|-------|
-| Discussion methods | 19 methods; composable `PhaseHandler` library (71 handlers) |
+| Discussion methods | 20 methods; composable `PhaseHandler` library (73 handlers) |
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
-| Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping when the next version ships** (`index.html`: 18 → 19 twice, +13 → +14; `methods.html`: the count and a card) |
-| Tests | 5248 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping and Superforecasting when the next version ships** (`index.html`: 18 → 20 twice, +13 → +15; `methods.html`: the count and two cards) |
+| Tests | 5354 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -203,111 +203,15 @@ Tests: `tests/test_error_text.py`, `tests/test_tools.py` (`SECRET`),
 `tests/test_server_api.py`, `tests/test_tools_memory_*.py`
 (`TestErrorTextIsSafe`), `tests/test_mcp_http_client.py`.
 
-## Sandbox worker (#97, #163, #166, #169, #179, #189, #191, #196 — keep this contract)
+## Sandbox worker (#97, #163, #166, #169, #179, #189, #191, #196)
 
-**On Linux the worker runs under bubblewrap when that works** (#191, repo
-owner's call): `tools_python/bubblewrap.py` shows it only `BWRAP_SYSTEM_PATHS`,
-the interpreter's directories (`read_paths.readable_paths()`, shared with
-Seatbelt) and the run dir, the last two under resolved paths. The symlinks
-leading there are made again (`links_to()`): uv's venv `python` names its base
-through a link that no `sys` path mentions, and **mounting a link's parent
-would show user data** (`~/.local`). An empty run of the same command must
-succeed first, as `bwrap` is often installed where user namespaces are
-forbidden; only a success is remembered, until a real run ends in bwrap's own
-error (`forget_trial()`), and then the next run tries again. **Never let the
-failure of a real run** start the code again without the sandbox: that code
-could write bwrap's error text itself. Without bwrap, and on Windows, the code
-runs as before and every result ends with `NO_BWRAP_NOTE` /
-`NO_OS_SANDBOX_NOTE`. The directories in `LD_LIBRARY_PATH` are shown too, as
-the worker inherits it (never `$HOME` or a private root). A venv whose files
-link into uv's cache (`UV_LINK_MODE=symlink`) does not work under it: the cache
-is not shown. GPU devices are not bound, so CUDA is unavailable under it.
-Checked in a Debian 13 arm64 VM (bwrap 0.12, uv, system and `~/.local/bin`
-interpreters, numpy, namespaces forbidden); not with torch or a GPU, nor on
-x86-64, NixOS or Windows. Tests: `tests/test_tools_python_bubblewrap.py`;
-`conftest.no_bubblewrap` hides `bwrap` from every other test, as the trial
-would take a fake worker's turn.
-
-**The worker's environment is an allow-list** (#189):
-`tools_python/environment.worker_environment()` passes on only
-`WORKER_ENV_NAMES` and `WORKER_ENV_PREFIXES` (`constants.py`; compared
-upper-cased), so the API keys from `.env` do not reach the code. A provider's
-key variable is free text, so a name under a prefix is still dropped when it
-holds a word in `WORKER_ENV_SECRET_WORDS` (`PYTHON_GATEWAY_API_KEY`); a key
-stored under a prefix name with none of those words would pass. The names left
-out are logged at debug level. A library that needs another variable gets it
-added there; never add a prefix that could cover a credential (`HF_` has
-`HF_TOKEN`). Checked with numpy, matplotlib and torch on macOS, unfrozen,
-and with numpy on Linux; not in a frozen build, nor on Windows.
-
-**`uv pip install` gets an allow-list too** (#196), since an sdist build runs
-the package's code: `install_environment()` passes the worker's list plus
-`INSTALL_ENV_NAMES` (temp dirs, proxy, certificates, `NETRC`, compiler
-settings, the `ProgramFiles` variables setuptools finds Visual C++ by) and the
-`UV_` prefix, under the same secret-word rule. Not `PIP_`: uv does not read
-pip's variables, so `PIP_INDEX_URL` would only show its credential to the
-build code. A uv setting whose name holds a secret word is listed by name
-(`UV_KEYRING_PROVIDER`, `UV_CREDENTIALS_DIR`); the one pattern is
-`INSTALL_INDEX_CREDENTIAL_RE`, uv's own `UV_INDEX_<NAME>_USERNAME` /
-`_PASSWORD`. A proxy or index URL may hold a credential; uv needs it. A `UV_`
-name that is held back is logged at info level, the rest at debug level. An
-install that misses a variable (`JAVA_HOME`, `SSH_AUTH_SOCK` are not passed)
-gets it added there. Checked with a real `uv pip install --dry-run` on macOS;
-not with a private index, a keyring, a proxy, an sdist that compiles, or on
-Windows.
-
-The handler's per-run dir is the worker's `TMPDIR`, `MPLCONFIGDIR` and `cwd`
-(its `os.getcwd()` fails in an unreadable dir). The Seatbelt profile names
-paths by `realpath` (it matches `/private/var/...`, never `/var/...`):
-writes only to the run dir; `(deny file-read-data …)` over
-`SEATBELT_PRIVATE_ROOTS`, then `(allow file-read-data …)` for
-`worker_read_paths()` (prefixes, `sys.path[1:]`, editable `MAPPING`s and
-`NAMESPACES`, the path lines of every `.pth` in `site.getsitepackages()`,
-parsed as `site` does (dot-named and `UF_HIDDEN` files skipped, `utf-8-sig`)
-— so a package `install_python_package` added since startup imports —, a
-frozen bundle's `Contents`, else the worker script's own dir) and the run dir.
-`SEATBELT_PRIVATE_ROOTS` includes Homebrew's `/opt/homebrew/var` and
-`/usr/local/var` (repo owner's call, #166); `/Library` and `/Applications`
-stay readable. The unfrozen worker runs as `python -P <path>/sandbox_worker.py`
-(`frozen.worker_command`): it imports nothing from `consensus`, so it starts
-from an uninstalled checkout too, and `-P` keeps the package dir off its
-`sys.path`. Keep the worker stdlib-only. The re-allow **must name
-`file-read-data`**; a later `file-read*` does not override it. The parent's
-`sys.path[0]` and cwd stay out (either may be `$HOME` or the repo with its
-`.env`), and so does any entry that is or contains `$HOME` or a root (logged).
-A run dir the profile cannot quote refuses the run; a worker the profile
-blocks returns a worded error and logs the traceback (it holds host paths).
-A blocked import inside user code ends in `ModuleNotFoundError` (the import
-system reads an unlistable directory as empty), so under the profile
-`result.blocked_import` looks, from the host, for the top-level module in
-`hidden_path_entries()`: the `sys.path[1:]` entries under a root that
-nothing re-allows (the cwd on `PYTHONPATH`, an entry that covers `$HOME`);
-under bubblewrap in `bubblewrap.hidden_entries()`, those that are not mounted.
-A hit adds a "not a missing package" note to the result and an ERROR with
-the module's location to the log (a host path, so log only, #169). **Search
-only those entries**: "the host finds it" alone also fires for a module on
-the host's `sys.path[0]`, one a frozen worker's bundle lacks, and a
-hand-raised error. A dotted name is not checked. Not covered: an editable
-install made by hand while the app runs — its finder is in neither the
-profile nor the host until a restart.
-**No host path reaches the model by our doing** (#179): `_format_error` drops
-the worker's own frames from the whole exception chain, and
-`sandbox_worker.shorten_paths` cuts every `sys.path` entry and interpreter
-prefix from tracebacks, captured stderr and a crashed worker's output (repo
-owner's call: library frames stay, shortened). New worker text for the model
-goes through it; only a crashed worker's output is logged, with full paths.
-It is hygiene, not a barrier: user code can still print `numpy.__file__`.
-Not checked in a frozen build. Tests: `tests/test_tools_python_host_paths.py`.
-The rest was checked on macOS 27 with the scientific stack, torch and a
-locally built frozen worker; `site.getsitepackages()` exists in a PyInstaller
-6.22 frozen app (probe build); joblib still runs serially (no POSIX
-semaphores). The frozen worker has its own archive: `consensus.spec` names
-every whitelisted stdlib module for it (v2.0.0 shipped without `uuid`; fixed
-from the next DMG, checked with a worker-only probe build). Tests:
-`tests/test_tools_python_seatbelt.py` (real `sandbox-exec`, skipped off
-macOS), `tests/test_tools_python_blocked_import.py` (fake worker, plus one
-real-Seatbelt run) and `tests/test_tools_python_environment.py`; each wiring
-mutation-checked, #166 and #169 too.
+The sandboxed Python worker's contract (#97, #163, #166, #169, #179, #189,
+#191, #196 — bubblewrap on Linux, the Seatbelt profile on macOS, the
+environment allow-lists for the worker and for `uv pip install`, blocked
+imports, and what of the host must never reach the model) lives in
+[`docs/devel/contracts.md`](docs/devel/contracts.md); read it before
+touching `tools_python/`, `sandbox_worker.py`, `frozen.py` or
+`consensus.spec`.
 
 ## Speaking rotation and `method_state` saves (#104, #107, #147, #150, #152)
 
@@ -333,6 +237,72 @@ embedding URLs (#185, #186), the model list and its pickers (#187, #190,
 `tools_document/`, `ConsensusApp._init_*_tools`, `pricing.py`,
 `static/model-list.js`, `http_retry.py`, or code that builds an `AIClient`.
 
+## Superforecasting (2027-01-01 — keep these contracts)
+
+Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
+
+- **Every number is computed in code** (`methods/phases/_forecast_helpers.py`),
+  never by a model: the pool is a weighted mean of the forecasts' log-odds (a
+  forecast of 0 or 1 is clamped by `PROBABILITY_CLAMP` first, or its log-odds
+  are infinite), and each weight is `max(WEIGHT_FLOOR, 1 − mean Brier)` over
+  that participant's **final** forecast in every resolved Superforecasting
+  discussion. `WEIGHT_FLOOR` is never 0: a zero weight drops a participant
+  from the pool without saying so. A participant with no resolved question
+  weighs `1 − BASELINE_BRIER` (chance level), so an unproven panel is uniform.
+- **`init_db_state` is the one method hook that sees the `Database`**
+  (`methods/base.py`), called by `start_discussion` **and by
+  `switch_discussion_method`** — a Triage handoff that skipped it would flatten
+  every weight to chance level and say "no resolved questions yet" to everyone,
+  with nothing failing. Weights are looked up there once and stored in
+  `method_state["track_record"]`, keyed by **`str(entity_id)`** —
+  `method_state` round-trips through JSON, which has no integer keys — so a
+  reload and the conclusion show the weights the pooling actually used. It
+  holds everyone with a record, not only the opening panel, so a participant
+  added later keeps theirs. Damaged rows and entries are skipped
+  (`_is_forecast`): one must not stop a discussion from starting. A switch
+  builds the new state **before** assigning it, so a failed lookup leaves
+  Triage in place, to be retried.
+- **Only a resolved question counts.** `discussions.outcome` (migration 021) is
+  `unresolved`/`yes`/`no`; `db.get_resolved_forecast_rows` filters on it, and
+  `app.resolve_outcome` refuses any other value, a discussion that has not
+  concluded, and any method but Superforecasting. Resolving again with the
+  other value is how a mistake is corrected (repo owner's call, 2027-01-01).
+  The History tab asks "Did it happen?" on a concluded row and then offers
+  the other value (`static/history.js` `outcomeHtml`, run in Node by
+  `tests/test_history_outcome.py`; the click itself checked by hand).
+- **The first round is blind** (`ForecastHandler.filter_context_message`
+  returns `""` for the other participants' turns, which the context builder
+  then skips). The moderator's messages stay, except the forecast turns of a
+  moderator who also takes part: they are known by `FORECAST_LABEL` or
+  `NO_FORECAST_NOTE`, so keep one of the two in every turn. Anonymising as
+  Delphi does would not do: the number is the anchor, not the name, and an
+  anchored forecast corrupts the Brier record it later earns. The update round
+  deliberately hides nothing. The moderator is blind too, so
+  `get_conclusion_prompt` quotes the turns itself when the discussion is
+  concluded in that round.
+- A forecast arrives through the forced `submit_forecast` tool; the free-text
+  fallback (`extract_forecast`) takes a JSON `probability` field, and failing
+  that a decimal or a percentage, **only when the text names one**, both
+  notations counted together — the first of several is usually the base rate it
+  reasoned from or the forecast it argues against, and that number would be
+  pooled and scored as the participant's own; the turn gets `NO_FORECAST_NOTE`
+  instead. A bare integer is never read ("1%" and "1 in 20" are not certainty).
+  It **divides** by 100: `70 * 0.01` is 0.7000000000000001, and that reaches
+  the transcript as the forecast.
+- **Reopening or continuing a resolved question retires its outcome**
+  (`app_discussion_state`, both paths out of `concluded`): the discussion stays
+  in the `update` phase, so the next turn would replace the scored forecast
+  with one made knowing the answer. The user resolves it again when it
+  concludes again.
+- Not built: numeric (non-binary) questions, several outcomes per question,
+  resolution dates, any calibration display beyond the weight line, and
+  extremizing the pool.
+
+Tests: `tests/test_superforecasting.py` (maths and phases) and
+`tests/test_superforecasting_flow.py` (real pipeline; the wiring
+mutation-checked: drop the `init_db_state` call, ignore the weights in the
+pool, or drop the concluded-status check, and a test fails).
+
 ## Open work
 
 ### File size (#61 done, keep it that way)
@@ -351,8 +321,9 @@ refused; `max_rounds` / `cost_limit` 0 = unlimited (repo owner's calls, #146).
 A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
-**Watch:** `pricing.py` (498), `app_discussion_state.py` (488) and
-`tools_document/handlers_rag.py` (484): split before the next addition.
+**Watch:** `methods/base.py` (499), `pricing.py` (498),
+`app_discussion_state.py` (495) and `tools_document/handlers_rag.py` (484):
+split before the next addition.
 `auth/database.py` (471), `static/auth.js` (470) and `server/routes_auth.py`
 (465) are getting close.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
@@ -399,6 +370,10 @@ doc naming the old file.
 - Packaging: `make_icns.sh` needs Pillow on system python3; icons blur small.
 - Argument Mapping: raters see earlier ratings (as in MCDA); no links between
   branches and no graph view. Run with one 3B local model so far.
+- Superforecasting: not run against a real model yet (scripted pipeline test
+  only); a participant's track record is per database, so it is empty in every
+  `--multi-user` session, and family-level model grouping (above) applies to
+  its panel warning too.
 - No DOM test harness: UI-only behaviour (Attach-evidence button, SSE reopen,
   the #96 and #81 notices) is verified by hand only. A module with few
   dependencies can be tested in Node, as `tests/test_render_markdown.py` and
@@ -406,9 +381,15 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- None once the PR for #206 and #207 is merged.
-- Suggested next: a ⬜ item in `ROADMAP.md` (Tournament / Superforecasting,
-  lazy message loading).
+- #211: after a Triage handoff, the blind round also hides what the
+  participants said at intake. Needs the repo owner's choice between the
+  options listed there.
+- #212: a reopened discussion never announces its new result
+  (`_complete_message_posted` survives the reopen). Clearing the flag alone
+  would announce it after one turn, before the others have revised.
+- Suggested next: a ⬜ item in `ROADMAP.md` (lazy message loading, Adversarial
+  Decomposition, the counterfactual dependency graph), or the live-view
+  devil's-advocate gap above.
 
 ## Conventions and gotchas for the next session
 
@@ -500,3 +481,6 @@ doc naming the old file.
   server keeps serving visitors who use the unmodified built-in provider.
 - **Argument Mapping (2026-12-31):** Claims → Argue → Rate, no graph view;
   design in `docs/superpowers/specs/2026-12-31-argument-mapping-design.md`.
+- **Superforecasting (2027-01-01):** build the method with track-record
+  weighting, on yes/no questions the user resolves by hand in the History tab;
+  design in `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.

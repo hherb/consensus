@@ -10,7 +10,7 @@ import { checkAuthStatus, showAuthPhase, showAppPhase, authUser, authRequired, s
 import { renderProviders, openProviderDialog, confirmProvider, editProvider, removeProvider, promptByokKey, confirmByokKey, removeByokKey } from './providers.js';
 import { renderProfiles, openEntityDialog, confirmEntity, editProfile, removeProfile, reactivateProfile, renderInactiveProfiles, loadModelsForProvider, selectColorSwatch, loadEntityTools } from './profiles.js';
 import { renderPrompts, openPromptDialog, confirmPrompt, editPrompt, removePrompt } from './prompts.js';
-import { renderHistory, deleteSelectedDiscussions, loadDiscussion } from './history.js';
+import { renderHistory, deleteSelectedDiscussions, loadDiscussion, resolveOutcome } from './history.js';
 import { renderSetupTab, renderAvailableEntities, updateStartButton, addToDiscussion, removeFromDiscussion, setModerator, setDevilsAdvocate, onMethodChange, onDefaultContextChange } from './setup.js';
 import { onStartDiscussion, onSendMessage, onConfirmModeratorInput, onReassign, doReassign, onMediate, onConclude, onPause, onResume, onReopen, onBack, reopenFromHistory, onCostLimitContinue, onCostLimitConclude, insertEvidenceMarker, processCurrentTurn, onSubmitStructured, onSkipStructured } from './discussion-actions.js';
 import { registerStructuredFormHandlers } from './discussion.js';
@@ -187,6 +187,8 @@ function init() {
             case 'delete-prompt': removePrompt(id); break;
             case 'load-discussion': loadDiscussion(id); break;
             case 'reopen-discussion': reopenFromHistory(id); break;
+            case 'resolve-yes': resolveOutcome(id, 'yes'); break;
+            case 'resolve-no': resolveOutcome(id, 'no'); break;
             case 'delete-selected': deleteSelectedDiscussions(); break;
             case 'add-to-discussion': addToDiscussion(id); break;
             case 'set-moderator': setModerator(id); break;

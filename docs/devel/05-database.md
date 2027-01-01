@@ -82,7 +82,12 @@ discussions (
     method_state                TEXT DEFAULT '{}',  -- 006; JSON, see below
     cost_limit                  REAL NOT NULL DEFAULT 0.0,       -- 010; 0 = none
     default_context_strategy    TEXT NOT NULL DEFAULT 'sliding_window',  -- 011
-    default_context_window_size INTEGER NOT NULL DEFAULT 20      -- 011
+    default_context_window_size INTEGER NOT NULL DEFAULT 20,     -- 011
+    outcome                     TEXT NOT NULL DEFAULT 'unresolved'  -- 021;
+                                -- or 'yes'/'no': what happened to a
+                                -- Superforecasting question, once the user
+                                -- resolves it.  Values live in Python
+                                -- (methods/phases/_forecast_helpers.py)
 )
 
 -- Which entities take part in which discussion (rebuilt by 013)
@@ -590,6 +595,7 @@ Rules:
 | `018_flag_empty_pdf_documents.sql` | Flags pre-#78 `'(Empty PDF)'` documents as `degraded` (#80), keeping their text and chunks |
 | `019_drop_empty_pdf_chunks.sql` | Deletes the chunks and embeddings of those `'(Empty PDF)'` documents, so `doc_ask` and the library search retrieve nothing from them (#80); the row, its text and its warning stay |
 | `020_flag_replacement_char_documents.sql` | Flags documents stored before 017 whose text holds U+FFFD as `degraded`, with a note (#156) |
+| `021_forecast_outcome.sql` | Adds `discussions.outcome` (Superforecasting) |
 
 `ALTER TABLE ... ADD COLUMN` is not idempotent in SQLite, so the version
 tracking, not the SQL, is what keeps a migration from running twice.
@@ -611,6 +617,7 @@ omitted here):
 | `update_discussion(discussion_id, **kwargs)` | Update allowed columns (status, method state, limits, context defaults, ...) |
 | `soft_delete_discussions(ids)` / `restore_discussion(id)` | Set / clear `deleted_at` |
 | `purge_deleted_discussions(max_days)` | Hard-delete old soft-deleted discussions and their rows, in one transaction |
+| `get_resolved_forecast_rows(method_name)` | `id`, `method_state` and `outcome` of one method's resolved discussions (not soft-deleted), for track-record scoring |
 | `add_discussion_member(...)`, `get_discussion_members(id)`, `get_discussion_member(id, entity_id)` | Membership rows |
 | `update_member_role(...)`, `update_member_context_strategy(...)` | Per-member role / context override |
 | `save_rotation(discussion_id, order, method_state, join=, leave=, roles=)` | One speaking-rotation change (join or leave, roles, every `turn_position`, `method_state`) in a single transaction; rolls back on any failure (#107). Called only by `app_discussion_rotation.update_rotation()` |

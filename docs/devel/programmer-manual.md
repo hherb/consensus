@@ -15,7 +15,7 @@ document for detailed coverage.
 | 2 | [Architecture](02-architecture.md) | High-level architecture, module overview (models, config, db/, ai_client, moderator, context strategies) |
 | 3 | [Backend Modules](03-backend-modules.md) | Detailed guide: app.py + app_api/ mixins + app_*.py modules, server/, session.py, desktop/, shared helpers (error text, URL fetch, background tasks, scoped keys) |
 | 4 | [Frontend](04-frontend.md) | ES module structure, index.html, style.css theming, API adapters, turn loop and notices |
-| 5 | [Database](05-database.md) | Full schema reference (including document and image tables), seeding, migrations 001–020 |
+| 5 | [Database](05-database.md) | Full schema reference (including document and image tables), seeding, migrations 001–021 |
 | 6 | [Data Flow and Lifecycle](06-data-flow-and-lifecycle.md) | End-to-end turn flow, failed turns, discussion lifecycle (setup, active, paused, concluded) |
 | 7 | [API Reference](07-api-reference.md) | REST API (web mode), document/image/memory endpoints, SSE events, pywebview bridge (desktop mode) |
 | 8 | [Tool Use](08-tool-use.md) | Pluggable tool framework, web search, document RAG, image tools, memory, access control |
@@ -26,7 +26,7 @@ document for detailed coverage.
 | 13 | [MCP Expert Plugins](13-mcp-expert-plugins.md) | MCPToolProvider, expert entities, consult_expert meta-tool, SSE progress events |
 | 14 | [MCP Server](14-mcp-server.md) | ConsensusMCPServer, 13 tools for external AI agents, agent memory, run_discussion |
 | 15 | [Discussion Methods](15-discussion-methods.md) | DiscussionMethod ABC, composable PhaseHandler architecture, method registry, creating new methods |
-| — | [Contracts](contracts.md) | Load-bearing rules for `auth/`, `server/`, visitor URLs, URL fetches, tool-package loading, pricing downloads and the speaking rotation — keep them when touching those (other contracts: `HANDOVER.md`) |
+| — | [Contracts](contracts.md) | Load-bearing rules for `auth/`, `server/`, visitor URLs, URL fetches, tool-package loading, pricing downloads, the speaking rotation and the sandbox worker — keep them when touching those (other contracts: `HANDOVER.md`) |
 
 ## Quick Architecture Diagram
 
@@ -73,7 +73,7 @@ ConsensusApp (app.py + app_api/ mixins + app_*.py domain modules)
     |
     +-- DiscussionMethod (methods/)
     |     Pluggable analytical frameworks, composable PhaseHandler instances
-    |     19 methods assembled from 71 reusable phase handlers
+    |     20 methods assembled from 73 reusable phase handlers
     |     Includes MethodRecommender (LLM-based method classification)
     |
     +-- ContextStrategies (context_strategies.py)

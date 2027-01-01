@@ -22,6 +22,7 @@ from abc import ABC
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
+    from ..database import Database
     from ..models import Discussion, Entity
     from .phase_handler import PhaseHandler as _PhaseHandler
 
@@ -65,8 +66,8 @@ class DiscussionMethod(ABC):
     display_name: str = ""
     description: str = ""
     #: When True, the method's validity depends on estimators being
-    #: independent (Delphi, Belief State Diffusion).  Drives the same-model
-    #: panel warning and conclusion-time composition disclosure (#29).
+    #: independent (Delphi, Belief State Diffusion, Superforecasting).
+    #: Drives the same-model panel warning and conclusion disclosure (#29).
     assumes_independent_panel: bool = False
     default_phases: tuple[Phase, ...] = ()
     phase_handlers: tuple[_PhaseHandler, ...] = ()
@@ -151,6 +152,19 @@ class DiscussionMethod(ABC):
                     )
             state.update(handler_state)
         return state
+
+    def init_db_state(self, db: "Database",
+                      discussion: Discussion) -> dict:
+        """Return initial ``method_state`` that has to be read from the database.
+
+        Called right after :meth:`init_state` and merged into its result,
+        by ``start_discussion`` **and** by ``switch_discussion_method``
+        (a Triage handoff must not skip it).  This is the one hook with a
+        ``Database`` in reach — phase handlers never see one — so a method
+        whose setup depends on stored rows (Superforecasting's track-record
+        weights) looks them up here.  Default: nothing.
+        """
+        return {}
 
     def current_phase(self, discussion: Discussion) -> Optional[Phase]:
         """Return the Phase object for the discussion's current phase."""

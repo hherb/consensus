@@ -70,6 +70,7 @@ class TestMethodRecommender:
         from consensus.methods.recommender import _TAXONOMY
         assert "Double Crux" in _TAXONOMY
         assert "Argument Mapping" in _TAXONOMY
+        assert "Superforecasting" in _TAXONOMY
 
     def test_build_system_prompt_contains_methods(self):
         catalog = [

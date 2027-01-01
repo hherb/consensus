@@ -146,6 +146,7 @@ class DesktopAPI {
     async loadDiscussion(id) { return await window.pywebview.api.load_discussion(id); }
     async deleteDiscussions(ids) { return await window.pywebview.api.delete_discussions(ids); }
     async restoreDiscussion(id) { return await window.pywebview.api.restore_discussion(id); }
+    async resolveOutcome(id, outcome) { return await window.pywebview.api.resolve_outcome(id, outcome); }
     async reset() { return await window.pywebview.api.reset(); }
 
     // --- Tools ---
@@ -303,6 +304,7 @@ class WebAPI {
     async loadDiscussion(id) { return await this._post('load_discussion', { discussion_id: id }); }
     async deleteDiscussions(ids) { return await this._post('delete_discussions', { discussion_ids: ids }); }
     async restoreDiscussion(id) { return await this._post('restore_discussion', { discussion_id: id }); }
+    async resolveOutcome(id, outcome) { return await this._post('resolve_outcome', { discussion_id: id, outcome }); }
     async reset() { return await this._post('reset'); }
     async listTools() { return await this._post('list_tools'); }
     async getEntityTools(eid) { return await this._post('get_entity_tools', { entity_id: eid }); }
