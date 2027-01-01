@@ -1,7 +1,7 @@
 """Tests for the shared generation give-up mixin.
 
-The mixin owns the advancement/abort containment shared by NGT's
-generate phase and ToT's propose phase (HANDOVER dedup): advance once
+The mixin owns the advancement/abort containment shared by NGT's generate
+phase, ToT's propose phase and Argument Mapping's claim phase: advance once
 anything was collected, give up after a bounded number of rounds, and
 abort the whole method (``next_phase -> None``) when generation
 produced nothing — every later phase would be degenerate.

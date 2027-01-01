@@ -12,6 +12,10 @@ PROMPT_TASKS = frozenset({
     "system_devils_advocate", "turn_devils_advocate",
 })
 
+#: SQL order that puts the prompt in use for a role/target/task first: the
+#: newest user-created one, else the seeded default.
+_PROMPT_PRECEDENCE = "is_default, id DESC"
+
 # Shared prompt templates used by both _seed_default_prompts and
 # _seed_devils_advocate_prompts to avoid content divergence.
 _DEVILS_ADVOCATE_SYSTEM = (
@@ -291,8 +295,15 @@ class PromptsMixin:
 
     def get_prompts(self, role: str = "", target: str = "",
                     task: str = "") -> list[dict]:
-        """Retrieve prompts, optionally filtered by role, target, and/or task."""
-        sql = "SELECT * FROM prompts WHERE 1=1"
+        """Retrieve prompts, optionally filtered by role, target, and/or task.
+
+        ``in_use`` is 1 for the prompt :meth:`get_prompt_by_task` picks.
+        """
+        sql = ("SELECT *, id = (SELECT q.id FROM prompts q "
+               "WHERE q.role=prompts.role AND q.target=prompts.target "
+               "AND q.task=prompts.task "
+               f"ORDER BY {_PROMPT_PRECEDENCE} LIMIT 1) AS in_use "
+               "FROM prompts WHERE 1=1")
         params: list[str] = []
         if role:
             sql += " AND role=?"
@@ -315,10 +326,14 @@ class PromptsMixin:
 
     def get_prompt_by_task(self, role: str, target: str,
                            task: str) -> Optional[dict]:
-        """Get the first matching prompt for a role/target/task (prefers default)."""
+        """Get the prompt in use for a role/target/task.
+
+        The newest user-created prompt wins; the seeded default is the
+        fallback (repo owner's call, 2026-12-31).
+        """
         row = self.conn.execute(
             "SELECT * FROM prompts WHERE role=? AND target=? AND task=? "
-            "ORDER BY is_default DESC LIMIT 1",
+            f"ORDER BY {_PROMPT_PRECEDENCE} LIMIT 1",
             (role, target, task),
         ).fetchone()
         return dict(row) if row else None

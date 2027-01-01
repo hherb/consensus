@@ -18,6 +18,7 @@ Consider what you want from the discussion:
 | Argue a specific charge or claim adversarially | Court of Law |
 | Test whether reasoning is sound | Counterfactual Stress Testing, Recursive Self-Distillation |
 | Evaluate competing explanations | Analysis of Competing Hypotheses |
+| See how the arguments for and against fit together | Argument Mapping |
 | Challenge hidden assumptions | Key Assumptions Check |
 | Break down a complex question | Recursive Decomposition |
 | Not sure | Guided Triage (will recommend a method interactively) |
@@ -26,7 +27,7 @@ You can also use the **Suggest Method** button in the setup interface for LLM-po
 
 ### Structured Phases and Tool-Capable Models
 
-Thirteen of the methods have **structured phases** — phases whose answers must be machine-readable (probabilities, scores, votes, ratings). In those phases an AI participant answers by calling a fixed output tool through its model's native tool calling, and Consensus validates the answer (asking again, up to 3 attempts, when it is malformed). A human speaking in such a phase gets a form instead of a text box — see [Chapter 7](07_human_participation.md#speaking-in-a-structured-phase).
+Fourteen of the methods have **structured phases** — phases whose answers must be machine-readable (probabilities, scores, votes, ratings). In those phases an AI participant answers by calling a fixed output tool through its model's native tool calling, and Consensus validates the answer (asking again, up to 3 attempts, when it is malformed). A human speaking in such a phase gets a form instead of a text box — see [Chapter 7](07_human_participation.md#speaking-in-a-structured-phase).
 
 The five methods without structured phases are **Open Discussion**, **Premortem Analysis**, **Red Team / Blue Team**, **Court of Law** and **Guided Triage**. All others require tool-capable models: a discussion using one of them will not start if any AI member's model is known to lack tool support (see [Chapter 4](04_setting_up_a_discussion.md#discussion-method)).
 
@@ -298,6 +299,28 @@ Iterative parallel exploration for open problem-solving. Participants independen
 5. **Synthesis** — The moderator presents the outcome and its trajectory
 
 **Best for:** Open questions where the solution space should be explored broadly before committing — the generative counterpart to the evaluative methods, with an iterative refine-and-re-rank loop that NGT's single voting pass does not have.
+
+---
+
+### Argument Mapping
+
+Makes the structure of a contested question visible. Participants first state claims that answer the topic, each with its strongest reason. They then respond to labelled items on a shared map: every argument supports or opposes exactly one item. What opposes a claim or a reason is an *objection*, what opposes an objection is a *rebuttal*. Finally everyone rates how well each claim holds up, from 1 (not at all) to 5 (very well).
+
+The platform draws the map as an outline when arguing starts, when rating starts, and at the end:
+
+- **C1** (Ana) Move everyone to a four-day week [open objection, 3.5/5 from 2]
+    - **R1** (Ana) Reason: Trials kept output steady
+    - **O1** (Ben) Objection: Support needs cover on five days [unanswered]
+- **C2** (Ben) Keep five days but add flexible hours [stands, 2.5/5 from 2]
+
+*Unanswered* means that nobody rebutted the objection, or that the rebuttal was itself rebutted. A claim has an *open objection* when an unanswered one is attached to it or to one of its reasons. The marks show what was answered, not who is right; the ratings are the group's judgement of that, shown with the number of participants who gave one.
+
+**Phases:**
+1. **Claims** — Up to three claims per participant, each with a reason
+2. **Arguing** — Reasons, objections, and rebuttals, up to four per turn. Ends when a round adds nothing new, after three rounds at most. A round in which everyone skipped or failed does not count as adding nothing
+3. **Rating** — Every participant rates every claim
+
+**Best for:** Contested questions with many arguments, where you want to see how the case hangs together and what is still open, more than a quick verdict.
 
 ---
 

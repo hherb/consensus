@@ -12,6 +12,11 @@ from .context import CTX_KEY, session_app
 
 logger = logging.getLogger(__name__)
 
+#: Sent with every file served here (not ``/eval/``), so the browser asks
+#: (ETag, 304) before it reuses one.  Without it a browser guesses how long to keep each module, and
+#: after an upgrade runs old ones against the new server.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
 
 async def handle_health(request: web.Request) -> web.StreamResponse:
     """Health check endpoint for load balancers."""
@@ -89,14 +94,16 @@ async def serve_static(request: web.Request) -> web.StreamResponse:
     path = request.match_info.get("path", "") or "index.html"
     filepath = os.path.realpath(os.path.join(ctx.static_dir, path))
     # Prevent path traversal outside the static directory
-    if not filepath.startswith(ctx.static_dir + os.sep) and filepath != ctx.static_dir:
+    if not filepath.startswith(ctx.static_dir + os.sep):
         return web.Response(status=403, text="Forbidden")
     if os.path.isfile(filepath):
-        return web.FileResponse(filepath)
-    return web.FileResponse(os.path.join(ctx.static_dir, "index.html"))
+        return web.FileResponse(filepath, headers=REVALIDATE)
+    return web.FileResponse(os.path.join(ctx.static_dir, "index.html"),
+                            headers=REVALIDATE)
 
 
 async def serve_index(request: web.Request) -> web.StreamResponse:
     """Serve the single-page app's ``index.html`` for ``/``."""
     ctx = request.app[CTX_KEY]
-    return web.FileResponse(os.path.join(ctx.static_dir, "index.html"))
+    return web.FileResponse(os.path.join(ctx.static_dir, "index.html"),
+                            headers=REVALIDATE)

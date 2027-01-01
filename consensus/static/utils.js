@@ -105,6 +105,31 @@ export function escHtml(s) {
 }
 
 /**
+ * Turn a run of `- item` lines into (nested) lists, one level per indent.
+ * @param {string} run - Consecutive bullet lines, already escaped
+ * @returns {string} HTML string
+ */
+function bulletList(run) {
+    const open = []; // indents of the lists still open, outermost first
+    let html = '';
+    for (const line of run.replace(/\n$/, '').split('\n')) {
+        const [, pad, item] = line.match(/^( *)[-*] (.*)$/);
+        while (open.length && pad.length < open[open.length - 1]) {
+            html += '</li></ul>';
+            open.pop();
+        }
+        if (!open.length || pad.length > open[open.length - 1]) {
+            html += '<ul>';
+            open.push(pad.length);
+        } else {
+            html += '</li>';
+        }
+        html += `<li>${item}`;
+    }
+    return html + '</li></ul>'.repeat(open.length) + '\n';
+}
+
+/**
  * Render a subset of Markdown to HTML (code blocks, headers, bold, italic, lists).
  * Input is HTML-escaped first to prevent XSS.
  * @param {string} text - Raw markdown text
@@ -112,21 +137,23 @@ export function escHtml(s) {
  */
 export function renderMarkdown(text) {
     if (!text) return '';
-    let html = escHtml(text);
-    return html
-        .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>')
+    // Fenced code is set aside, so none of the rules below change it.
+    const code = [];
+    return escHtml(text)
+        .replace(/\0/g, '') // marks the set-aside code below
+        .replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, body) =>
+            `\0${code.push(`<pre><code>${body}</code></pre>`) - 1}\0`)
         .replace(/^### (.+)$/gm, '<h3>$1</h3>')
         .replace(/^## (.+)$/gm, '<h2>$1</h2>')
         .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
         .replace(/\*(.+?)\*/g, '<em>$1</em>')
         .replace(/`([^`]+)`/g, '<code>$1</code>')
-        .replace(/^[-*] (.+)$/gm, '<uli>$1</uli>')
+        .replace(/(?:^ *[-*] .+$\n?)+/gm, bulletList)
         .replace(/^\d+\. (.+)$/gm, '<oli>$1</oli>')
-        .replace(/((?:<uli>.*<\/uli>\n?)+)/g, (m) =>
-            '<ul>' + m.replace(/<uli>/g, '<li>').replace(/<\/uli>/g, '</li>') + '</ul>')
         .replace(/((?:<oli>.*<\/oli>\n?)+)/g, (m) =>
             '<ol>' + m.replace(/<oli>/g, '<li>').replace(/<\/oli>/g, '</li>') + '</ol>')
-        .replace(/^(?!<(?:h[1-6]|ul|ol|li|p|pre))(.*\S.*)$/gm, '<p>$1</p>');
+        .replace(/^(?!<(?:h[1-6]|ul|ol|li|p|pre)|\0)(.*\S.*)$/gm, '<p>$1</p>')
+        .replace(/\0(\d+)\0/g, (_, i) => code[i] ?? '');
 }
 
 /**

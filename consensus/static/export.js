@@ -241,6 +241,7 @@ section > h2 { font-size: 1.1rem; font-weight: 600; margin-bottom: 1rem; padding
 .message.moderator { background: var(--moderator-bg); border-left-color: var(--moderator-border); border: 1px solid var(--moderator-border); }
 .message.moderator .sender { color: var(--accent); }
 .message.system { text-align: center; color: var(--text-muted); font-size: 0.8rem; background: transparent; border: none; max-width: 100%; }
+.message.system ul, .message.system ol { text-align: left; }
 .msg-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
 .sender { font-weight: 600; font-size: 0.85rem; }
 .meta { font-size: 0.7rem; color: var(--text-muted); margin-left: 0.5rem; }

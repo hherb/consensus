@@ -66,9 +66,8 @@ etc.) always come from the database.
 ### How prompts are selected
 
 `Moderator.resolve_prompt(role, target, task)` calls
-`Database.get_prompt_by_task()`, which returns the first match ordered by
-`is_default DESC`. Default prompts are preferred but user-created prompts for
-the same role/target/task combination will be used if they exist.
+`Database.get_prompt_by_task()`, which returns the newest user-created prompt
+for that role/target/task combination, or the seeded default if there is none.
 
 ---
 

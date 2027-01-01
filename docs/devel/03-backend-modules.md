@@ -173,7 +173,8 @@ discussion; every such change goes through
 ### BYOK (Bring Your Own Key)
 
 In web mode, API keys can be provided per-request (essential in multi-user
-deployments, where the server holds no keys):
+deployments, where a key set on the server serves only the unmodified built-in
+providers):
 - `set_request_api_keys(keys_dict)` -- stores keys in a `contextvars.ContextVar`
   (request-scoped, no cross-request leakage)
 - `clear_request_api_keys()` -- clears the context var after the request

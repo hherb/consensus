@@ -4,6 +4,7 @@ from consensus.methods.base import (
     DiscussionMethod, OutputToolSpec, Phase, ProcessedResponse,
 )
 from consensus.methods.phase_handler import PhaseHandler
+from consensus.methods.phase_types import MAX_TOOL_DESCRIPTION
 from consensus.models import Discussion
 
 
@@ -58,6 +59,18 @@ def test_spec_to_openai_schema():
         "function": {"name": "submit_x", "description": "desc",
                      "parameters": {"type": "object", "properties": {}}},
     }
+
+
+def test_long_tool_description_is_cut_for_the_api_only():
+    """OpenAI refuses a longer one (HTTP 400); the human form keeps it all."""
+    text = "Rate every claim on the map:\n" + "- a claim\n" * 200
+    spec = OutputToolSpec("submit", text, {"type": "object"})
+    sent = spec.to_openai_schema()["function"]["description"]
+    assert sent == "Rate every claim on the map:"
+    assert spec.description == text
+    one_line = OutputToolSpec("submit", "x" * 5000, {"type": "object"})
+    sent = one_line.to_openai_schema()["function"]["description"]
+    assert len(sent) == MAX_TOOL_DESCRIPTION
 
 
 def test_default_handler_declares_no_output_tool():

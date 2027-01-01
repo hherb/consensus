@@ -1,6 +1,6 @@
 # Consensus
 
-A collaborative intelligence platform that orchestrates structured reasoning between (optional) humans and AI models. Multiple participants — each with their own knowledge, tools, and analytical methods — work together under moderation to investigate questions, stress-test hypotheses, and synthesize conclusions. Supports eighteen analytical frameworks from Delphi estimation to adversarial trials, with built-in web search, document RAG, vision, persistent memory, sandboxed code execution, and extensible tooling via MCP.
+A collaborative intelligence platform that orchestrates structured reasoning between (optional) humans and AI models. Multiple participants — each with their own knowledge, tools, and analytical methods — work together under moderation to investigate questions, stress-test hypotheses, and synthesize conclusions. Supports nineteen analytical frameworks from Delphi estimation to adversarial trials, with built-in web search, document RAG, vision, persistent memory, sandboxed code execution, and extensible tooling via MCP.
 
 <p align="center">
   <img src="assets/screenshot.png" alt="Consensus screenshot">
@@ -41,6 +41,7 @@ Different problems demand different reasoning structures. Consensus provides a `
 - **Weighted Decision Matrix (MCDA)** — multi-criteria decision analysis for choosing between options. Participants enumerate alternatives, jointly define weighted criteria, and score every option against every criterion. Weighted totals produce a ranked result plus a deterministic sensitivity analysis (does the winner survive weight changes?) and a machine-readable decision artifact. Phases: Options → Criteria → Score → Sensitivity → Decide
 - **Double Crux** — rather than sharpening opposing positions, this searches for the underlying factual belief that actually drives a disagreement, then focuses evidence on that alone. Belief shift on the crux is the success metric; where no factual crux exists, a clean map ("this is a values difference") is itself the successful outcome. Phases: Positions → Hunt → Identify → Test → Resolve
 - **Tree of Thoughts** — LLM-native iterative parallel exploration. Participants independently propose distinct approaches (anonymised to avoid anchoring), everyone scores them on feasibility/impact/risk, and a deterministic beam prune keeps the strongest few. Survivors get a deep-dive round and are re-scored; the loop repeats until the ranking stabilises or a depth budget is spent. Phases: Propose → Score → Prune → Expand → Synthesise
+- **Argument Mapping** — makes the structure of a contested question explicit (Kialo / Argdown style). Participants state claims with reasons, attach reasons, objections, and rebuttals to labelled items on a shared map, then rate how well each claim holds up. The outline, the unanswered objections, and the mean ratings are computed in code. Phases: Claims → Argue → Rate
 - **Guided Triage** — a meta-method for collaborative method selection. The moderator interviews human participants about the problem type, decision context, and uncertainty structure, then an LLM-based recommender suggests the most appropriate method. The group confirms or adjusts before the discussion switches to the chosen method automatically. Phases: Intake → Recommend → Confirm
 
 Methods are selected per-discussion at setup time, or recommended by the built-in **Method Recommender** — an LLM-based classifier that suggests the best method given a topic and answer type. The architecture is extensible — new methods implement the `DiscussionMethod` ABC and register in the method registry.
@@ -60,7 +61,7 @@ class KeyAssumptionsCheck(DiscussionMethod):
     )
 ```
 
-This design means phases can be reused across methods (e.g. Double Crux reuses Adversarial Collaboration's `StatePositionsHandler` as its opening phase), and new methods can be created by composing existing handlers without writing boilerplate. The library includes 68 handlers and 15 shared helper modules in `consensus/methods/phases/`.
+This design means phases can be reused across methods (e.g. Double Crux reuses Adversarial Collaboration's `StatePositionsHandler` as its opening phase), and new methods can be created by composing existing handlers without writing boilerplate. The library includes 71 handlers and 17 shared helper modules in `consensus/methods/phases/`.
 
 #### Structured Phase Outputs
 
@@ -80,7 +81,7 @@ This is deliberately soft: an ungrounded turn is annotated and logged, never rej
 - **Provider registry** with pre-seeded defaults (Ollama, Anthropic, DeepSeek, Google Gemini, Groq, Kimi, Mistral, OpenAI, OpenRouter, xAI, Zhipu)
 - **Dynamic model discovery** — automatically fetches available models from each provider
 - **Per-entity configuration** — temperature, max tokens, and custom system prompts per participant
-- **Secure API key handling** — keys referenced by environment variable name, never stored on disk
+- **Secure API key handling** — keys referenced by environment variable name; never stored in the database
 - **Retry with exponential backoff** — transient API failures (429, 5xx, timeouts) get up to 3 attempts with backoff; a participant whose provider still fails is skipped with a notice in the transcript
 
 ### Web Access
@@ -368,7 +369,7 @@ ConsensusApp — orchestrator, state management, event emitter
     ├── Moderator — turn flow, AI generation, summaries
     ├── DiscussionMethod (methods/) — pluggable analytical frameworks
     │     ├── PhaseHandler (methods/phase_handler.py) — composable phase ABC
-    │     ├── 18 method classes assembled from 68 phase handlers
+    │     ├── 19 method classes assembled from 71 phase handlers
     │     ├── MethodRecommender (methods/recommender.py) — LLM-based method classification
     │     ├── panel_diversity.py — same-model estimator-panel warning
     │     └── methods/phases/ — reusable handler implementations + helpers

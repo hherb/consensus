@@ -1,8 +1,8 @@
 # HANDOVER
 
-_Last updated: 2026-12-30. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #203 and the
-PR that adds password reset by email. The suite is at **5079 passed, 9
+_Last updated: 2027-01-01. `main` is at **v2.0.0** (released 2026-07-20) plus
+everything merged since (git history; contracts below), up to PR #204 and the
+PR that adds Argument Mapping. The suite is at **5143 passed, 9
 skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
 with a working bubblewrap (each skips the other's sandbox tests)._
 
@@ -10,11 +10,11 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 
 | Area | State |
 |------|-------|
-| Discussion methods | 18 methods, all reviewed/repaired; composable `PhaseHandler` library (68 handlers) |
+| Discussion methods | 19 methods; composable `PhaseHandler` library (71 handlers) |
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
-| Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS) |
-| Tests | 5079 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping when the next version ships** (`index.html`: 18 → 19 twice, +13 → +14; `methods.html`: the count and a card) |
+| Tests | 5143 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -364,14 +364,8 @@ doc naming the old file.
 
 ### Left over from the 2026-12-18 docs audit (no issue filed yet)
 
-- **A user-created prompt never replaces a default** for the same
-  role/target/task: `get_prompt_by_task` orders by `is_default DESC`. Possibly
-  intended; ask the repo owner.
 - **No live-view path to change the devil's advocate after start**: the
   backend supports it (#104), but Set DA exists only on the setup roster.
-- **Server keys in `--multi-user`** still serve unmodified seeded providers,
-  though DEPLOYMENT.md says a shared server stores none. BYOK-only is one
-  line in `resolve_provider_api_key`; the repo owner's call.
 
 ### Deferred follow-ups (no issue filed)
 
@@ -391,14 +385,20 @@ doc naming the old file.
   `gather_evidence` and ACH `present_evidence` into evidence tracking; richer
   source picker.
 - Packaging: `make_icns.sh` needs Pillow on system python3; icons blur small.
-- No JS test harness: UI-only behaviour (Attach-evidence button, SSE reopen,
-  the #96 and #81 notices) is verified by reading only.
+- Argument Mapping: raters see earlier ratings (as in MCDA); no links between
+  branches and no graph view. Run with one 3B local model so far.
+- No DOM test harness: UI-only behaviour (Attach-evidence button, SSE reopen,
+  the #96 and #81 notices) is verified by hand only. A module with few
+  dependencies can be tested in Node, as `tests/test_render_markdown.py` and
+  `tests/test_structured_form.py` do (skipped without Node).
 
 ### Open GitHub issues
 
-- None.
-- Suggested next: a ⬜ item in `ROADMAP.md` (Argument Mapping,
-  Tournament / Superforecasting, lazy message loading).
+- #206: after three rejected tool calls the transcript says "produced no
+  visible output". #207: any HTTP 400 that mentions a tool is reported as a
+  model without tool support.
+- Suggested next: a ⬜ item in `ROADMAP.md` (Tournament / Superforecasting,
+  lazy message loading).
 
 ## Conventions and gotchas for the next session
 
@@ -409,9 +409,14 @@ doc naming the old file.
 - **Every condition-based phase (`rounds=0`) needs a give-up cap** so an
   unparseable group cannot loop forever (`MAX_*_ATTEMPTS` / `MAX_*_ROUNDS`
   constants — no magic numbers, per `docs/llm/golden_rules.md`).
+- **A tool description over 1024 characters reaches the model as its first
+  line only** (`MAX_TOOL_DESCRIPTION`; OpenAI answers a longer one with HTTP
+  400). The human form shows all of it, so any list in it must also be in the
+  system prompt.
 - **Structured conversions include a required `reasoning` field**, rendered
   before the data display so a validated payload reads as a real contribution.
-  Exceptions: `submit_beliefs` declares it optional; `submit_claims` has none.
+  Exceptions: `submit_beliefs` declares it optional; the `submit_claims` of
+  Counterfactual Stress Testing has none (Argument Mapping's requires it).
   Dynamic-key maps (belief distributions, matrix ratings) declare
   `additionalProperties` rather than enumerating keys.
 - **Never derive a phase turn order from the incoming `entity_ids` by
@@ -478,3 +483,9 @@ doc naming the old file.
 - **#139, #128 (2026-12-29):** email confirmation is optional
   (`CONSENSUS_SMTP_*`), and an unverified provider email opens no account.
 - **#156 (2026-12-27):** `add_document` keeps its `fidelity` default.
+- **Prompts (2026-12-31):** the newest user-created prompt for a
+  role/target/task replaces the default.
+- **Server keys (2026-12-31):** in `--multi-user` a provider key set on the
+  server keeps serving visitors who use the unmodified built-in provider.
+- **Argument Mapping (2026-12-31):** Claims → Argue → Rate, no graph view;
+  design in `docs/superpowers/specs/2026-12-31-argument-mapping-design.md`.

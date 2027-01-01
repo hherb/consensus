@@ -2,7 +2,7 @@
 
 ## Overview
 
-Deploy Consensus as a public BYOK (Bring Your Own Key) service on Oracle Cloud's Always Free Tier. Users provide their own LLM API keys — no keys stored server-side. Zero ongoing cost.
+Deploy Consensus as a public BYOK (Bring Your Own Key) service on Oracle Cloud's Always Free Tier. Users provide their own LLM API keys, and the server never stores those. Set no provider key in the server's environment or `.env`: one that is set serves every visitor who uses the unmodified built-in provider, at your expense. Zero ongoing cost.
 
 > **Status:** this was the original plan. Every code change in section 2 has
 > since been implemented (see "Implemented as" under each phase), and
@@ -70,7 +70,7 @@ database is deleted. Only `POST /api/<method>` creates a session.
 
 ### Phase 2: Client-Side API Key Management (Critical)
 
-**Problem:** API keys are stored in `~/.consensus/.env` on the server. Multi-user deployment cannot share a server-side env file.
+**Problem:** In desktop and single-user mode, API keys are stored in `~/.consensus/.env` on the server. Multi-user deployment cannot share a server-side env file.
 
 **Solution:** Keys stay in the browser, sent per-request via HTTP headers.
 

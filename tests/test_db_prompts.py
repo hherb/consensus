@@ -36,6 +36,18 @@ class TestPrompts:
         row = tmp_db.get_prompt_by_task("participant", "human", "nonexistent_task_xyz")
         assert row is None
 
+    def test_newest_user_prompt_replaces_the_default(self, tmp_db):
+        key = ("participant", "ai", "turn")
+        default = tmp_db.get_prompt_by_task(*key)
+        assert default["is_default"] == 1
+        tmp_db.save_prompt(None, "Older", *key, "older")
+        newest = tmp_db.save_prompt(None, "Newer", *key, "newer")
+        assert tmp_db.get_prompt_by_task(*key)["content"] == "newer"
+        assert [p["id"] for p in tmp_db.get_prompts(*key) if p["in_use"]] == [
+            newest]
+        tmp_db.delete_prompt(newest)
+        assert tmp_db.get_prompt_by_task(*key)["content"] == "older"
+
     def test_get_prompts_filter_by_role(self, tmp_db):
         prompts = tmp_db.get_prompts(role="moderator")
         assert all(p["role"] == "moderator" for p in prompts)
