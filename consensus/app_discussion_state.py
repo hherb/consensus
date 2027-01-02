@@ -85,14 +85,15 @@ def load_discussion(
 
 
 def _next_turn_number(db: Database, discussion_id: int) -> int:
-    """The turn about to be taken: one past the last participant's.
+    """The turn about to be taken: one past the last one a speaker took.
 
-    Other messages do not count.  A notice posted once a turn has closed
-    (phase transition, pause, conclusion) is stored under the upcoming turn,
+    Only a speaker's message counts, and the notice for a skipped AI turn is
+    one.  A notice posted once a turn has closed (phase transition, pause,
+    conclusion) or an expert's answer may be stored under the upcoming turn,
     so counting it skips that turn, and a speaker loses theirs to
     ``max_rounds`` (#215).
     """
-    return db.get_max_turn_number(discussion_id, role="participant") + 1
+    return db.get_last_turn_taken(discussion_id) + 1
 
 
 def discussion_from_db(db: Database, discussion_id: int) -> Optional[Discussion]:
@@ -167,9 +168,7 @@ def discussion_from_db(db: Database, discussion_id: int) -> Optional[Discussion]
         saved_turn = method_state.get("_turn_index_turn")
         if (isinstance(saved_idx, int) and isinstance(saved_turn, int)
                 and 0 <= saved_idx < len(turn_order)):
-            last_participant_turn = db.get_max_turn_number(
-                discussion_id, role="participant")
-            if saved_turn > last_participant_turn:
+            if saved_turn > db.get_last_turn_taken(discussion_id):
                 current_turn_index = saved_idx
 
     # Restore member roles from DB

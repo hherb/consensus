@@ -54,22 +54,27 @@ the other participants' forecast turns, those of a moderator who also takes
 turns included. Delphi-style anonymisation would not do here — the number is
 the anchor, not the name — and the Brier scores that weight later panels are
 only worth having if the forecasts behind them were independent. A moderator
-that quotes a forecast in its summary can still leak one, as in Delphi; its
-summary prompt tells it not to. Only an AI's context is filtered: a human reads
-the transcript. The update round hides nothing: that is the point of it.
+that quotes a forecast can still leak one, as in Delphi. Its summary prompt
+tells it not to, but the Final Synthesis of a question concluded in this round
+cites every number and stays in view when the question is continued (#217).
+Only an AI's context is filtered: a human reads the transcript. The update
+round hides nothing: that is the point of it.
 
 After a Triage handoff, what the participants said before it stays visible
 (#211, repo owner's call, 2027-01-02): those are facts to forecast from, not
 forecasts. `init_db_state` stores the id of the last message before the method
 began (`UNFILTERED_THROUGH_KEY`), and the context builder filters only what
-came later. A probability someone volunteers at intake is therefore visible.
+came later, and what the "summary" context strategy condensed: a stand-in has
+id 0. A probability someone volunteers at intake is therefore visible.
 
 Only forecasts are hidden (#214, repo owner's call, 2027-01-02). A turn is
-known by the forecast line or the "No forecast recorded" note that every turn
-carries, or as the condensed stand-in the "summary" context strategy makes of
-an older turn. What a participant says that is nobody's turn — news given to
-continue a concluded question, or sent while it is paused — is evidence and
-stays visible, and so is a number volunteered there.
+known by the forecast line or the "No forecast recorded" note. A blank turn, a
+pass and the notice for a skipped turn carry neither, and hold no number. The
+stand-in the "summary" context strategy makes of an older turn is hidden
+whatever it condenses, since it cannot be told apart. What a participant says
+that is nobody's turn — news given to continue a concluded question, or sent
+while it is paused — is evidence and stays visible, and so is a number
+volunteered there.
 
 The moderator is as blind as the panel until the update round, so a discussion
 concluded before it gets its own conclusion prompt, which quotes the

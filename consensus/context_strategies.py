@@ -179,9 +179,10 @@ def _load_summary(
 
     The most recent *window_size* messages are returned verbatim.
     For everything before them, storyboard summaries are used as
-    synthetic system messages that give the AI a compressed view
-    of earlier discussion.  If no storyboard entries exist for the
-    older portion, falls back to the sliding-window strategy.
+    synthetic moderator messages, each under its turn's speaker, that
+    give the AI a compressed view of earlier discussion.  If no
+    storyboard entries exist for the older portion, falls back to the
+    sliding-window strategy.
     """
     total = db.get_messages_count(discussion_id)
     if total <= window_size:

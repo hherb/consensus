@@ -165,19 +165,22 @@ class ForecastHandler(_ForecastPhase):
         Anonymising them, as Delphi does, would not do: here the number
         *is* the anchor, and the Brier scores that weight later panels are
         only worth having if the forecasts behind them were independent.
-        A turn is known by ``FORECAST_LABEL`` or ``NO_FORECAST_NOTE``, or as
-        the "summary" context strategy's condensed stand-in for one; a
-        moderator who also takes turns forecasts like anyone else.
+        A turn is known by ``FORECAST_LABEL`` or ``NO_FORECAST_NOTE``; a
+        moderator who also takes turns forecasts like anyone else.  The
+        "summary" context strategy's stand-in for an older turn is hidden
+        whatever it condenses: it has no id, so it cannot be told apart.
 
         Everything else stays (#214, repo owner's call, 2027-01-02): the
         moderator's messages, and what a participant says that is nobody's
         turn — news given to continue a concluded question, or sent while it
         is paused.  That is evidence, and a number volunteered there is
-        visible.  A moderator that quotes a forecast in its summary can still
-        leak one, as in Delphi; its summary prompt tells it not to.  The
+        visible.  A moderator that quotes a forecast can still leak one, as
+        in Delphi.  Its summary prompt tells it not to, but the Final
+        Synthesis of a question concluded in this round cites every number
+        and stays in view when the question is continued (#217).  The
         speaker's own earlier turns (``role == "assistant"``) stay too, and
         messages from before the method began skip this filter
-        (``UNFILTERED_THROUGH_KEY``, #211).
+        (``UNFILTERED_THROUGH_KEY``, #211) unless they were condensed.
         """
         is_turn = any(mark in content for mark in (
             FORECAST_LABEL, NO_FORECAST_NOTE, CONDENSED_TURN_PREFIX))

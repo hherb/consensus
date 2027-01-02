@@ -2,7 +2,7 @@
 
 _Last updated: 2027-01-02. `main` is at **v2.0.0** (released 2026-07-20) plus
 everything merged since (git history; contracts below), up to PR #213 and the
-PR for #214 and #215. The suite is at **5382 passed, 9 skipped** on macOS;
+PR for #214 and #215. The suite is at **5384 passed, 9 skipped** on macOS;
 last run on Linux before PR #200: 4925 passed, 12 skipped with a working
 bubblewrap (each skips the other's sandbox tests)._
 
@@ -14,7 +14,7 @@ bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping and Superforecasting when the next version ships** (`index.html`: 18 → 20 twice, +13 → +15; `methods.html`: the count and two cards) |
-| Tests | 5382 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~30 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5384 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~30 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -275,14 +275,16 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   forecast turns, a participating moderator's included, and the context
   builder skips them. A turn is known by `FORECAST_LABEL` or
   `NO_FORECAST_NOTE`, so **keep one of the two in every turn** — one without
-  either is shown to everyone — and the "summary" strategy's stand-in for an
-  older turn by `context_strategies.CONDENSED_TURN_PREFIX`. Everything else
-  stays: the moderator's messages, notices, and what a participant says that
-  is nobody's turn (news given to continue, or sent while paused), a number
-  volunteered there included. The moderator is blind too, so
-  `get_conclusion_prompt` quotes the turns itself when the discussion is
-  concluded in that round. What was said **before a Triage handoff** skips the
-  filter (#211): `init_db_state` stores the last message id under
+  either is shown to everyone. The "summary" strategy's stand-in for an older
+  turn (`context_strategies.CONDENSED_TURN_PREFIX`) has id 0 and is hidden
+  whatever it condenses. Everything else stays: the moderator's messages,
+  notices, and what a participant says that is nobody's turn (news given to
+  continue, or sent while paused), a number volunteered there included. The
+  moderator is blind too, so `get_conclusion_prompt` quotes the turns itself
+  when the discussion is concluded in that round; that Final Synthesis cites
+  every number and stays in view if the question is then continued (#217).
+  What was said **before a Triage handoff** skips the filter (#211), unless it
+  was condensed: `init_db_state` stores the last message id under
   `UNFILTERED_THROUGH_KEY`, and a later method that hides turns but should
   show the Triage intake sets the same key.
 - A forecast arrives through the forced `submit_forecast` tool; the free-text
@@ -312,10 +314,13 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   turn **before**, next to a fresh `stamp_turn_index`, or a reload takes it for
   the speaker's turn and skips them; the stamp holds until a participant
   speaks, whatever notices are stored in between. **The turn number is
-  restored from participant messages only** (#215, `_next_turn_number`, on
-  reopen and on reload): a notice posted once a turn has closed is stored
-  under the upcoming turn, and counting it cost the round's last speaker
-  their turn under `max_rounds`. Tests: `tests/test_reopened_method_result.py`,
+  restored from the speakers' messages only** (#215, `_next_turn_number` and
+  `db.get_last_turn_taken`, on reopen and on reload): a notice posted once a
+  turn has closed, or an expert's answer, is stored under the upcoming turn,
+  and counting it cost the round's last speaker their turn under
+  `max_rounds`. The notice for a skipped AI turn has the participant role and
+  counts. A discussion concluded mid-round and reopened still ends its last
+  round early (#218). Tests: `tests/test_reopened_method_result.py`,
   `tests/test_turn_number_restore.py` (mutation-checked).
 - Not built: see the Superforecasting row in `ROADMAP.md`.
 
@@ -343,7 +348,7 @@ A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
 **Watch:** `methods/base.py` (499), `pricing.py` (498),
-`app_discussion_state.py` (485) and `tools_document/handlers_rag.py` (484):
+`app_discussion_state.py` (484) and `tools_document/handlers_rag.py` (484):
 split before the next addition. `auth/database.py` (471), `static/auth.js`
 (470) and `server/routes_auth.py` (465) are getting close.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
@@ -401,9 +406,15 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- None once the PR for #214 and #215 is merged. Suggested next: a ⬜ item in
-  `ROADMAP.md` (lazy message loading, Adversarial Decomposition, the
-  counterfactual dependency graph), or the live-view devil's-advocate gap.
+- **#217** — Superforecasting: the Final Synthesis of a question concluded in
+  the blind round cites every forecast, and stays in view when the question is
+  continued. Needs the repo owner's call: hide it in that round or not.
+- **#218** — a discussion concluded mid-round and reopened ends its last round
+  early: the rotation restarts, but rounds are counted by turn number.
+- #214 and #215 close when their PR (#216) is merged. Suggested next after
+  these: a ⬜ item in `ROADMAP.md` (lazy message loading, Adversarial
+  Decomposition, the counterfactual dependency graph), or the live-view
+  devil's-advocate gap.
 
 ## Conventions and gotchas for the next session
 

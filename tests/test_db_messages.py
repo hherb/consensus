@@ -27,16 +27,19 @@ class TestMessages:
         assert msgs[0]["model_used"] == "gpt-4"
         assert msgs[0]["total_tokens"] == 30
 
-    def test_get_max_turn_number(self, tmp_db, sample_ai_entity):
+    def test_get_last_turn_taken(self, tmp_db, sample_ai_entity):
         did = tmp_db.create_discussion("T", sample_ai_entity)
         tmp_db.add_message(did, sample_ai_entity, "A", "participant", turn_number=1)
         tmp_db.add_message(did, sample_ai_entity, "B", "participant", turn_number=5)
         tmp_db.add_message(did, sample_ai_entity, "C", "participant", turn_number=3)
-        assert tmp_db.get_max_turn_number(did) == 5
+        tmp_db.add_message(did, sample_ai_entity, "D", "system", turn_number=6)
+        expert = tmp_db.add_entity("Oracle", "expert")
+        tmp_db.add_message(did, expert, "E", "participant", turn_number=7)
+        assert tmp_db.get_last_turn_taken(did) == 5
 
-    def test_get_max_turn_number_empty(self, tmp_db, sample_ai_entity):
+    def test_get_last_turn_taken_empty(self, tmp_db, sample_ai_entity):
         did = tmp_db.create_discussion("T", sample_ai_entity)
-        assert tmp_db.get_max_turn_number(did) == 0
+        assert tmp_db.get_last_turn_taken(did) == 0
 
     def test_add_message_with_cost(self, tmp_db, sample_ai_entity):
         did = tmp_db.create_discussion("T", sample_ai_entity)

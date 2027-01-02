@@ -197,7 +197,7 @@ async def test_a_message_sent_while_paused_is_nobodys_turn(tmp_db):
     """As with "continue": a reload must not skip the first speaker."""
     disc, *_ = await _forecast_once(tmp_db)
     assert "error" not in reopen_discussion(disc, tmp_db)
-    for _ in range(2):  # the reloaded turn number runs ahead of the saved one
+    for _ in range(2):  # a second message must not move the turn either
         submit_human_message(disc, tmp_db, disc.current_speaker.id, "News.")
         disc = discussion_from_db(tmp_db, disc.id)
         assert disc.current_speaker.name == "P1"
@@ -209,7 +209,9 @@ def test_a_message_sent_while_paused_before_any_turn(tmp_db, method):
         tmp_db, method, n_participants=2, topic=TOPIC)
     pause_discussion(disc, tmp_db)
     submit_human_message(disc, tmp_db, disc.current_speaker.id, "News.")
-    assert discussion_from_db(tmp_db, disc.id).current_speaker.name == "P1"
+    loaded = discussion_from_db(tmp_db, disc.id)
+    assert loaded.current_speaker.name == "P1"
+    assert loaded.turn_number == disc.turn_number == 1
 
 
 @pytest.mark.parametrize("ai_moderator", [False, True])

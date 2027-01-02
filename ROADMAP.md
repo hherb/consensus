@@ -5,7 +5,7 @@ This document tracks planned and implemented features for Consensus, grouped by 
 | Status | Feature | Details |
 |--------|---------|---------|
 | **Discussion Continuity** | | |
-| ✅ Done | Resume previous discussions | `app.load_discussion()`, `app.resume_discussion()`, `app.reopen_discussion()`; exposed via desktop bridge and REST API. A finished method runs one more full round after a reopen and announces its new result, if it has one (#212); a reopened or reloaded discussion resumes at the turn it stopped at, so a raised round limit gives everyone their turn (#215) |
+| ✅ Done | Resume previous discussions | `app.load_discussion()`, `app.resume_discussion()`, `app.reopen_discussion()`; exposed via desktop bridge and REST API. A finished method runs one more full round after a reopen and announces its new result, if it has one (#212); a reopened or reloaded discussion resumes at the turn it stopped at, so a discussion stopped by its round limit gets a whole extra round (#215; one concluded mid-round does not yet, #218) |
 | ✅ Done | Dynamic participation | Entities can be added or removed from an ongoing discussion mid-session; every roster/role change goes through `app_discussion_rotation.update_rotation`, so the change survives phase transitions and reloads (#104) and is persisted in one transaction (#107); a failed save leaves the live session unchanged and tells the user (#147), and a `method_state` JSON cannot encode is reported, never saved as `{}` (#150) |
 | **Institutional Memory** | | |
 | ✅ Done | Long-term memory for AI participants | Persistent memory across discussions so AIs can build on prior reasoning and positions |

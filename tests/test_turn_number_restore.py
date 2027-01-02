@@ -6,11 +6,14 @@ the highest stored one therefore skipped that turn, and ``max_rounds`` counts
 rounds by turn number: the speaker at the end of the round lost their turn.
 """
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from consensus.app_discussion_flow import (
     complete_turn,
     conclude_discussion,
+    generate_ai_turn,
     submit_human_message,
 )
 from consensus.app_discussion_state import (
@@ -19,6 +22,7 @@ from consensus.app_discussion_state import (
     reopen_discussion,
     resume_discussion,
 )
+from consensus.models import AIConfig, EntityType
 from tests.flow_e2e_helpers import MAX_E2E_TURNS, start_method_discussion
 
 TOPIC = "Will the new metro line open before the end of 2028?"
@@ -86,6 +90,42 @@ async def test_a_reload_keeps_the_turn_number(tmp_db):
         tmp_db, "superforecasting", n_participants=2, topic=TOPIC)
     await _take_turn(disc, moderator, tmp_db, pricing)
     assert "error" not in pause_discussion(disc, tmp_db)
+
+    loaded = discussion_from_db(tmp_db, disc.id)
+
+    assert loaded.turn_number == disc.turn_number == 2
+    assert loaded.current_speaker.name == "P2"
+
+
+async def test_a_skipped_ai_turn_counts_as_a_turn(tmp_db):
+    """Its notice is stored with the participant role, so the turn is taken."""
+    disc, moderator, pricing, _, parts = start_method_discussion(
+        tmp_db, "superforecasting", n_participants=2, topic=TOPIC)
+    parts[0].entity_type, parts[0].ai_config = EntityType.AI, AIConfig()
+    moderator.generate_turn = AsyncMock(side_effect=RuntimeError("boom"))
+    skipped = await generate_ai_turn(disc, moderator, tmp_db, pricing)
+    assert skipped["skipped"] is True
+    await complete_turn(disc, moderator, tmp_db, pricing,
+                        get_state_fn=lambda: {}, moderator_summary="Skipped.")
+
+    loaded = discussion_from_db(tmp_db, disc.id)
+
+    assert loaded.turn_number == disc.turn_number == 2
+    assert loaded.current_speaker.name == "P2"
+
+
+async def test_an_experts_answer_is_nobodys_turn(tmp_db):
+    """Asked between two turns, it is stored under the turn P2 has yet to take.
+
+    The consultation itself needs an MCP server (`app_api/mcp_experts.py`);
+    this stores the row it stores.
+    """
+    disc, moderator, pricing, _, _ = start_method_discussion(
+        tmp_db, "superforecasting", n_participants=3, topic=TOPIC)
+    await _take_turn(disc, moderator, tmp_db, pricing)
+    expert = tmp_db.add_entity("Oracle", "expert")
+    tmp_db.add_message(disc.id, expert, "The contract was cancelled.",
+                       "participant", turn_number=disc.turn_number)
 
     loaded = discussion_from_db(tmp_db, disc.id)
 
