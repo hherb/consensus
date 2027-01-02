@@ -189,21 +189,25 @@ class ResolveCruxHandler(PhaseHandler):
     # ------------------------------------------------------------------
 
     def should_advance(self, discussion: Discussion) -> bool:
-        """Advance when every participant has a recorded resolution.
+        """Advance after a round, once every participant has a resolution.
+
+        Never before a full round has run: in a reopened discussion the
+        resolutions recorded before the reopen still count (#212).
 
         The belief-shift metric needs both ends per participant, so
         stragglers whose resolutions could not be parsed get further
         rounds (up to ``MAX_RESOLVE_ROUNDS``) rather than being cut
         off after the first.  When the roster is unknown (empty
-        ``turn_order``), fall back to advancing once any resolution
-        has been recorded and a full round has run.
+        ``turn_order``), any recorded resolution is enough.
         """
         state = discussion.method_state
+        phase_round = state.get("phase_round", 1)
+        if phase_round <= 1:
+            return False
         participant_ids = set(discussion.turn_order)
         if participant_ids and participant_ids.issubset(
                 entities_with_resolutions(state)):
             return True
-        phase_round = state.get("phase_round", 1)
         if phase_round > MAX_RESOLVE_ROUNDS:
             logger.warning(
                 "Resolution reached round %d; concluding with %d "
@@ -213,7 +217,7 @@ class ResolveCruxHandler(PhaseHandler):
             return True
         if participant_ids:
             return False  # roster known: keep waiting for stragglers
-        return bool(state.get("resolutions")) and phase_round > 1
+        return bool(state.get("resolutions"))
 
     def next_phase(self, discussion: Discussion) -> str | None:
         """Assemble the crux_map artifact, then end (resolve is last).

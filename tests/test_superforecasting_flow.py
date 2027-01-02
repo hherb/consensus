@@ -13,9 +13,11 @@ from consensus.app_discussion_flow import (
     complete_turn,
     submit_human_message,
     submit_human_structured_message,
+    submit_moderator_message,
     switch_discussion_method,
 )
 from consensus.app_discussion_setup import start_discussion
+from consensus.app_discussion_state import discussion_from_db
 from consensus.methods import get_method
 from consensus.methods.phases._forecast_helpers import (
     OUTCOME_NO,
@@ -231,6 +233,60 @@ async def test_a_triage_handoff_also_looks_up_the_track_record(tmp_db):
     record = disc.method_state["track_record"]
     assert record[str(parts[0].id)]["resolved"] == 1
     assert record[str(parts[0].id)]["weight"] > NEUTRAL_WEIGHT
+
+
+@pytest.mark.parametrize("reload", [False, True])
+async def test_the_blind_round_shows_the_triage_intake(tmp_db, reload):
+    """Facts given before the handoff are evidence, not a forecast (#211)."""
+    # Message ids are shared by all discussions: they are not a count.
+    other, *_, others = start_method_discussion(
+        tmp_db, "open_discussion", n_participants=1, topic="Something else")
+    for _ in range(5):
+        submit_human_message(other, tmp_db, others[0].id, "Hm.")
+    disc, moderator, pricing, _, parts = start_method_discussion(
+        tmp_db, "triage", n_participants=2, topic=TOPIC)
+    submit_human_message(disc, tmp_db, parts[0].id,
+                         "The council cancelled the contract yesterday.")
+    assert "error" not in switch_discussion_method(
+        disc, tmp_db, "superforecasting")
+    disc.turn_order, disc.current_turn_index = [p.id for p in parts], 0
+    assert "error" not in submit_human_message(
+        disc, tmp_db, parts[0].id,
+        "I make it 30% — the tunnelling is behind schedule.")
+    if reload:
+        disc = discussion_from_db(tmp_db, disc.id)
+        moderator = Moderator(disc, tmp_db)
+
+    context = await moderator._build_context(
+        "sys", "task", current_entity_id=parts[1].id)
+    blob = " ".join(str(m["content"]) for m in context)
+    assert "[P1]: The council cancelled the contract yesterday." in blob
+    assert "30%" not in blob and "tunnelling" not in blob
+
+
+async def test_a_condensed_turn_stays_hidden_after_a_handoff(tmp_db):
+    """The summary strategy's stand-ins have no id to place them by."""
+    disc, moderator, pricing, _, parts = start_method_discussion(
+        tmp_db, "triage", n_participants=2, topic=TOPIC)
+    for _ in range(3):  # lift the marker above any storyboard row id
+        submit_human_message(disc, tmp_db, parts[0].id, "Intake.")
+    switch_discussion_method(disc, tmp_db, "superforecasting")
+    disc.turn_order, disc.current_turn_index = [p.id for p in parts], 0
+    submit_human_message(disc, tmp_db, parts[0].id, "I make it 30%.")
+    await complete_turn(disc, moderator, tmp_db, pricing,
+                        get_state_fn=lambda: {},
+                        moderator_summary="P1 says 30%.")
+    for _ in range(2):
+        submit_moderator_message(disc, tmp_db, "Carry on.")
+    window = 2
+    tmp_db.update_member_context_strategy(
+        disc.id, parts[1].id, "summary", window)
+
+    loaded = await moderator._load_context_messages(parts[1].id)
+    assert any("30%" in m.content for m in loaded), "the summary is loaded"
+    shown = await moderator._build_context(
+        "sys", "task", current_entity_id=parts[1].id)
+    assert "30%" not in str(shown)
 
 
 def test_a_failed_handoff_leaves_triage_in_place(tmp_db, monkeypatch):

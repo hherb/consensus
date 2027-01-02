@@ -8,6 +8,7 @@ from ..context_strategies import (
     load_context_messages, load_context_messages_async,
 )
 from ..methods import get_active_method
+from ..methods.phase_types import UNFILTERED_THROUGH_KEY
 from ..models import EntityType
 from ..tools_image import build_image_content_blocks
 
@@ -85,9 +86,12 @@ class ContextMixin:
         'assistant' role, all others become 'user' role with speaker prefix.
 
         If a discussion method provides a ``filter_context_message`` hook,
-        each message is passed through it (e.g. for Delphi anonymisation).
+        each message is passed through it (e.g. for Delphi anonymisation),
+        except those the method marked with ``UNFILTERED_THROUGH_KEY``.
         """
         method = get_active_method(self.discussion)
+        unfiltered_through = self.discussion.method_state.get(
+            UNFILTERED_THROUGH_KEY, 0)
         messages: list[dict] = [{"role": "system", "content": system_prompt}]
 
         messages.append({
@@ -109,7 +113,8 @@ class ContextMixin:
                 role = "user"
                 content = f"[{msg.entity_name}]: {msg.content}"
 
-            if method:
+            # A condensed older turn has id 0, so it cannot be placed: filter it.
+            if method and not 0 < msg.id <= unfiltered_through:
                 content = method.filter_context_message(
                     msg.entity_name, content, role, self.discussion,
                     current_entity_id=current_entity_id)

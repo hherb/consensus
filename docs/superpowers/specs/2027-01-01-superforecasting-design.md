@@ -59,6 +59,12 @@ still leak one, as in Delphi; its summary prompt tells it not to. Only an AI's
 context is filtered: a human reads the transcript. The update round hides
 nothing: that is the point of it.
 
+After a Triage handoff, what the participants said before it stays visible
+(#211, repo owner's call, 2027-01-02): those are facts to forecast from, not
+forecasts. `init_db_state` stores the id of the last message before the method
+began (`UNFILTERED_THROUGH_KEY`), and the context builder filters only what
+came later. A probability someone volunteers at intake is therefore visible.
+
 The moderator is as blind as the panel until the update round, so a discussion
 concluded before it gets its own conclusion prompt, which quotes the
 participants' turns and says that nobody has revised.

@@ -80,7 +80,7 @@ When a human is the moderator, the summaries and interventions are whatever you 
 
 ## Speaking While Paused
 
-The message box stays open while a discussion is paused. If it is a human participant's turn when you paused, what you send is recorded as that participant's contribution; the turn does not advance, and the contribution is processed once you click **Resume**. Otherwise, what you send is posted as moderator guidance. Text you leave in the box when you click Resume is posted as moderator guidance before the discussion continues.
+The message box stays open while a discussion is paused. If it is a human participant's turn when you paused, what you send is added to the transcript in that participant's name, but it does not count as their turn: they still take it after you click **Resume**. Otherwise, what you send is posted as moderator guidance. Text you leave in the box when you click Resume is posted as moderator guidance before the discussion continues.
 
 ## Participating After Conclusion
 

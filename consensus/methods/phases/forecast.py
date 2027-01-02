@@ -169,7 +169,9 @@ class ForecastHandler(_ForecastPhase):
         its summary can still leak one, as in Delphi; its summary prompt
         tells it not to.  A moderator who also takes turns forecasts like
         anyone else, and those turns are hidden.  The speaker's own earlier
-        turns (``role == "assistant"``) stay too.
+        turns (``role == "assistant"``) stay too.  Messages from before the
+        method began skip this filter (``UNFILTERED_THROUGH_KEY``, #211),
+        except those the "summary" context strategy condensed.
         """
         if role == "assistant":
             return content

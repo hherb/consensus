@@ -305,9 +305,9 @@ class DiscussionMethod(ABC):
                                current_entity_id: int | None = None) -> str:
         """Transform a context message before it's sent to the AI.
 
-        Called by the moderator when building the message context for both
-        participant turns and moderator summaries.  Methods can use this
-        to anonymise speaker names, redact content, etc.
+        Called by the moderator when building the context for participant
+        turns and moderator summaries, for messages after any
+        ``UNFILTERED_THROUGH_KEY``, e.g. to anonymise speakers or redact.
 
         Delegates to the active handler if present.
 

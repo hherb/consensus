@@ -163,7 +163,9 @@ all deactivated profiles for the reactivation UI.
 - `reopen_discussion()` -- moves a `concluded` discussion to `paused` (with
   raised budgets), so participants can be managed before resuming.
 - `continue_discussion(content)` -- reopens a `concluded` discussion as
-  `active` with a new human contribution.
+  `active` with a new human contribution. Both give a method whose last phase
+  is finished one more full round, and announce its new result if the method
+  has a completion message (#212).
 
 Participants can be added or removed, and roles changed, in a started
 discussion; every such change goes through

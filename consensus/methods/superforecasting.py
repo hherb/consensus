@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from ..models import MessageRole
 from .base import DiscussionMethod
+from .phase_types import UNFILTERED_THROUGH_KEY
 from .phases._forecast_helpers import (
     FORECAST_METHOD,
     build_track_record,
@@ -57,12 +58,18 @@ class Superforecasting(DiscussionMethod):
         """Look up each participant's track record at discussion start.
 
         Stored in ``method_state`` so the weights a reload or the
-        conclusion shows are the ones the pooling actually used.
+        conclusion shows are the ones the pooling actually used.  Also marks
+        where the blind round begins: what the participants said at Triage
+        intake is evidence, and the other forecasters may see it (#211).
         """
         entity_ids = (discussion.base_turn_order
                       or [e.id for e in discussion.entities])
-        return {"track_record": build_track_record(
-            db.get_resolved_forecast_rows(self.name), entity_ids)}
+        return {
+            "track_record": build_track_record(
+                db.get_resolved_forecast_rows(self.name), entity_ids),
+            UNFILTERED_THROUGH_KEY: max(
+                (m["id"] for m in db.get_messages(discussion.id)), default=0),
+        }
 
     def get_conclusion_prompt(self, discussion: "Discussion") -> str:
         state = discussion.method_state
@@ -75,8 +82,8 @@ class Superforecasting(DiscussionMethod):
             )
         disclosure = self.panel_composition_disclosure(discussion)
         if state.get("current_phase") == ForecastHandler.phase.name:
-            # Still the blind round: the moderator's own context hides these
-            # turns, and it would otherwise have to invent their reasoning.
+            # Still the blind round: the moderator's own context hides the
+            # forecasts, and it would otherwise have to invent their reasoning.
             turns = "\n\n".join(
                 f"[{m.entity_name}]: {m.content}" for m in discussion.messages
                 if m.role == MessageRole.PARTICIPANT)
