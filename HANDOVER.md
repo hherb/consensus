@@ -1,10 +1,10 @@
 # HANDOVER
 
 _Last updated: 2027-01-02. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #210 and the
-PR for #211 and #212. The suite is at **5377 passed, 9
-skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
-with a working bubblewrap (each skips the other's sandbox tests)._
+everything merged since (git history; contracts below), up to PR #213 and the
+PR for #214 and #215. The suite is at **5384 passed, 9 skipped** on macOS;
+last run on Linux before PR #200: 4925 passed, 12 skipped with a working
+bubblewrap (each skips the other's sandbox tests)._
 
 ## Where the project stands
 
@@ -14,7 +14,7 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping and Superforecasting when the next version ships** (`index.html`: 18 → 20 twice, +13 → +15; `methods.html`: the count and two cards) |
-| Tests | 5377 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~30 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5384 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~30 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -270,21 +270,23 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   The History tab asks "Did it happen?" on a concluded row and then offers
   the other value (`static/history.js` `outcomeHtml`, run in Node by
   `tests/test_history_outcome.py`; the click itself checked by hand).
-- **The first round is blind** (`ForecastHandler.filter_context_message`
-  returns `""` for the other participants' turns, which the context builder
-  then skips). The moderator's messages stay, except the forecast turns of a
-  moderator who also takes part: they are known by `FORECAST_LABEL` or
-  `NO_FORECAST_NOTE`, so keep one of the two in every turn. Anonymising as
-  Delphi does would not do: the number is the anchor, not the name, and an
-  anchored forecast corrupts the Brier record it later earns. The update round
-  deliberately hides nothing. The moderator is blind too, so
-  `get_conclusion_prompt` quotes the turns itself when the discussion is
-  concluded in that round. What was said **before a Triage handoff** stays
-  visible (#211): `init_db_state` stores the last message id under
-  `UNFILTERED_THROUGH_KEY`, and `moderator/context.py` filters only later
-  messages. A condensed older turn (summary strategy) has id 0 and is filtered.
-  A later method that hides turns but should still show the Triage intake sets
-  the same key.
+- **The first round is blind, and hides forecasts only** (#214):
+  `ForecastHandler.filter_context_message` returns `""` for the others'
+  forecast turns, a participating moderator's included, and the context
+  builder skips them. A turn is known by `FORECAST_LABEL` or
+  `NO_FORECAST_NOTE`, so **keep one of the two in every turn** — one without
+  either is shown to everyone. The "summary" strategy's stand-in for an older
+  turn (`context_strategies.CONDENSED_TURN_PREFIX`) has id 0 and is hidden
+  whatever it condenses. Everything else stays: the moderator's messages,
+  notices, and what a participant says that is nobody's turn (news given to
+  continue, or sent while paused), a number volunteered there included. The
+  moderator is blind too, so `get_conclusion_prompt` quotes the turns itself
+  when the discussion is concluded in that round; that Final Synthesis cites
+  every number and stays in view if the question is then continued (#217).
+  What was said **before a Triage handoff** skips the filter (#211), unless it
+  was condensed: `init_db_state` stores the last message id under
+  `UNFILTERED_THROUGH_KEY`, and a later method that hides turns but should
+  show the Triage intake sets the same key.
 - A forecast arrives through the forced `submit_forecast` tool; the free-text
   fallback (`extract_forecast`) takes a JSON `probability` field, and failing
   that a decimal or a percentage, **only when the text names one**, both
@@ -311,11 +313,16 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   (given to `continue_discussion`, or sent while paused) is stored under the
   turn **before**, next to a fresh `stamp_turn_index`, or a reload takes it for
   the speaker's turn and skips them; the stamp holds until a participant
-  speaks, whatever notices are stored in between. Tests:
-  `tests/test_reopened_method_result.py` (mutation-checked).
-- Not built: numeric (non-binary) questions, several outcomes per question,
-  resolution dates, any calibration display beyond the weight line, and
-  extremizing the pool.
+  speaks, whatever notices are stored in between. **The turn number is
+  restored from the speakers' messages only** (#215, `_next_turn_number` and
+  `db.get_last_turn_taken`, on reopen and on reload): a notice posted once a
+  turn has closed, or an expert's answer, is stored under the upcoming turn,
+  and counting it cost the round's last speaker their turn under
+  `max_rounds`. The notice for a skipped AI turn has the participant role and
+  counts. A discussion concluded mid-round and reopened still ends its last
+  round early (#218). Tests: `tests/test_reopened_method_result.py`,
+  `tests/test_turn_number_restore.py` (mutation-checked).
+- Not built: see the Superforecasting row in `ROADMAP.md`.
 
 Tests: `tests/test_superforecasting.py` (maths and phases) and
 `tests/test_superforecasting_flow.py` (real pipeline; the wiring
@@ -340,9 +347,9 @@ refused; `max_rounds` / `cost_limit` 0 = unlimited (repo owner's calls, #146).
 A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
-**Watch:** `methods/base.py` (499), `pricing.py` (498) and
-`tools_document/handlers_rag.py` (484): split before the next addition.
-`app_discussion_state.py` (476), `auth/database.py` (471), `static/auth.js`
+**Watch:** `methods/base.py` (499), `pricing.py` (498),
+`app_discussion_state.py` (484) and `tools_document/handlers_rag.py` (484):
+split before the next addition. `auth/database.py` (471), `static/auth.js`
 (470) and `server/routes_auth.py` (465) are getting close.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
 are over the cap; split them when next touched.
@@ -399,12 +406,15 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- **#214:** news a user gives to continue (or while paused) in Superforecasting's
-  blind round is hidden from the other forecasters; needs the owner's decision.
-- **#215:** a reopened discussion can lose a turn of its raised round limit.
-- Suggested next: a ⬜ item in `ROADMAP.md` (lazy message loading, Adversarial
+- **#217** — Superforecasting: the Final Synthesis of a question concluded in
+  the blind round cites every forecast, and stays in view when the question is
+  continued. Needs the repo owner's call: hide it in that round or not.
+- **#218** — a discussion concluded mid-round and reopened ends its last round
+  early: the rotation restarts, but rounds are counted by turn number.
+- #214 and #215 close when their PR (#216) is merged. Suggested next after
+  these: a ⬜ item in `ROADMAP.md` (lazy message loading, Adversarial
   Decomposition, the counterfactual dependency graph), or the live-view
-  devil's-advocate gap above.
+  devil's-advocate gap.
 
 ## Conventions and gotchas for the next session
 
@@ -496,8 +506,7 @@ doc naming the old file.
   server keeps serving visitors who use the unmodified built-in provider.
 - **Argument Mapping (2026-12-31):** Claims → Argue → Rate, no graph view;
   design in `docs/superpowers/specs/2026-12-31-argument-mapping-design.md`.
-- **Superforecasting (2027-01-01):** build the method with track-record
-  weighting, on yes/no questions the user resolves by hand in the History tab;
-  design in `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
-- **#211 (2027-01-02):** the blind forecasting round shows what was said before
-  a Triage handoff and hides everything after it.
+- **Superforecasting (2027-01-01):** track-record weighting, on yes/no
+  questions the user resolves by hand in the History tab (design: see above).
+- **#211, #214 (2027-01-02):** the blind forecasting round shows what was said
+  before a Triage handoff, and after it hides forecast turns only.

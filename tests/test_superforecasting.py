@@ -338,14 +338,22 @@ class TestPhases:
         disc = _discussion()
         disc.entities = [MOD, ANA, BEN]
         disc.moderator_id = MOD.id
-        hidden = self.method.filter_context_message(
-            "Ana", "[Ana]: I make it 30%", "user", disc,
+        turn = self.method.process_response(
+            "I make it 30%", ANA, _discussion()).display_content
+        form = self.method.process_structured_response(
+            {"probability": 0.3, "reasoning": "Tunnelling is late."},
+            ANA, _discussion()).display_content
+        for shown in (turn, form):
+            assert self.method.filter_context_message(
+                "Ana", f"[Ana]: {shown}", "user", disc,
+                current_entity_id=BEN.id) == ""
+        # What is nobody's turn is evidence, not a forecast (#214).
+        assert self.method.filter_context_message(
+            "Ana", "[Ana]: The contract was cancelled", "user", disc,
             current_entity_id=BEN.id)
-        assert hidden == ""
         own = self.method.filter_context_message(
-            "Ben", "My earlier note", "assistant", disc,
-            current_entity_id=BEN.id)
-        assert own == "My earlier note"
+            "Ben", turn, "assistant", disc, current_entity_id=BEN.id)
+        assert own == turn, "a forecaster keeps their own forecast"
         assert self.method.filter_context_message(
             "Mod", "[Mod]: Your turn, Ben", "user", disc,
             current_entity_id=BEN.id), "it carries the handoffs"

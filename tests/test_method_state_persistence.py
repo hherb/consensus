@@ -193,7 +193,7 @@ class TestTurnIndexRestore:
 
 
 class TestTurnNumberRestore:
-    """load_discussion must restore turn_number = max(turn) + 1."""
+    """load_discussion restores turn_number: the last turn taken + 1."""
 
     def test_turn_number_is_max_plus_one(self, tmp_db):
         disc, mod, parts = _make_db_discussion(tmp_db, "open_discussion")
