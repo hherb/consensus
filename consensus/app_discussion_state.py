@@ -84,6 +84,17 @@ def load_discussion(
     return (discussion, moderator)
 
 
+def _next_turn_number(db: Database, discussion_id: int) -> int:
+    """The turn about to be taken: one past the last participant's.
+
+    Other messages do not count.  A notice posted once a turn has closed
+    (phase transition, pause, conclusion) is stored under the upcoming turn,
+    so counting it skips that turn, and a speaker loses theirs to
+    ``max_rounds`` (#215).
+    """
+    return db.get_max_turn_number(discussion_id, role="participant") + 1
+
+
 def discussion_from_db(db: Database, discussion_id: int) -> Optional[Discussion]:
     """Rebuild a discussion from its stored rows, turn position included.
 
@@ -133,9 +144,8 @@ def discussion_from_db(db: Database, discussion_id: int) -> Optional[Discussion]
     current_turn_index = 0
     turn_number = 0
     if status in ("active", "paused") and turn_order and msgs:
-        # Live invariant after advance_turn: turn_number is one past the
-        # last recorded turn (matches reopen/continue restore paths).
-        turn_number = db.get_max_turn_number(discussion_id) + 1
+        # Live invariant after advance_turn (matches the reopen path).
+        turn_number = _next_turn_number(db, discussion_id)
         # Find the last participant message to determine next speaker
         last_participant = next(
             (m for m in reversed(msgs)
@@ -145,7 +155,6 @@ def discussion_from_db(db: Database, discussion_id: int) -> Optional[Discussion]
         if last_participant and last_participant.entity_id in turn_order:
             last_idx = turn_order.index(last_participant.entity_id)
             current_turn_index = (last_idx + 1) % len(turn_order)
-        turn_number = max(turn_number, 1)
 
         # Prefer the stamped live index over the heuristic when it is
         # provably fresh.  A mid-round phase transition resets the
@@ -357,7 +366,7 @@ def _reopen(discussion: Discussion, db: Database, status: str,
     # Restore turn state so the discussion can continue
     if discussion.turn_order:
         discussion.current_turn_index = 0
-    discussion.turn_number = db.get_max_turn_number(discussion.id) + 1
+    discussion.turn_number = _next_turn_number(db, discussion.id)
     stamp_turn_index(discussion)
     # Increase budgets so exhausted rounds/cost don't immediately re-trigger
     _increase_budgets(discussion, db)
