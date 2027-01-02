@@ -82,8 +82,8 @@ class Superforecasting(DiscussionMethod):
             )
         disclosure = self.panel_composition_disclosure(discussion)
         if state.get("current_phase") == ForecastHandler.phase.name:
-            # Still the blind round: the moderator's own context hides these
-            # turns, and it would otherwise have to invent their reasoning.
+            # Still the blind round: the moderator's own context hides the
+            # forecasts, and it would otherwise have to invent their reasoning.
             turns = "\n\n".join(
                 f"[{m.entity_name}]: {m.content}" for m in discussion.messages
                 if m.role == MessageRole.PARTICIPANT)

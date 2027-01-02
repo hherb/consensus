@@ -200,8 +200,9 @@ Special actions during the active phase:
 While paused:
 - Participants can be added or removed (through `update_rotation`)
 - No AI turns are generated and the turn does not advance
-- A human's free-text message is still recorded (issue #60); it is
-  processed by the method after Resume. Structured input is refused
+- A human's free-text message is still recorded (issue #60), but the method
+  does not process it: the speaker still takes their turn after Resume, also
+  when the discussion was reloaded in between. Structured input is refused
 
 `resume_discussion()`:
 - Raises the round and cost budgets if either is exhausted
@@ -230,8 +231,9 @@ resuming; turns, summaries and a new conclusion follow as usual.
 `continue_discussion(content)` instead reopens it straight to **active** with
 the user's new message as a participant contribution. Both reset a recorded
 `outcome` to `unresolved`, and both let a method whose last phase has used up
-its rounds run that phase for one more full round, after which its new result
-is announced (`_restart_finished_phase`, #212).
+its rounds run that phase for one more full round (`_restart_finished_phase`,
+#212). A method with a completion message (Superforecasting, Argument Mapping)
+then announces its new result.
 
 ### Loading Past Discussions
 

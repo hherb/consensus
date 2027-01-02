@@ -71,7 +71,9 @@ class ClosingArgumentsHandler(PhaseHandler):
 
     def should_advance(self, discussion: Discussion) -> bool:
         huddle = get_huddle_state(discussion, self._huddle_key)
-        return huddle.get("sub_state") == "done"
+        # Reopened (#212): "done" from before, but a new round to hear.
+        return (huddle.get("sub_state") == "done"
+                and discussion.method_state.get("phase_round", 1) > 1)
 
     # ── Context filtering (huddle privacy) ────────────────────────────
 

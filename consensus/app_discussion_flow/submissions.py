@@ -17,7 +17,7 @@ from ..evidence import record_and_annotate_evidence
 from ..methods import get_active_method
 from ..methods.parsing import check_payload_schema, extract_json_block
 from ..models import Discussion, Entity, Message, MessageRole
-from .helpers import is_pass, save_method_state
+from .helpers import is_pass, save_method_state, stamp_turn_index
 
 if TYPE_CHECKING:
     from ..methods.base import DiscussionMethod, OutputToolSpec
@@ -198,6 +198,13 @@ def submit_human_message(
         if discussion.id:
             save_method_state(discussion, db)
 
+    turn_number = discussion.turn_number
+    if not discussion.is_active:
+        # Not the speaker's turn: file it under the turn before and save whose
+        # turn it is, or a reload takes it for theirs and skips them (#212).
+        turn_number -= 1
+        stamp_turn_index(discussion)
+        save_method_state(discussion, db)
     msg = Message(
         entity_id=entity_id, entity_name=entity.name,
         content=content, role=MessageRole.PARTICIPANT,
@@ -205,7 +212,7 @@ def submit_human_message(
     discussion.messages.append(msg)
     db.add_message(
         discussion.id, entity_id, content, "participant",
-        turn_number=discussion.turn_number,
+        turn_number=turn_number,
     )
     return msg.to_dict()
 

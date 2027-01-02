@@ -16,9 +16,9 @@ from dataclasses import dataclass
 LINEAR_NEXT: str = "__linear__"
 
 #: ``method_state`` key for the id of the last message that
-#: ``filter_context_message`` leaves alone.  A method that hides whole turns
-#: sets it in ``init_db_state``, so that what was said before a Triage
-#: handoff stays visible (#211).  Absent: every message is filtered.
+#: ``filter_context_message`` leaves alone.  A method sets it in
+#: ``init_db_state`` when what was said before a Triage handoff should stay
+#: visible (#211; so far Superforecasting).  Absent: every message is filtered.
 UNFILTERED_THROUGH_KEY: str = "_unfiltered_through"
 
 

@@ -151,15 +151,16 @@ def discussion_from_db(db: Database, discussion_id: int) -> Optional[Discussion]
         # provably fresh.  A mid-round phase transition resets the
         # rotation to index 0 without changing the order (issue #19),
         # which the last-speaker heuristic cannot see and would undo.
-        # The stamp is fresh iff no participant message was recorded
-        # after ``complete_turn`` wrote it.
+        # The stamp is fresh iff no participant has taken a turn since it
+        # was written; a message that is nobody's turn (sent while paused, or
+        # to continue) is filed under the turn before to keep it so (#212).
         saved_idx = method_state.get("_turn_index")
         saved_turn = method_state.get("_turn_index_turn")
         if (isinstance(saved_idx, int) and isinstance(saved_turn, int)
                 and 0 <= saved_idx < len(turn_order)):
             last_participant_turn = db.get_max_turn_number(
                 discussion_id, role="participant")
-            if saved_turn == last_participant_turn + 1:
+            if saved_turn > last_participant_turn:
                 current_turn_index = saved_idx
 
     # Restore member roles from DB
@@ -334,14 +335,15 @@ def _restart_finished_phase(discussion: Discussion) -> None:
     Its last phase has used up its rounds, so the method would otherwise
     count as finished after the first new turn, before the others have
     spoken, and its new result would never be announced (#212).  A phase that
-    was concluded midway keeps its round.  Condition-based phases
-    (``rounds=0``) have no round limit to restore.  The caller saves.
+    was concluded midway keeps its round, even one that is retrying past its
+    ``rounds``.  The caller saves.
     """
     state = discussion.method_state
     state.pop("_complete_message_posted", None)
     method = get_active_method(discussion)
     phase = method.current_phase(discussion) if method else None
-    if phase and 0 < phase.rounds < state.get("phase_round", 1):
+    if (phase and 0 < phase.rounds < state.get("phase_round", 1)
+            and method.should_advance_phase(discussion)):
         state["phase_round"] = phase.rounds
 
 

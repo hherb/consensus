@@ -113,7 +113,7 @@ class ContextMixin:
                 role = "user"
                 content = f"[{msg.entity_name}]: {msg.content}"
 
-            # A condensed older turn has id 0: its origin is unknown, filter it.
+            # A condensed older turn has id 0, so it cannot be placed: filter it.
             if method and not 0 < msg.id <= unfiltered_through:
                 content = method.filter_context_message(
                     msg.entity_name, content, role, self.discussion,

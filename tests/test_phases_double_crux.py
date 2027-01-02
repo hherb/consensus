@@ -408,7 +408,7 @@ class TestResolveCruxAdvancement:
 
     def test_advances_once_all_participants_resolved(self):
         handler = ResolveCruxHandler()
-        disc = _factual_discussion(phase="resolve", phase_round=1)
+        disc = _factual_discussion(phase="resolve", phase_round=2)
         disc.turn_order = [1, 2]
         for eid, name in ((1, "Alice"), (2, "Bob")):
             handler.process_structured_response(
