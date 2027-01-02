@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, ClassVar
 
+from ...context_strategies import CONDENSED_TURN_PREFIX
 from ..base import OutputToolSpec, Phase, ProcessedResponse
 from ..phase_handler import PhaseHandler
 from ._forecast_helpers import (
@@ -159,28 +160,28 @@ class ForecastHandler(_ForecastPhase):
                                role: str,
                                discussion: Discussion, *,
                                current_entity_id: int | None = None) -> str:
-        """Hide the other participants' turns: this round is blind.
+        """Hide the others' forecast turns: this round is blind.
 
         Anonymising them, as Delphi does, would not do: here the number
         *is* the anchor, and the Brier scores that weight later panels are
         only worth having if the forecasts behind them were independent.
-        The moderator's messages stay — they carry the question, the phase
-        notices and the handoffs — so a moderator that quotes a forecast in
-        its summary can still leak one, as in Delphi; its summary prompt
-        tells it not to.  A moderator who also takes turns forecasts like
-        anyone else, and those turns are hidden.  The speaker's own earlier
-        turns (``role == "assistant"``) stay too.  Messages from before the
-        method began skip this filter (``UNFILTERED_THROUGH_KEY``, #211),
-        except those the "summary" context strategy condensed.
+        A turn is known by ``FORECAST_LABEL`` or ``NO_FORECAST_NOTE``, or as
+        the "summary" context strategy's condensed stand-in for one; a
+        moderator who also takes turns forecasts like anyone else.
+
+        Everything else stays (#214, repo owner's call, 2027-01-02): the
+        moderator's messages, and what a participant says that is nobody's
+        turn — news given to continue a concluded question, or sent while it
+        is paused.  That is evidence, and a number volunteered there is
+        visible.  A moderator that quotes a forecast in its summary can still
+        leak one, as in Delphi; its summary prompt tells it not to.  The
+        speaker's own earlier turns (``role == "assistant"``) stay too, and
+        messages from before the method began skip this filter
+        (``UNFILTERED_THROUGH_KEY``, #211).
         """
-        if role == "assistant":
-            return content
-        moderator = discussion.moderator
-        is_forecast = FORECAST_LABEL in content or NO_FORECAST_NOTE in content
-        if (moderator is not None and entity_name == moderator.name
-                and not is_forecast):
-            return content
-        return ""
+        is_turn = any(mark in content for mark in (
+            FORECAST_LABEL, NO_FORECAST_NOTE, CONDENSED_TURN_PREFIX))
+        return "" if is_turn and role != "assistant" else content
 
 
 class UpdateForecastHandler(_ForecastPhase):

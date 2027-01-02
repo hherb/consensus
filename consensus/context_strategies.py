@@ -20,6 +20,10 @@ from typing import TYPE_CHECKING, Optional
 
 from .models import Message, MessageRole
 
+#: How the "summary" strategy's stand-in for an older turn begins.  A method
+#: that hides turns knows a condensed one by it: the stand-in has no id.
+CONDENSED_TURN_PREFIX = "[Summary of earlier discussion"
+
 if TYPE_CHECKING:
     from .database import Database
     from .tools_memory import EmbeddingClient
@@ -209,7 +213,8 @@ def _load_summary(
         summary_msgs.append(Message(
             entity_id=entry.get("speaker_entity_id") or 0,
             entity_name=speaker,
-            content=f"[Summary of earlier discussion — turn {entry['turn_number']}]: {entry['summary']}",
+            content=(f"{CONDENSED_TURN_PREFIX} — turn "
+                     f"{entry['turn_number']}]: {entry['summary']}"),
             role=MessageRole.MODERATOR,
             timestamp=entry["timestamp"],
             id=0,

@@ -17,7 +17,11 @@ from consensus.app_discussion_flow import (
     switch_discussion_method,
 )
 from consensus.app_discussion_setup import start_discussion
-from consensus.app_discussion_state import discussion_from_db
+from consensus.app_discussion_state import (
+    continue_discussion,
+    discussion_from_db,
+    pause_discussion,
+)
 from consensus.methods import get_method
 from consensus.methods.phases._forecast_helpers import (
     OUTCOME_NO,
@@ -201,6 +205,40 @@ async def test_a_participating_moderator_is_hidden_too(tmp_db):
     blob = " ".join(str(m["content"]) for m in context)
     assert "30%" not in blob and "tunnelling" not in blob
     assert "[Mod]: " in blob, "the moderator's opening must stay"
+
+
+def _continue_with_news(disc, db) -> None:
+    db.update_discussion(disc.id, status="concluded")
+    disc.status, disc.is_active = "concluded", False
+    assert "error" not in continue_discussion(
+        disc, db, "The council cancelled the contract yesterday.")
+
+
+def _news_while_paused(disc, db) -> None:
+    """Only the one whose turn it is can write while paused."""
+    assert "error" not in pause_discussion(disc, db)
+    assert "error" not in submit_human_message(
+        disc, db, disc.current_speaker.id,
+        "The council cancelled the contract yesterday.")
+
+
+@pytest.mark.parametrize("tell", [_continue_with_news, _news_while_paused])
+async def test_the_blind_round_hides_forecasts_and_nothing_else(tmp_db, tell):
+    """News that is nobody's turn is evidence for everyone (#214)."""
+    disc, moderator, pricing, _, parts = start_method_discussion(
+        tmp_db, "superforecasting", n_participants=3, topic=TOPIC)
+    submit_human_message(disc, tmp_db, parts[0].id,
+                         "I make it 30% — the tunnelling is behind schedule.")
+    await complete_turn(disc, moderator, tmp_db, pricing,
+                        get_state_fn=lambda: {},
+                        moderator_summary="Noted; next please.")
+    tell(disc, tmp_db)
+
+    context = await moderator._build_context(
+        "sys", "task", current_entity_id=parts[2].id)
+    blob = " ".join(str(m["content"]) for m in context)
+    assert "]: The council cancelled the contract yesterday." in blob
+    assert "30%" not in blob and "tunnelling" not in blob
 
 
 async def test_concluding_in_the_blind_round_hands_over_the_reasoning(tmp_db):

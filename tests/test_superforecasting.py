@@ -338,10 +338,16 @@ class TestPhases:
         disc = _discussion()
         disc.entities = [MOD, ANA, BEN]
         disc.moderator_id = MOD.id
+        turn = self.method.process_response(
+            "I make it 30%", ANA, _discussion()).display_content
         hidden = self.method.filter_context_message(
-            "Ana", "[Ana]: I make it 30%", "user", disc,
+            "Ana", f"[Ana]: {turn}", "user", disc,
             current_entity_id=BEN.id)
         assert hidden == ""
+        # What is nobody's turn is evidence, not a forecast (#214).
+        assert self.method.filter_context_message(
+            "Ana", "[Ana]: The contract was cancelled", "user", disc,
+            current_entity_id=BEN.id)
         own = self.method.filter_context_message(
             "Ben", "My earlier note", "assistant", disc,
             current_entity_id=BEN.id)
