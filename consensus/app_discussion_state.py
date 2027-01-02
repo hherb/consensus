@@ -4,6 +4,7 @@ import json
 from typing import Callable, Optional
 
 from .database import Database
+from .methods import get_active_method
 from .methods.phases._forecast_helpers import OUTCOME_UNRESOLVED
 from .models import Discussion, Entity, Message, MessageRole, StoryboardEntry
 from .moderator import Moderator
@@ -218,6 +219,18 @@ def restore_discussion(db: Database, discussion_id: int) -> dict:
     return {"restored": restored}
 
 
+def _post_system_message(discussion: Discussion, db: Database,
+                         text: str) -> None:
+    """Append a system message to the transcript and store it."""
+    mod_id = discussion.moderator_id or 0
+    discussion.messages.append(Message(
+        entity_id=mod_id, entity_name="System", content=text,
+        role=MessageRole.SYSTEM,
+    ))
+    db.add_message(discussion.id, mod_id, text, "system",
+                   turn_number=discussion.turn_number)
+
+
 def pause_discussion(discussion: Discussion, db: Database) -> dict:
     """Pause the current active discussion.
 
@@ -238,18 +251,7 @@ def pause_discussion(discussion: Discussion, db: Database) -> dict:
     discussion.is_active = False
     db.update_discussion(discussion.id, status="paused")
 
-    mod_id = discussion.moderator_id or 0
-    sys_msg = Message(
-        entity_id=mod_id, entity_name="System",
-        content="-- Discussion paused --",
-        role=MessageRole.SYSTEM,
-    )
-    discussion.messages.append(sys_msg)
-    db.add_message(
-        discussion.id, mod_id,
-        "-- Discussion paused --", "system",
-        turn_number=discussion.turn_number,
-    )
+    _post_system_message(discussion, db, "-- Discussion paused --")
     return discussion.to_dict()
 
 
@@ -322,19 +324,52 @@ def resume_discussion(discussion: Discussion, db: Database) -> dict:
     discussion.is_active = True
     db.update_discussion(discussion.id, status="active")
 
-    mod_id = discussion.moderator_id or 0
-    sys_msg = Message(
-        entity_id=mod_id, entity_name="System",
-        content="-- Discussion resumed --",
-        role=MessageRole.SYSTEM,
-    )
-    discussion.messages.append(sys_msg)
-    db.add_message(
-        discussion.id, mod_id,
-        "-- Discussion resumed --", "system",
-        turn_number=discussion.turn_number,
-    )
+    _post_system_message(discussion, db, "-- Discussion resumed --")
     return discussion.to_dict()
+
+
+def _restart_finished_phase(discussion: Discussion) -> None:
+    """Give a reopened method one more full round, and a new result message.
+
+    Its last phase has used up its rounds, so the method would otherwise
+    count as finished after the first new turn, before the others have
+    spoken, and its new result would never be announced (#212).  A phase that
+    was concluded midway keeps its round.  Condition-based phases
+    (``rounds=0``) have no round limit to restore.  The caller saves.
+    """
+    state = discussion.method_state
+    state.pop("_complete_message_posted", None)
+    method = get_active_method(discussion)
+    phase = method.current_phase(discussion) if method else None
+    if phase and 0 < phase.rounds < state.get("phase_round", 1):
+        state["phase_round"] = phase.rounds
+
+
+def _reopen(discussion: Discussion, db: Database, status: str,
+            notice: str) -> None:
+    """Take a concluded discussion back to *status* and post *notice*."""
+    # Lazy: helpers imports this module.
+    from .app_discussion_flow.helpers import stamp_turn_index
+
+    _restart_finished_phase(discussion)
+    # Restore turn state so the discussion can continue
+    if discussion.turn_order:
+        discussion.current_turn_index = 0
+    discussion.turn_number = db.get_max_turn_number(discussion.id) + 1
+    stamp_turn_index(discussion)
+    # Increase budgets so exhausted rounds/cost don't immediately re-trigger
+    _increase_budgets(discussion, db)
+
+    discussion.status = status
+    discussion.is_active = status == "active"
+    # A forecast made once the answer is known would otherwise replace the
+    # one that was scored, and score perfectly: a reopened question counts
+    # for nobody's track record until it is resolved again (2027-01-01).
+    db.update_discussion(
+        discussion.id, status=status, ended_at=None,
+        outcome=OUTCOME_UNRESOLVED,
+    )
+    _post_system_message(discussion, db, notice)
 
 
 def reopen_discussion(discussion: Discussion, db: Database) -> dict:
@@ -355,38 +390,7 @@ def reopen_discussion(discussion: Discussion, db: Database) -> dict:
     if discussion.status != "concluded":
         return {"error": "Discussion is not concluded"}
 
-    # Increase budgets so exhausted rounds/cost don't immediately re-trigger
-    _increase_budgets(discussion, db)
-
-    discussion.status = "paused"
-    discussion.is_active = False
-    # A forecast made once the answer is known would otherwise replace the
-    # one that was scored, and score perfectly: a reopened question counts
-    # for nobody's track record until it is resolved again (2027-01-01).
-    db.update_discussion(
-        discussion.id, status="paused", ended_at=None,
-        outcome=OUTCOME_UNRESOLVED,
-    )
-
-    # Restore turn state so the discussion can continue
-    if discussion.turn_order:
-        discussion.current_turn_index = 0
-    discussion.turn_number = (
-        db.get_max_turn_number(discussion.id) + 1
-    )
-
-    mod_id = discussion.moderator_id or 0
-    sys_msg = Message(
-        entity_id=mod_id, entity_name="System",
-        content="-- Discussion reopened --",
-        role=MessageRole.SYSTEM,
-    )
-    discussion.messages.append(sys_msg)
-    db.add_message(
-        discussion.id, mod_id,
-        "-- Discussion reopened --", "system",
-        turn_number=discussion.turn_number,
-    )
+    _reopen(discussion, db, "paused", "-- Discussion reopened --")
     return discussion.to_dict()
 
 
@@ -424,34 +428,7 @@ def continue_discussion(discussion: Discussion, db: Database, content: str) -> d
     if not human_entity:
         return {"error": "No entity available to attribute message to"}
 
-    # Increase round and cost budgets so the discussion can continue
-    _increase_budgets(discussion, db)
-
-    # Reopen: set active and restore turn state
-    discussion.status = "active"
-    discussion.is_active = True
-    # Reopening retires a recorded outcome; see reopen_discussion.
-    db.update_discussion(discussion.id, status="active", ended_at=None,
-                         outcome=OUTCOME_UNRESOLVED)
-
-    # Restore turn state so the discussion can continue
-    if discussion.turn_order:
-        discussion.current_turn_index = 0
-    discussion.turn_number = db.get_max_turn_number(discussion.id) + 1
-
-    # Add system message about continuation
-    mod_id = discussion.moderator_id or 0
-    sys_msg = Message(
-        entity_id=mod_id, entity_name="System",
-        content="-- Discussion continued by user --",
-        role=MessageRole.SYSTEM,
-    )
-    discussion.messages.append(sys_msg)
-    db.add_message(
-        discussion.id, mod_id,
-        "-- Discussion continued by user --", "system",
-        turn_number=discussion.turn_number,
-    )
+    _reopen(discussion, db, "active", "-- Discussion continued by user --")
 
     # Add the user's message as a participant contribution
     user_msg = Message(
@@ -459,9 +436,11 @@ def continue_discussion(discussion: Discussion, db: Database, content: str) -> d
         content=content, role=MessageRole.PARTICIPANT,
     )
     discussion.messages.append(user_msg)
+    # Filed under the turn before: this is nobody's turn in the new round, and
+    # a reload would otherwise take it for one and skip a speaker (#212).
     db.add_message(
         discussion.id, human_entity.id, content, "participant",
-        turn_number=discussion.turn_number,
+        turn_number=discussion.turn_number - 1,
     )
 
     return discussion.to_dict()

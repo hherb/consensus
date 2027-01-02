@@ -1,8 +1,8 @@
 # HANDOVER
 
-_Last updated: 2027-01-01. `main` is at **v2.0.0** (released 2026-07-20) plus
-everything merged since (git history; contracts below), up to PR #208 and the
-Superforecasting PR. The suite is at **5354 passed, 9
+_Last updated: 2027-01-02. `main` is at **v2.0.0** (released 2026-07-20) plus
+everything merged since (git history; contracts below), up to PR #210 and the
+PR for #211 and #212. The suite is at **5366 passed, 9
 skipped** on macOS; last run on Linux before PR #200: 4925 passed, 12 skipped
 with a working bubblewrap (each skips the other's sandbox tests)._
 
@@ -14,7 +14,7 @@ with a working bubblewrap (each skips the other's sandbox tests)._
 | Structured outputs | Forced tool calls for every structured phase; humans get a schema-driven form (#57) |
 | Distribution | `consensus-app` on PyPI; notarized + stapled macOS DMG; v2.0.0 is the current stable |
 | Website | `website/` — static site on Cloudflare Pages at https://consensus-ai.org/, incl. a discussion-methods catalogue (`methods.html`, PRs #82/#83; `_headers` cache-busts CSS). It describes the released v2.0.0 (18 methods); **add Argument Mapping and Superforecasting when the next version ships** (`index.html`: 18 → 20 twice, +13 → +15; `methods.html`: the count and two cards) |
-| Tests | 5354 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~25 s; offline; runs in `.venv` via the `dev` group) |
+| Tests | 5366 passed, 9 skipped on macOS (`uv run pytest`, ~90 s; `uv run --with pytest-xdist pytest -n 10`, ~30 s; offline; runs in `.venv` via the `dev` group) |
 | Docs | README, QUICKSTART, user manual, `docs/devel/`, HOWTO_MCP_SERVER, DEPLOYMENT and the deployment guide re-aligned with the code (2026-12-18); what that audit left open is under Open work |
 
 ## Flow error visibility (#71–#74, merged — keep these contracts)
@@ -279,7 +279,11 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   anchored forecast corrupts the Brier record it later earns. The update round
   deliberately hides nothing. The moderator is blind too, so
   `get_conclusion_prompt` quotes the turns itself when the discussion is
-  concluded in that round.
+  concluded in that round. What was said **before a Triage handoff** stays
+  visible (#211): `init_db_state` stores the last message id under
+  `UNFILTERED_THROUGH_KEY`, and `moderator/context.py` filters only later
+  messages. A condensed older turn (summary strategy) has id 0 and is filtered.
+  A later method that hides whole turns sets the same key.
 - A forecast arrives through the forced `submit_forecast` tool; the free-text
   fallback (`extract_forecast`) takes a JSON `probability` field, and failing
   that a decimal or a percentage, **only when the text names one**, both
@@ -294,6 +298,15 @@ Design: `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
   in the `update` phase, so the next turn would replace the scored forecast
   with one made knowing the answer. The user resolves it again when it
   concludes again.
+- **A reopened method runs one more full round, then announces its new result**
+  (#212, every method; `_restart_finished_phase`): a phase past its `rounds` is
+  set back to its last one and `_complete_message_posted` is cleared. Before,
+  the method counted as finished after one turn. A phase concluded midway keeps
+  its round; phases that end on a condition (`rounds=0`, the Court's closing
+  arguments) still end after the next turn. The message given to
+  `continue_discussion` is stored under the turn **before**, or a reload takes
+  it for the first speaker's turn and skips them. Tests:
+  `tests/test_reopened_method_result.py` (mutation-checked).
 - Not built: numeric (non-binary) questions, several outcomes per question,
   resolution dates, any calibration display beyond the weight line, and
   extremizing the pool.
@@ -321,11 +334,10 @@ refused; `max_rounds` / `cost_limit` 0 = unlimited (repo owner's calls, #146).
 A new desktop bridge method goes in a mixin **and** in `BRIDGE_API`; moved
 code logs under its new module.
 
-**Watch:** `methods/base.py` (499), `pricing.py` (498),
-`app_discussion_state.py` (495) and `tools_document/handlers_rag.py` (484):
-split before the next addition.
-`auth/database.py` (471), `static/auth.js` (470) and `server/routes_auth.py`
-(465) are getting close.
+**Watch:** `methods/base.py` (499), `pricing.py` (498) and
+`tools_document/handlers_rag.py` (484): split before the next addition.
+`app_discussion_state.py` (474), `auth/database.py` (471), `static/auth.js`
+(470) and `server/routes_auth.py` (465) are getting close.
 `static/discussion-actions.js` (506) and `evaluation/static/eval.js` (645)
 are over the cap; split them when next touched.
 
@@ -381,12 +393,7 @@ doc naming the old file.
 
 ### Open GitHub issues
 
-- #211: after a Triage handoff, the blind round also hides what the
-  participants said at intake. Needs the repo owner's choice between the
-  options listed there.
-- #212: a reopened discussion never announces its new result
-  (`_complete_message_posted` survives the reopen). Clearing the flag alone
-  would announce it after one turn, before the others have revised.
+- None, once the PR for #211 and #212 is merged.
 - Suggested next: a ⬜ item in `ROADMAP.md` (lazy message loading, Adversarial
   Decomposition, the counterfactual dependency graph), or the live-view
   devil's-advocate gap above.
@@ -484,3 +491,5 @@ doc naming the old file.
 - **Superforecasting (2027-01-01):** build the method with track-record
   weighting, on yes/no questions the user resolves by hand in the History tab;
   design in `docs/superpowers/specs/2027-01-01-superforecasting-design.md`.
+- **#211 (2027-01-02):** the blind forecasting round shows what was said before
+  a Triage handoff and hides everything after it.

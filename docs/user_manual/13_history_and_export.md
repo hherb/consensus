@@ -20,7 +20,7 @@ Click **Resume** on any active or paused discussion to return to the live discus
 A concluded discussion has two buttons:
 
 - **View** opens it in the discussion view.
-- **Resume** reopens it. The discussion is set to **paused**, a "-- Discussion reopened --" marker is added to the transcript, and its round limit and budget (if set) are raised by another multiple of the original — so a discussion that stopped at its limit does not stop again at once. You can then add or remove participants and click **Resume** in the discussion view to continue. This is useful when new information emerges or the group needs to revisit a conclusion.
+- **Resume** reopens it. The discussion is set to **paused**, a "-- Discussion reopened --" marker is added to the transcript, and its round limit and budget (if set) are raised by another multiple of the original — so a discussion that stopped at its limit does not stop again at once. If its discussion method had finished, everyone gets one more turn in the last phase, and the method's result (the pooled forecast, the argument map) is then announced again. You can then add or remove participants and click **Resume** in the discussion view to continue. This is useful when new information emerges or the group needs to revisit a conclusion.
 
 You can also type a message in the chat area of a concluded discussion to continue informally — see [Chapter 7](07_human_participation.md).
 

@@ -229,7 +229,9 @@ round and cost budgets), so the user can manage participants before
 resuming; turns, summaries and a new conclusion follow as usual.
 `continue_discussion(content)` instead reopens it straight to **active** with
 the user's new message as a participant contribution. Both reset a recorded
-`outcome` to `unresolved`.
+`outcome` to `unresolved`, and both let a method whose last phase has used up
+its rounds run that phase for one more full round, after which its new result
+is announced (`_restart_finished_phase`, #212).
 
 ### Loading Past Discussions
 

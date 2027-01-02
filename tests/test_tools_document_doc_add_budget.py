@@ -103,9 +103,10 @@ async def test_parsing_runs_off_the_event_loop(tmp_db, monkeypatch):
 # The budget against the real ingest pipeline (#162)
 # ---------------------------------------------------------------------------
 
-# A budget far below every production step (but above a tiny real parse),
-# and a stall far above it.
-TINY_DEADLINE = 0.05
+# A budget far below every production step (but above a tiny real parse, whose
+# thread can take over 50 ms to start on a busy machine), and a stall far above
+# it.
+TINY_DEADLINE = 0.5
 STALL_SECONDS = 5.0
 # How long a synchronous step blocks past the budget's due time.
 OVERRUN_SECONDS = TINY_DEADLINE * 2

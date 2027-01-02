@@ -132,7 +132,7 @@ present):
 | `on_round_complete(discussion)` | `app_discussion_flow/turns.py` | Update counters after all participants respond |
 | `get_turn_order(entity_ids, discussion)` | `app_discussion_flow/helpers.py` | Custom turn ordering per phase |
 | `init_state(discussion)` | `app_discussion_setup.py`, `app_discussion_flow/method_switch.py` | Initial `method_state` dict |
-| `init_db_state(db, discussion)` | `app_discussion_setup.py`, `app_discussion_flow/method_switch.py` | Initial state read from stored rows, merged into the above (Superforecasting's track records) |
+| `init_db_state(db, discussion)` | `app_discussion_setup.py`, `app_discussion_flow/method_switch.py` | Initial state read from stored rows, merged into the above (Superforecasting's track records, and `UNFILTERED_THROUGH_KEY`: messages up to that id skip `filter_context_message`) |
 
 **`__init_subclass__` magic:** When a subclass sets `phase_handlers` without
 explicitly defining `default_phases`, the base class auto-derives
